@@ -37,7 +37,15 @@
    - 已修两个 bug（153 个测试通过）：
      - 重复加载：点会话会立刻切过去并显示 "Loading session…"，加载中再点只会切换；主进程对同一会话只发一次 `session/load`（agy 会拒绝第二次，报 "already being loaded"）；加载失败的错误显示在该会话里，不再挤在侧栏顶部。
      - 侧栏分组乱：`session/list` 给的 cwd 有 `E:\x`、`/E:/x`、`/E%3A/x` 几种写法，现在统一成原生路径后再分组；分组标题显示文件夹名，完整路径放在悬停提示里；去掉了全大写和横向滚动条。加载时传给 agy 的 cwd 也改成了标准化后的路径（Task 12 要确认 agy 接受）。
-   - **还没修：打开历史会话后内容是空的**（只有标题，没有消息和 usage）。怀疑这些会话是反重力桌面端建的，agy CLI 只能列出、回放不了完整内容。确认需要另起一个 agy 加载一次看推送了什么（不发 prompt、不耗额度），等用户同意。
+   - **历史会话内容为空：已查明，无法从 agy 侧修**。用户同意后做了真机加载（只加载、没发 prompt、不耗额度）：
+     - 反重力桌面端会话（存在 `~/.gemini/antigravity/conversations`）：`session/load` 8.3 秒，agy **只推送了标题**（1 条 `session_info_update`），没有消息和 usage。
+     - agy 命令行会话（存在 `~/.gemini/antigravity-cli/conversations`）：6.1 秒，完整回放了用户/agent 消息、4 次工具调用和 usage。
+     - 现在打开桌面端会话时，对话区顶部会说明"这是桌面端建的会话，agy 只回放标题，历史看不到"。
+   - **侧栏混进了别的工具的会话（用户指出）**：`session/list` 返回 38 条，其中 9 条是反重力桌面端的，29 条是 agy 命令行的（Phase 1 探测、sample-workflow / company-daemon 等工具、smoke 测试）。用户选定：**侧栏只显示桌面端会话 + 本应用新建的会话**。
+     - 桌面端会话靠列出 `~/.gemini/antigravity/conversations` 里的文件名（会话 id）识别，不读文件内容；本应用新建的会话 id 记在 userData 的 `own-sessions.json`。
+     - 桌面端里不属于任何项目的会话，agy 会把它自己的工作目录当成 cwd 报出来（所以之前被归到了 demo-workspace 下）。现在 agy 在 userData 的 `agy-home` 目录里启动，这类会话归到侧栏最下面的 "Conversations"。
+     - 风险：依赖 agy 的内部存储目录结构；如果它改了位置，桌面端会话会从侧栏消失（本应用的会话不受影响）。
+   - 以上修完后：162 个测试通过，typecheck、lint 干净，应用已重启。
 5. **关键取舍**（已写进计划）：
    - M1 只做"会话核心闭环"，界面用固定三栏，自由面板网格放到 M3。
    - 队列持久化用原子写 JSON 文件，不用 SQLite，避免在 Windows 上给 Electron 重编译原生模块。
