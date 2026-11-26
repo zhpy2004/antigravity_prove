@@ -5,11 +5,16 @@ import type { SessionInit, SessionSummary } from '../../../shared/types'
 export function Sidebar({
   api,
   activeId,
-  onOpen
+  openIds = [],
+  onOpen,
+  onActivate
 }: {
   api: AgyApi
   activeId: string | null
+  /** Sessions already open in this window: clicking them only switches to them. */
+  openIds?: string[]
   onOpen: (init: SessionInit, cwd: string) => void
+  onActivate?: (id: string) => void
 }): React.JSX.Element {
   const [sessions, setSessions] = useState<SessionSummary[]>([])
   const [error, setError] = useState<string | null>(null)
@@ -53,6 +58,12 @@ export function Sidebar({
   }, [api, busy, onOpen, refresh])
 
   const open = async (s: SessionSummary): Promise<void> => {
+    // Re-loading an open session would replay its history over the live view (and the
+    // main process refuses it mid-turn), so an open session is just brought to front.
+    if (openIds.includes(s.sessionId)) {
+      onActivate?.(s.sessionId)
+      return
+    }
     const cwd = s.cwd ?? ''
     try {
       const init = await api.loadSession(s.sessionId, cwd)

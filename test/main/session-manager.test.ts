@@ -291,3 +291,49 @@ test('queueOp edit / move / remove emit queue events', async () => {
   manager.cancel(sessionId)
   await waitFor(() => turnEnds().length === 1)
 })
+
+// ---- final review fixes ----
+
+test('C1: reloading a session that is mid-turn is refused and the turn stays controllable', async () => {
+  const { sessionId } = await manager.newSession('C:\\w')
+  manager.send(sessionId, 'needs-permission')
+  const card = await waitFor(
+    () => hostEvents('permission')[0] as Extract<HostEvent, { kind: 'permission' }>
+  )
+  await expect(manager.loadSession(sessionId, 'C:\\w')).rejects.toThrow(/busy/i)
+  expect(manager.send(sessionId, 'later')).toBe('queued')
+  manager.resolvePermission(sessionId, card.requestKey, 'allow', false)
+  await waitFor(() => turnEnds().length >= 1)
+  expect(turnEnds()[0].result.stopReason).toBe('end_turn')
+})
+
+test('C1: a failed reload keeps the old agyhost registration working', async () => {
+  const { sessionId } = await manager.newSession('C:\\w')
+  await expect(manager.loadSession(sessionId, 'C:\\fail')).rejects.toThrow('load failed')
+  manager.send(sessionId, 'call-agyhost')
+  await waitFor(() => turnEnds().length === 1)
+  expect(hostEvents('plan')).toHaveLength(1)
+  expect(hostEvents('wrapup')).toHaveLength(1)
+})
+
+test('I1: after agy exits, send queues the text instead of starting a doomed turn', async () => {
+  const { sessionId } = await manager.newSession('C:\\w')
+  ;(acp as any).child.kill()
+  await waitFor(() => hostEvents('agent_exit').length === 1)
+  expect(manager.send(sessionId, 'keep this')).toBe('queued')
+  expect(hostEvents('turn_start')).toHaveLength(0)
+  expect(manager.queueList(sessionId).map((q) => q.text)).toEqual(['keep this'])
+})
+
+test('I2: dispose unregisters every session from the bridge and stops emitting', async () => {
+  const a = await manager.newSession('C:\\w')
+  await manager.newSession('C:\\w')
+  const spy = vi.spyOn(bridge, 'unregisterSession')
+  manager.dispose()
+  expect(spy).toHaveBeenCalledTimes(2)
+  const before = events.length
+  ;(acp as any).child.kill()
+  await new Promise((r) => setTimeout(r, 200))
+  expect(events.length).toBe(before)
+  expect(() => manager.send(a.sessionId, 'x')).toThrow()
+})

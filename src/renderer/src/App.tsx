@@ -34,7 +34,13 @@ export default function App({ api = window.agy }: { api?: AgyApi }): React.JSX.E
 
   return (
     <div className="app">
-      <Sidebar api={api} activeId={s.activeId} onOpen={s.openSession} />
+      <Sidebar
+        api={api}
+        activeId={s.activeId}
+        openIds={s.open}
+        onOpen={s.openSession}
+        onActivate={s.setActive}
+      />
       <main className="main">
         {view ? (
           <>
@@ -44,7 +50,13 @@ export default function App({ api = window.agy }: { api?: AgyApi }): React.JSX.E
                 {mode === 'normal' ? 'Normal' : mode === 'thinking' ? 'Thinking' : 'Verbose'}
               </span>
             </header>
-            <Chat view={view} mode={mode} api={api} />
+            <Chat
+              view={view}
+              mode={mode}
+              api={api}
+              onRestart={() => void s.restart()}
+              restarting={s.restarting}
+            />
             <PlanBox view={view} sessionId={view.sessionId} api={api} />
             <Composer
               key={view.sessionId}

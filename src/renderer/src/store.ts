@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useReducer } from 'react'
+import { useCallback, useEffect, useReducer, useRef } from 'react'
 import type { AgyApi } from '../../shared/ipc-contract'
 import { applyHostEvent, applyUpdate, emptyView } from '../../shared/transcript'
 import type { ManagerEvent, QueuedPrompt, SessionInit, SessionView } from '../../shared/types'
@@ -12,12 +12,15 @@ interface State {
   queues: Record<string, QueuedPrompt[]>
   activeId: string | null
   open: string[] // opened sessions, in tab order
+  restarting: boolean
 }
 
 type Action =
   | { type: 'event'; e: ManagerEvent }
-  | { type: 'open'; init: SessionInit; cwd?: string }
+  | { type: 'open'; init: SessionInit; cwd?: string; keepActive?: boolean }
   | { type: 'active'; id: string }
+  | { type: 'reset'; id: string } // about to re-load: agy will replay the whole history
+  | { type: 'restarting'; value: boolean }
 
 function reducer(s: State, a: Action): State {
   switch (a.type) {
@@ -29,7 +32,7 @@ function reducer(s: State, a: Action): State {
       return next === view ? s : { ...s, views: { ...s.views, [e.sessionId]: next } }
     }
     case 'open': {
-      const { init, cwd } = a
+      const { init, cwd, keepActive } = a
       const prev = s.views[init.sessionId] ?? emptyView(init.sessionId)
       // Keep anything already replayed during session/load; the freshest config wins.
       const view: SessionView = {
@@ -40,10 +43,23 @@ function reducer(s: State, a: Action): State {
         exited: false
       }
       const open = s.open.includes(init.sessionId) ? s.open : [...s.open, init.sessionId]
-      return { ...s, views: { ...s.views, [init.sessionId]: view }, open, activeId: init.sessionId }
+      const activeId = keepActive && s.activeId ? s.activeId : init.sessionId
+      return { ...s, views: { ...s.views, [init.sessionId]: view }, open, activeId }
     }
     case 'active':
       return s.views[a.id] ? { ...s, activeId: a.id } : s
+    case 'reset': {
+      const prev = s.views[a.id]
+      if (!prev) return s
+      const fresh = emptyView(a.id, {
+        cwd: prev.cwd,
+        tierName: prev.tierName,
+        configOptions: prev.configOptions
+      })
+      return { ...s, views: { ...s.views, [a.id]: fresh } }
+    }
+    case 'restarting':
+      return { ...s, restarting: a.value }
   }
 }
 
@@ -52,15 +68,68 @@ export function useSessions(api: AgyApi): {
   queues: Record<string, QueuedPrompt[]>
   activeId: string | null
   open: string[]
+  restarting: boolean
   setActive(id: string): void
   openSession(init: SessionInit, cwd?: string): void
+  restart(): Promise<void>
 } {
-  const [state, dispatch] = useReducer(reducer, { views: {}, queues: {}, activeId: null, open: [] })
+  const [state, dispatch] = useReducer(reducer, {
+    views: {},
+    queues: {},
+    activeId: null,
+    open: [],
+    restarting: false
+  })
+  const latest = useRef(state)
+  useEffect(() => {
+    latest.current = state
+  })
+  const inFlight = useRef<Promise<void> | null>(null)
   useEffect(() => api.onEvent((e) => dispatch({ type: 'event', e })), [api])
   const setActive = useCallback((id: string) => dispatch({ type: 'active', id }), [])
   const openSession = useCallback(
     (init: SessionInit, cwd?: string) => dispatch({ type: 'open', init, cwd }),
     []
   )
-  return { ...state, setActive, openSession }
+  /** Restart agy once, then re-load every open session (the new agent process knows none of them). */
+  const restart = useCallback((): Promise<void> => {
+    if (inFlight.current) return inFlight.current
+    const run = async (): Promise<void> => {
+      dispatch({ type: 'restarting', value: true })
+      try {
+        try {
+          await api.restartAgent()
+        } catch (e) {
+          const message = `Restart failed: ${e instanceof Error ? e.message : String(e)}`
+          for (const id of latest.current.open)
+            dispatch({
+              type: 'event',
+              e: { sessionId: id, type: 'host', event: { kind: 'turn_error', message } }
+            })
+          return
+        }
+        const { open, views } = latest.current
+        for (const id of open) {
+          const cwd = views[id]?.cwd ?? ''
+          dispatch({ type: 'reset', id })
+          try {
+            const init = await api.loadSession(id, cwd)
+            dispatch({ type: 'open', init, cwd, keepActive: true })
+          } catch (e) {
+            const message = e instanceof Error ? e.message : String(e)
+            dispatch({
+              type: 'event',
+              e: { sessionId: id, type: 'host', event: { kind: 'turn_error', message } }
+            })
+          }
+        }
+      } finally {
+        dispatch({ type: 'restarting', value: false })
+        inFlight.current = null
+      }
+    }
+    inFlight.current = run()
+    return inFlight.current
+  }, [api])
+  return { ...state, setActive, openSession, restart }
 }

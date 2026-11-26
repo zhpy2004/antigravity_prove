@@ -61,14 +61,29 @@ const LABEL_MAX = 24
 export class SessionManager extends EventEmitter {
   private sessions = new Map<string, SessionState>()
   private byHostKey = new Map<string, string>() // hostKey → sessionId
+  private agentGone = false
+  private disposed = false
+  private readonly onUpdate = (sessionId: string, update: AcpSessionUpdate): void =>
+    this.emitEvent({ sessionId, type: 'update', update })
+  private readonly onExit = (code: number | null): void => this.onAgentExit(code)
 
   constructor(private deps: SessionManagerDeps) {
     super()
-    deps.acp.on('update', (sessionId: string, update: AcpSessionUpdate) =>
-      this.emitEvent({ sessionId, type: 'update', update })
-    )
-    deps.acp.on('exit', (code: number | null) => this.onAgentExit(code))
+    deps.acp.on('update', this.onUpdate)
+    deps.acp.on('exit', this.onExit)
     deps.acp.onPermissionRequest((p) => this.onPermissionRequest(p))
+  }
+
+  /** Before replacing this manager (agent restart): release bridge registrations, answer open cards, go quiet. */
+  dispose(): void {
+    if (this.disposed) return
+    for (const s of this.sessions.values()) this.settlePending(s)
+    this.disposed = true
+    this.deps.acp.off('update', this.onUpdate)
+    this.deps.acp.off('exit', this.onExit)
+    for (const hostKey of this.byHostKey.keys()) this.deps.bridge.unregisterSession(hostKey)
+    this.byHostKey.clear()
+    this.sessions.clear()
   }
 
   // ---- sessions ----
@@ -86,12 +101,21 @@ export class SessionManager extends EventEmitter {
   }
 
   async loadSession(sessionId: string, cwd: string): Promise<SessionInit> {
+    const prev = this.sessions.get(sessionId)
+    // Reloading would drop the open turn's resolvers and leave agy waiting forever.
+    if (prev && (prev.running || prev.pendingPerms.size > 0 || prev.pendingAsks.size > 0)) {
+      throw new Error('Session is busy: stop the current turn before reloading it')
+    }
     const { hostKey, spec } = this.prepareHost()
     // Track before the call: agy replays history as session/update while load is in flight.
-    const prev = this.sessions.get(sessionId)
     this.track(sessionId, cwd, hostKey, prev)
     try {
       const init = await this.deps.acp.loadSession(sessionId, cwd, [spec], SYSTEM_PROMPT_APPEND)
+      if (prev) {
+        // Only now retire the old agyhost registration.
+        this.byHostKey.delete(prev.hostKey)
+        this.deps.bridge.unregisterSession(prev.hostKey)
+      }
       this.emitQueue(sessionId)
       return init
     } catch (e) {
@@ -115,8 +139,9 @@ export class SessionManager extends EventEmitter {
 
   send(sessionId: string, text: string): 'sent' | 'queued' {
     const s = this.state(sessionId)
-    if (s.running) {
+    if (s.running || this.agentGone) {
       // Never forward to agy while running: it would queue silently and we'd lose control.
+      // With agy gone the prompt would fail at once; keep the text until Restart.
       this.deps.queue.enqueue(sessionId, text)
       this.emitQueue(sessionId)
       return 'queued'
@@ -135,6 +160,7 @@ export class SessionManager extends EventEmitter {
   sendNow(sessionId: string, queueId: string): void {
     const s = this.state(sessionId)
     if (!this.deps.queue.list(sessionId).some((q) => q.id === queueId)) return
+    if (this.agentGone) return // stays queued until Restart
     if (s.running) {
       s.sendNowId = queueId
       this.cancel(sessionId)
@@ -240,10 +266,6 @@ export class SessionManager extends EventEmitter {
   }
 
   private track(sessionId: string, cwd: string, hostKey: string, prev?: SessionState): void {
-    if (prev) {
-      this.byHostKey.delete(prev.hostKey)
-      this.deps.bridge.unregisterSession(prev.hostKey)
-    }
     this.sessions.set(sessionId, {
       sessionId,
       cwd,
@@ -345,6 +367,7 @@ export class SessionManager extends EventEmitter {
   }
 
   private onAgentExit(code: number | null): void {
+    this.agentGone = true
     for (const s of this.sessions.values()) {
       s.running = false
       s.sendNowId = null
@@ -368,6 +391,7 @@ export class SessionManager extends EventEmitter {
   }
 
   private emitEvent(e: ManagerEvent): void {
+    if (this.disposed) return
     this.emit('event', e)
   }
 }

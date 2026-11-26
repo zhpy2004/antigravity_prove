@@ -43,17 +43,23 @@ function Item({
 export function Chat({
   view,
   mode,
-  api
+  api,
+  onRestart,
+  restarting = false
 }: {
   view: SessionView
   mode: ViewMode
   api: AgyApi
+  onRestart?: () => void
+  restarting?: boolean
 }): React.JSX.Element {
   const endRef = useRef<HTMLDivElement>(null)
-  const count = view.items.length
+  // Follow new items and text streaming into the last one.
+  const last = view.items.at(-1)
+  const tail = `${view.items.length}:${last && 'text' in last ? last.text.length : 0}`
   useEffect(() => {
     endRef.current?.scrollIntoView?.({ block: 'end' })
-  }, [count])
+  }, [tail])
 
   return (
     <div className="chat" role="log" aria-live="polite">
@@ -68,8 +74,13 @@ export function Chat({
       {view.exited && (
         <div className="card exited">
           <span>Agent exited</span>
-          <button type="button" className="primary" onClick={() => void api.restartAgent()}>
-            Restart
+          <button
+            type="button"
+            className="primary"
+            disabled={restarting}
+            onClick={() => (onRestart ? onRestart() : void api.restartAgent())}
+          >
+            {restarting ? 'Restarting…' : 'Restart'}
           </button>
         </div>
       )}

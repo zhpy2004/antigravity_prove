@@ -170,6 +170,8 @@ async function handleRequest(id, method, params) {
       }
     case 'session/new':
     case 'session/load': {
+      if (method === 'session/load' && params.cwd === 'C:\\fail')
+        throw Object.assign(new Error('load failed'), { code: -32000 })
       sessionCount++
       const sessionId =
         method === 'session/load'

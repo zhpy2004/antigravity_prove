@@ -206,3 +206,12 @@ test('turn_error stops running and shows the error as a notice', () => {
   expect(v.running).toBe(false)
   expect(v.items.at(-1)).toMatchObject({ type: 'notice', text: 'Error: Internal error' })
 })
+
+test('turn_start clears the previous turn plan', () => {
+  let v = applyHostEvent(emptyView('s'), {
+    kind: 'plan',
+    steps: [{ content: 'old', status: 'completed' }]
+  })
+  v = applyHostEvent(v, { kind: 'turn_start', text: 'next' })
+  expect(v.plan).toEqual([])
+})

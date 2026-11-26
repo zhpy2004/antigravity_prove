@@ -1,4 +1,4 @@
-import { app, shell, BrowserWindow, ipcMain, dialog } from 'electron'
+import { app, shell, BrowserWindow, ipcMain, dialog, Menu } from 'electron'
 import { join } from 'path'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import icon from '../../resources/icon.png?asset'
@@ -18,6 +18,7 @@ let bridge: HostBridgeServer | null = null
 let queue: PromptQueue | null = null
 /** Settles when agy is up (boot or restart); IPC calls wait on it instead of racing it. */
 let agentReady: Promise<void> = new Promise(() => {})
+let restarting: Promise<void> | null = null
 
 /** agyhost-mcp.mjs must live outside app.asar: agy is an external process and can't read inside it. */
 function mcpScriptPath(): string {
@@ -32,7 +33,12 @@ function forward(e: ManagerEvent): void {
 async function startAgent(): Promise<void> {
   if (!agyPath || !bridge || !queue) throw new Error('not initialized')
   const client = AcpClient.spawn(agyPath, ['acp', '--process-per-session'])
-  await client.initialize()
+  try {
+    await client.initialize()
+  } catch (e) {
+    client.dispose()
+    throw e
+  }
   const m = new SessionManager({
     acp: client,
     bridge,
@@ -45,9 +51,14 @@ async function startAgent(): Promise<void> {
   manager = m
 }
 
+/** One restart at a time: a second click joins the one in flight instead of spawning another agy. */
 function restartAgent(): Promise<void> {
+  if (restarting) return restarting
   agentReady = doRestart()
-  return agentReady
+  restarting = agentReady.finally(() => {
+    restarting = null
+  })
+  return restarting
 }
 
 async function doRestart(): Promise<void> {
@@ -56,6 +67,7 @@ async function doRestart(): Promise<void> {
   acp = null
   manager = null
   oldManager?.removeAllListeners('event')
+  oldManager?.dispose() // unregisters its agyhost sessions from the bridge
   old?.dispose()
   await startAgent()
 }
@@ -137,6 +149,9 @@ function createWindow(): void {
 
 app.whenReady().then(async () => {
   electronApp.setAppUserModelId('org.example.antigravity-desktop')
+  // No default menu: its accelerators (Ctrl+Shift+I = DevTools, Ctrl+R = reload…) would steal
+  // the app's own shortcuts. Editing keys still work in text fields; F12 DevTools stays in dev.
+  Menu.setApplicationMenu(null)
   app.on('browser-window-created', (_, window) => optimizer.watchWindowShortcuts(window))
 
   ipcMain.handle(IPC.invoke, async (event, method: unknown, ...args: unknown[]) => {

@@ -55,6 +55,7 @@ export function Composer({
   queue: QueuedPrompt[]
 }): React.JSX.Element {
   const [text, setText] = useState('')
+  const [error, setError] = useState<string | null>(null)
   const modeRef = useRef<HTMLSelectElement>(null)
   const modelRef = useRef<HTMLSelectElement>(null)
   const thoughtRef = useRef<HTMLSelectElement>(null)
@@ -84,11 +85,29 @@ export function Composer({
     return () => window.removeEventListener('keydown', onKey)
   }, [])
 
+  // Esc interrupts from anywhere in the window (e.g. focus is on an ask card's radio button).
+  const running = view.running
+  useEffect(() => {
+    if (!running) return
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.key !== 'Escape' || e.defaultPrevented) return
+      e.preventDefault()
+      void api.cancel(sessionId)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [running, api, sessionId])
+
   const submit = (): void => {
-    const t = text.trim()
-    if (!t) return
-    void api.send(sessionId, text)
+    const sent = text
+    if (!sent.trim()) return
     setText('')
+    setError(null)
+    api.send(sessionId, sent).catch((e: unknown) => {
+      // Never lose what the user typed: put it back unless they've started typing again.
+      setText((cur) => (cur === '' ? sent : cur))
+      setError(e instanceof Error ? e.message : String(e))
+    })
   }
 
   return (
@@ -113,12 +132,14 @@ export function Composer({
           if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
             e.preventDefault()
             submit()
-          } else if (e.key === 'Escape' && view.running) {
-            e.preventDefault()
-            void api.cancel(sessionId)
           }
         }}
       />
+      {error && (
+        <div className="composer-error" role="alert">
+          {error}
+        </div>
+      )}
       <div className="composer-controls" data-testid="composer-controls">
         <span data-control="folder" className="folder" title={view.cwd}>
           {baseName(view.cwd)}
