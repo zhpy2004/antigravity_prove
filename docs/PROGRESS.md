@@ -1,6 +1,6 @@
 # 进度记录：Antigravity Desktop
 
-> 最后更新：2026-11-26（Claude Code）。状态：M1 计划已就绪，待选执行方式后开工；尚无代码、尚未 git init。
+> 最后更新：2026-11-26（Claude Code，第二个会话）。状态：M1 Task 1–11 已实现并提交到分支 `m1`；最终审查进行中；Task 12 真机验收未做（需用户同意）。
 > 每完成一个任务或会话结束前，更新本文件的 “Done so far / Current state / Next steps” 三节。
 
 ## Goal
@@ -23,29 +23,33 @@
    - 用户拍板两项：**Rewind 一期不做**；**Phase 2 开始，先出计划**。
    - 把设计书和 Phase 1 报告复制进 `docs/spec/`。
    - 按 superpowers:writing-plans 写好 **M1 实施计划**（12 个任务，TDD，每个任务含接口、测试断言和提交步骤），并做完自审修正。
-4. **关键取舍**（已写进计划）：
+4. **第二个 Claude Code 会话（2026-11-26）**：
+   - 用户选定执行方式：**Native（当前会话实现）+ 最后统一用子代理审查**。
+   - `git init`：`main` 只有一个文档提交 `3cd78e6`；所有实现都在分支 **`m1`**。
+   - 按计划 TDD 完成 **Task 1–11**，每个任务一个提交（`git log --oneline main..m1`），另有一个 lint 清理提交和一个冒烟测试发现的修复提交。
+   - 验证：`npx vitest run` → 122 passed；`npm run typecheck` 通过；`npm run lint` 0 问题。
+   - 冒烟：`npm run dev` 能启动，主进程拉起 `C:\Users\demo\.gemini\bin\agy.exe acp --process-per-session`（只做了 `--version` / `initialize` / `session/list`，没发 prompt、没耗额度）。冒烟发现并修复了"渲染进程在 agy 启动完成前调 IPC，报 Agent is not running"的竞态。**界面还没人工目视检查过。**
+   - 所有偏离计划的决定都记在 `.superpowers/sdd/2026-11-26-antigravity-desktop-m1/progress.md`（git 忽略的工作区）的 `Ruling:` 行里。
+5. **关键取舍**（已写进计划）：
    - M1 只做"会话核心闭环"，界面用固定三栏，自由面板网格放到 M3。
    - 队列持久化用原子写 JSON 文件，不用 SQLite，避免在 Windows 上给 Electron 重编译原生模块。
    - 注入的 MCP 服务器名为 `agyhost`。agy 侧看到的工具名是 `mcp_agyhost_update_plan`、`mcp_agyhost_wrap_up`、`mcp_agyhost_ask_choices`，这三个由宿主自动放行。
    - "本会话放行"由宿主维护白名单；对命令类工具，按"工具名 + 命令首词"区分。
 
 ## Current state
-- **还没写任何代码**，`E:\demo-workspace` 也**还不是 git 仓库**（Task 1 第一步才 `git init`）。
-- 目录里现在只有：
-  - `docs/spec/design-spec-v3.md`
-  - `docs/spec/phase1-report.md`
-  - `docs/superpowers/plans/2026-11-26-antigravity-desktop-m1.md`
-  - `CLAUDE.md`（项目级指令，指向本文件）
-- `docs/PROGRESS.md`（本文件）
-- **待用户决定**：M1 用哪种执行方式。上一轮推荐 **Subagent-driven**（12 个任务靠接口互相依赖，每个任务独立审查），备选是 **Native**（当前会话自己实现，最后统一审查一次）。
+- 代码在分支 `m1`。结构按计划的 File Structure：`src/shared`（types、paths、transcript reducer、ipc-contract）、`src/main`（agy 定位、JSON-RPC、ACP 客户端、宿主桥、权限、队列、SessionManager、入口）、`src/preload`、`src/renderer/src`（store + 组件 + styles.css）、`resources/agyhost-mcp.mjs`、`test/`（fixtures + `fake-agy.mjs` 替身）。
+- 依赖版本跟模板走：Electron 44、React 19、Vite 8、Vitest 5（计划写的是 React 18，已记 Ruling）。
+- fixture `test/fixtures/turn1-updates.json`：工具调用和 usage 是 Phase 1 抓包原文；agent 文本是把抓包里的 `fullText` 重新切成 14 块放在工具调用之后（抓包没保留逐块顺序）。细节见 `test/fixtures/extract-fixtures.py` 顶部说明。
+- 计划外补充：HostEvent 新增 `turn_error`；SessionManager 新增 `queueList`、`handleBridgeCall`；`HostBridgeServer` 新增 `url` getter；QueuedPrompt / QueueOp / ManagerEvent 类型移到 `src/shared/types.ts`；主进程加了 IPC 发送方校验和 `will-navigate` 拦截；IPC 调用会等 agy 启动/重启完成。
+- `src/main/index.ts`（Electron 胶水层）没有单元测试，只靠冒烟启动验证。
+- **最终审查**：已派子代理做整分支审查，结果和修复情况待补。
+- **Task 12 真机验收没做**：会消耗 agy 额度，必须先征得用户同意。
 
 ## Next steps
-1. 先问用户选 Subagent-driven 还是 Native。选前者就调用 `superpowers:subagent-driven-development`，选后者调用 `superpowers:executing-plans`。
-2. 从 M1 计划的 **Task 1** 开始：`git init`，在原地生成 electron-vite `react-ts` 模板（模板拒绝非空目录时先生成到子目录再移出来），装 Vitest 和 RTL，用 TDD 写 `src/shared/paths.ts`。
-3. 按 Task 2 到 Task 11 的顺序实现。每个任务都按"失败测试 → 实现 → 通过 → 提交"走。
-4. Task 3 第 1 步会从 Phase 1 抓包里提取 fixture，源文件路径见下面"Key files"。
-5. **Task 12 是真机验收，会消耗 agy 额度，执行前必须先征得用户同意。**
-6. M1 完成后，按计划末尾的 Roadmap 分别为 M2 到 M5 各写一份计划。
+1. 处理最终审查的 Critical / Important 发现（每条先写复现测试再修），Minor 记下来留给用户决定。
+2. 征得用户同意后做 **Task 12 真机验收**（计划里 8 项，结果记到 `docs/m1-acceptance.md`），顺带确认：`session/load` 是否接受 `_meta.antigravity.systemPrompt.append`；ask_choices 挂 6 分钟后能否交回答案；界面目视效果。
+3. 验收通过后决定 `m1` 怎么并回 `main`（superpowers:finishing-a-development-branch）。
+4. 再按 Roadmap 写 M2（Git 层）计划。
 
 ## Key files & references
 - `docs/superpowers/plans/2026-11-26-antigravity-desktop-m1.md`：**M1 实施计划，开工从这里读起**。内含 Global Constraints、Review Focus 和全部任务接口。
@@ -60,7 +64,8 @@
 - `C:\Users\demo\.gemini\bin\agy.exe`：必须用这个 1.5.9 版本。PATH 默认解析到 `%LOCALAPPDATA%\agy\bin\agy.exe`，那是 1.4.2，没有 `acp` 子命令。
 
 ## Open questions / gotchas
-- **执行方式还没定**，见 Next steps 第 1 步。
+- **本机 Bash 工具的 heredoc 会吞反斜杠、并可能把中文弄乱**：写源文件或文档请用 Write / Edit 工具，不要用 `cat <<EOF`。
+- **`npm run dev` 冒烟后要手动结束 electron 进程**：`timeout` 只杀掉 npm，electron 会留着。
 - **合规红线**：
   - 不读 `~/.gemini/oauth_creds.json`、`~/.gemini/google_accounts.json`。
   - 不写 `~/.gemini/config/mcp_config.json`（agy 1.5.9 读的就是这个文件）和 `~/.gemini/antigravity/mcp_config.json`。
@@ -74,7 +79,7 @@
 - 设计书 §2.1 写的"plan 双来源合并"已被 Phase 1 报告推翻，不要照着做。
 
 ## How to verify / run
-现在还没有可运行的代码。Task 1 完成后可以用这些命令验证：
+在分支 `m1` 上（`npm run dev` 会真的拉起 agy，但只要不发消息就不耗额度）：
 ```bash
 npm install
 npm test
