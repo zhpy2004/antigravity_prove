@@ -262,6 +262,16 @@ test('updates are forwarded with their session id', async () => {
   ).toBeGreaterThan(10)
 })
 
+test('two loads of the same session at once share one session/load', async () => {
+  const [a, b] = await Promise.all([
+    manager.loadSession('s-old', 'C:\\w'),
+    manager.loadSession('s-old', 'C:\\w')
+  ])
+  expect(a.sessionId).toBe('s-old')
+  expect(b.sessionId).toBe('s-old')
+  expect(logged().filter((m) => m.method === 'session/load')).toHaveLength(1)
+})
+
 test('loadSession emits the restored queue for that session', async () => {
   queue.enqueue('s-old', 'left over')
   await manager.loadSession('s-old', 'C:\\w')

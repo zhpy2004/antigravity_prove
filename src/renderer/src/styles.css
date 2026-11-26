@@ -142,6 +142,7 @@ pre {
 }
 .sidebar-list {
   overflow-y: auto;
+  overflow-x: hidden;
   flex: 1;
   padding: 0 6px 12px;
 }
@@ -149,12 +150,13 @@ pre {
   margin-top: 10px;
 }
 .sidebar-group h3 {
-  font-size: 11px;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
+  font-size: 12px;
   color: var(--muted);
   margin: 6px 8px;
   font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .sidebar-item {
   display: block;
@@ -179,6 +181,9 @@ pre {
   color: var(--danger);
   font-size: 12px;
   padding: 0 10px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* chat */

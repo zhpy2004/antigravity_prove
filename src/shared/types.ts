@@ -155,6 +155,8 @@ export interface SessionView {
   configOptions: ConfigOption[]
   commands: { name: string; description: string }[]
   exited: boolean
+  /** session/load in flight: agy is still replaying history into this view. */
+  loading?: boolean
 }
 
 // ---- main ↔ renderer (Task 8/9); defined here so the renderer never imports main code ----

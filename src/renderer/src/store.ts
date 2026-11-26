@@ -1,7 +1,13 @@
 import { useCallback, useEffect, useReducer, useRef } from 'react'
 import type { AgyApi } from '../../shared/ipc-contract'
 import { applyHostEvent, applyUpdate, emptyView } from '../../shared/transcript'
-import type { ManagerEvent, QueuedPrompt, SessionInit, SessionView } from '../../shared/types'
+import type {
+  ManagerEvent,
+  QueuedPrompt,
+  SessionInit,
+  SessionSummary,
+  SessionView
+} from '../../shared/types'
 
 export type ViewMode = 'normal' | 'thinking' | 'verbose'
 const MODES: ViewMode[] = ['normal', 'thinking', 'verbose']
@@ -20,6 +26,8 @@ type Action =
   | { type: 'open'; init: SessionInit; cwd?: string; keepActive?: boolean }
   | { type: 'active'; id: string }
   | { type: 'reset'; id: string } // about to re-load: agy will replay the whole history
+  | { type: 'loading'; id: string; cwd: string; title?: string }
+  | { type: 'loadFailed'; id: string; message: string }
   | { type: 'restarting'; value: boolean }
 
 function reducer(s: State, a: Action): State {
@@ -40,7 +48,8 @@ function reducer(s: State, a: Action): State {
         configOptions: init.configOptions.length ? init.configOptions : prev.configOptions,
         tierName: init.tierName ?? prev.tierName,
         cwd: cwd ?? prev.cwd,
-        exited: false
+        exited: false,
+        loading: false
       }
       const open = s.open.includes(init.sessionId) ? s.open : [...s.open, init.sessionId]
       const activeId = keepActive && s.activeId ? s.activeId : init.sessionId
@@ -60,6 +69,24 @@ function reducer(s: State, a: Action): State {
     }
     case 'restarting':
       return { ...s, restarting: a.value }
+    case 'loading': {
+      // Show the session right away; agy's history replay fills it in.
+      const prev = s.views[a.id]
+      const view: SessionView = prev
+        ? { ...prev, loading: true }
+        : emptyView(a.id, { cwd: a.cwd, title: a.title, loading: true })
+      const open = s.open.includes(a.id) ? s.open : [...s.open, a.id]
+      return { ...s, views: { ...s.views, [a.id]: view }, open, activeId: a.id }
+    }
+    case 'loadFailed': {
+      const prev = s.views[a.id]
+      if (!prev) return s
+      const failed = applyHostEvent(
+        { ...prev, loading: false },
+        { kind: 'turn_error', message: a.message }
+      )
+      return { ...s, views: { ...s.views, [a.id]: failed } }
+    }
   }
 }
 
@@ -72,6 +99,7 @@ export function useSessions(api: AgyApi): {
   setActive(id: string): void
   openSession(init: SessionInit, cwd?: string): void
   restart(): Promise<void>
+  selectSession(s: SessionSummary): void
 } {
   const [state, dispatch] = useReducer(reducer, {
     views: {},
@@ -131,5 +159,23 @@ export function useSessions(api: AgyApi): {
     inFlight.current = run()
     return inFlight.current
   }, [api])
-  return { ...state, setActive, openSession, restart }
+  /** Open a listed session: switch to it if already open, else show it at once and load it. */
+  const selectSession = useCallback(
+    (summary: SessionSummary): void => {
+      const id = summary.sessionId
+      if (latest.current.open.includes(id)) {
+        dispatch({ type: 'active', id })
+        return
+      }
+      const cwd = summary.cwd ?? ''
+      dispatch({ type: 'loading', id, cwd, title: summary.title })
+      api.loadSession(id, cwd).then(
+        (init) => dispatch({ type: 'open', init, cwd }),
+        (e: unknown) =>
+          dispatch({ type: 'loadFailed', id, message: e instanceof Error ? e.message : String(e) })
+      )
+    },
+    [api]
+  )
+  return { ...state, setActive, openSession, restart, selectSession }
 }

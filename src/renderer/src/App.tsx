@@ -40,6 +40,7 @@ export default function App({ api = window.agy }: { api?: AgyApi }): React.JSX.E
         openIds={s.open}
         onOpen={s.openSession}
         onActivate={s.setActive}
+        onSelect={s.selectSession}
       />
       <main className="main">
         {view ? (

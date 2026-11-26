@@ -66,6 +66,11 @@ export function Chat({
       {view.items.map((item) => (
         <Item key={item.id} item={item} mode={mode} sessionId={view.sessionId} api={api} />
       ))}
+      {view.loading && view.items.length === 0 && (
+        <div className="notice" role="status">
+          Loading session…
+        </div>
+      )}
       {view.running && (
         <div className="working" aria-label="Working">
           Working…

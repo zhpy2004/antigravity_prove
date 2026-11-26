@@ -67,6 +67,7 @@ export class SessionManager extends EventEmitter {
   private sessions = new Map<string, SessionState>()
   private byHostKey = new Map<string, string>() // hostKey → sessionId
   private agentGone = false
+  private loads = new Map<string, Promise<SessionInit>>() // in-flight session/load per id
   private disposed = false
   private readonly onUpdate = (sessionId: string, update: AcpSessionUpdate): void => {
     const s = this.sessions.get(sessionId)
@@ -108,7 +109,16 @@ export class SessionManager extends EventEmitter {
     }
   }
 
-  async loadSession(sessionId: string, cwd: string): Promise<SessionInit> {
+  /** Concurrent loads of one session share a single session/load (agy rejects a second one). */
+  loadSession(sessionId: string, cwd: string): Promise<SessionInit> {
+    const inFlight = this.loads.get(sessionId)
+    if (inFlight) return inFlight
+    const p = this.doLoadSession(sessionId, cwd).finally(() => this.loads.delete(sessionId))
+    this.loads.set(sessionId, p)
+    return p
+  }
+
+  private async doLoadSession(sessionId: string, cwd: string): Promise<SessionInit> {
     const prev = this.sessions.get(sessionId)
     // Reloading would drop the open turn's resolvers and leave agy waiting forever.
     if (prev && (prev.running || prev.pendingPerms.size > 0 || prev.pendingAsks.size > 0)) {

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import type { AgyApi } from '../../../shared/ipc-contract'
+import { folderName, normalizeCwd } from '../../../shared/paths'
 import type { SessionInit, SessionSummary } from '../../../shared/types'
 
 export function Sidebar({
@@ -7,7 +8,8 @@ export function Sidebar({
   activeId,
   openIds = [],
   onOpen,
-  onActivate
+  onActivate,
+  onSelect
 }: {
   api: AgyApi
   activeId: string | null
@@ -15,6 +17,8 @@ export function Sidebar({
   openIds?: string[]
   onOpen: (init: SessionInit, cwd: string) => void
   onActivate?: (id: string) => void
+  /** When given, the parent owns opening/loading (instant open + loading state). */
+  onSelect?: (s: SessionSummary) => void
 }): React.JSX.Element {
   const [sessions, setSessions] = useState<SessionSummary[]>([])
   const [error, setError] = useState<string | null>(null)
@@ -64,6 +68,10 @@ export function Sidebar({
       onActivate?.(s.sessionId)
       return
     }
+    if (onSelect) {
+      onSelect(s)
+      return
+    }
     const cwd = s.cwd ?? ''
     try {
       const init = await api.loadSession(s.sessionId, cwd)
@@ -84,10 +92,15 @@ export function Sidebar({
     return () => window.removeEventListener('keydown', onKey)
   }, [createNew])
 
-  const groups = new Map<string, SessionSummary[]>()
-  for (const s of sessions) {
-    const key = s.cwd ?? '(no folder)'
-    groups.set(key, [...(groups.get(key) ?? []), s])
+  // agy spells one folder several ways (E:/x, /E:/x, /E%3A/x): group on the normalized path.
+  const groups = new Map<string, { path: string; list: SessionSummary[] }>()
+  for (const raw of sessions) {
+    const s = raw.cwd ? { ...raw, cwd: normalizeCwd(raw.cwd) } : raw
+    const path = s.cwd ?? ''
+    const key = path.toLowerCase()
+    const g = groups.get(key) ?? { path, list: [] }
+    g.list.push(s)
+    groups.set(key, g)
   }
 
   return (
@@ -109,9 +122,9 @@ export function Sidebar({
         </div>
       )}
       <div className="sidebar-list">
-        {[...groups].map(([cwd, list]) => (
-          <div className="sidebar-group" key={cwd}>
-            <h3 title={cwd}>{cwd}</h3>
+        {[...groups].map(([key, { path, list }]) => (
+          <div className="sidebar-group" key={key}>
+            <h3 title={path || undefined}>{path ? folderName(path) : 'No folder'}</h3>
             {list.map((s) => (
               <button
                 type="button"

@@ -35,8 +35,9 @@ test('Sidebar lists sessions grouped by cwd and loads on click', async () => {
   await waitFor(() =>
     expect(onOpen).toHaveBeenCalledWith(expect.objectContaining({ sessionId: 's-old' }), 'C:\\w')
   )
-  expect(screen.getByRole('heading', { name: 'C:\\w' })).toBeInTheDocument()
-  expect(screen.getByRole('heading', { name: 'D:\\x' })).toBeInTheDocument()
+  // Group headers show the folder name; the full path is the tooltip.
+  expect(screen.getByRole('heading', { name: 'w' })).toHaveAttribute('title', 'C:\\w')
+  expect(screen.getByRole('heading', { name: 'x' })).toHaveAttribute('title', 'D:\\x')
 })
 
 test('+ New does nothing when the folder picker is cancelled', async () => {
