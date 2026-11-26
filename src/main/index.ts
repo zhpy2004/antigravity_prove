@@ -100,6 +100,12 @@ function createWindow(): void {
   mainWindow.on('ready-to-show', () => mainWindow?.show())
   mainWindow.on('closed', () => (mainWindow = null))
 
+  // The app window never navigates away (e.g. a link click in agent text).
+  mainWindow.webContents.on('will-navigate', (e, url) => {
+    const devUrl = process.env['ELECTRON_RENDERER_URL']
+    if (!(is.dev && devUrl && url.startsWith(devUrl))) e.preventDefault()
+  })
+
   mainWindow.webContents.setWindowOpenHandler((details) => {
     if (/^https?:/i.test(details.url)) shell.openExternal(details.url)
     return { action: 'deny' }
