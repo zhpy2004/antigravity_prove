@@ -2,4 +2,6 @@ node_modules/
 out/
 dist/
 .superpowers/
-*.log
+.DS_Store
+.eslintcache
+*.log*
