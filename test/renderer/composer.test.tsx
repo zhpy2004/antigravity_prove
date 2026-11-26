@@ -58,31 +58,93 @@ test('while running, Enter still goes through api.send (which queues)', async ()
   expect(api.send).toHaveBeenCalledWith('s1', 'later')
 })
 
-test('mode dropdown → setConfig; controls in order; tier badge shown', async () => {
+test('mode pill opens a menu; picking Plan → setConfig and the menu closes', async () => {
   const api = fakeApi()
   render(<Composer view={turn1View()} sessionId="s1" api={api} queue={[]} />)
-  await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Permission mode' }), 'Plan')
+  const pill = screen.getByRole('button', { name: /^Permission mode/ })
+  expect(pill).toHaveTextContent('Default')
+  await userEvent.click(pill)
+  await userEvent.click(screen.getByRole('menuitemradio', { name: /^Plan/ }))
   expect(api.setConfig).toHaveBeenCalledWith('s1', 'mode', 'plan')
-  await userEvent.selectOptions(
-    screen.getByRole('combobox', { name: 'Model' }),
-    'Gemini 4 Hydrogen'
-  )
-  expect(api.setConfig).toHaveBeenCalledWith('s1', 'model', 'gemini-4-hydrogen')
-  expect(screen.getByText('Antigravity Starter Quota')).toBeInTheDocument()
-  const bar = screen.getByTestId('composer-controls')
-  const labels = [...bar.children].map((c) => c.getAttribute('data-control'))
-  expect(labels).toEqual(['folder', 'mode', 'model', 'thought_level', 'tier'])
-  expect(within(bar).getByText('proj')).toBeInTheDocument()
+  expect(screen.queryByRole('menu')).toBeNull()
 })
 
-test('Ctrl+Shift+M / I / E focus the mode, model and thinking dropdowns', async () => {
+test('model pill shows model and thinking level; one menu sets either', async () => {
+  const api = fakeApi()
+  render(<Composer view={turn1View()} sessionId="s1" api={api} queue={[]} />)
+  const pill = screen.getByRole('button', { name: /^Model/ })
+  expect(pill).toHaveTextContent('Gemini 4 Hydrogen')
+  expect(pill).toHaveTextContent('High')
+  await userEvent.click(pill)
+  const menu = screen.getByRole('menu')
+  expect(within(menu).getByRole('menuitemradio', { name: /Gemini 4 Hydrogen/ })).toHaveAttribute(
+    'aria-checked',
+    'true'
+  )
+  await userEvent.click(within(menu).getByRole('menuitemradio', { name: /Gemini 3\.8 Flash/ }))
+  expect(api.setConfig).toHaveBeenCalledWith('s1', 'model', 'gemini-3.8-flash')
+  await userEvent.click(pill)
+  await userEvent.click(screen.getByRole('menuitemradio', { name: /^Low/ }))
+  expect(api.setConfig).toHaveBeenCalledWith('s1', 'thought_level', 'low')
+})
+
+test('controls in order: folder, mode, model, tier badge', () => {
+  render(<Composer view={turn1View()} sessionId="s1" api={fakeApi()} queue={[]} />)
+  const bar = screen.getByTestId('composer-controls')
+  const labels = [...bar.querySelectorAll('[data-control]')].map((c) =>
+    c.getAttribute('data-control')
+  )
+  expect(labels).toEqual(['folder', 'mode', 'model', 'tier'])
+  expect(within(bar).getByText('proj')).toBeInTheDocument()
+  expect(within(bar).getByText('Antigravity Starter Quota')).toBeInTheDocument()
+})
+
+test('Ctrl+Shift+M / I / E open the mode menu, the model menu, and its thinking section', async () => {
   render(<Composer view={turn1View()} sessionId="s1" api={fakeApi()} queue={[]} />)
   await userEvent.keyboard('{Control>}{Shift>}M{/Shift}{/Control}')
-  expect(screen.getByRole('combobox', { name: 'Permission mode' })).toHaveFocus()
+  expect(screen.getByRole('menu', { name: 'Permission mode' })).toBeInTheDocument()
+  expect(screen.getByRole('menuitemradio', { name: /^Default/ })).toHaveFocus()
   await userEvent.keyboard('{Control>}{Shift>}I{/Shift}{/Control}')
-  expect(screen.getByRole('combobox', { name: 'Model' })).toHaveFocus()
+  expect(screen.getByRole('menu', { name: 'Model' })).toBeInTheDocument()
+  expect(screen.getByRole('menuitemradio', { name: /Gemini 4 Hydrogen/ })).toHaveFocus()
   await userEvent.keyboard('{Control>}{Shift>}E{/Shift}{/Control}')
-  expect(screen.getByRole('combobox', { name: 'Thinking level' })).toHaveFocus()
+  expect(screen.getByRole('menuitemradio', { name: /^High/ })).toHaveFocus()
+})
+
+test('Esc closes an open menu without interrupting a running turn', async () => {
+  const api = fakeApi()
+  render(
+    <Composer
+      view={applyHostEvent(turn1View(), { kind: 'turn_start', text: 'x' })}
+      sessionId="s1"
+      api={api}
+      queue={[]}
+    />
+  )
+  await userEvent.click(screen.getByRole('button', { name: /^Permission mode/ }))
+  await userEvent.keyboard('{Escape}')
+  expect(screen.queryByRole('menu')).toBeNull()
+  expect(api.cancel).not.toHaveBeenCalled()
+})
+
+test('send button: disabled when empty, sends text; while running and empty it is a Stop button', async () => {
+  const api = fakeApi()
+  const { rerender } = render(<Composer view={turn1View()} sessionId="s1" api={api} queue={[]} />)
+  const send = screen.getByRole('button', { name: 'Send' })
+  expect(send).toBeDisabled()
+  await userEvent.type(screen.getByRole('textbox', { name: 'Message' }), 'hi')
+  await userEvent.click(screen.getByRole('button', { name: 'Send' }))
+  expect(api.send).toHaveBeenCalledWith('s1', 'hi')
+  rerender(
+    <Composer
+      view={applyHostEvent(turn1View(), { kind: 'turn_start', text: 'x' })}
+      sessionId="s1"
+      api={api}
+      queue={[]}
+    />
+  )
+  await userEvent.click(screen.getByRole('button', { name: 'Stop' }))
+  expect(api.cancel).toHaveBeenCalledWith('s1')
 })
 
 test('QueueList: Send now, Remove, Edit in composer', async () => {

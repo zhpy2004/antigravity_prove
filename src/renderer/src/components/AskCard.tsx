@@ -1,6 +1,7 @@
 import { useId, useState } from 'react'
 import type { AgyApi } from '../../../shared/ipc-contract'
 import type { AskAnswers, TranscriptItem } from '../../../shared/types'
+import { Icon } from './Icon'
 
 type AskItem = Extract<TranscriptItem, { type: 'ask' }>
 
@@ -36,6 +37,12 @@ export function AskCard({
 
   return (
     <div className="card ask-card" data-testid="ask-card">
+      <div className="card-head">
+        <Icon name="question" />
+        <span className="card-title">
+          {item.questions.length > 1 ? `${item.questions.length} questions` : 'Question'}
+        </span>
+      </div>
       {item.questions.map((q, qi) => {
         const multi = !!q.multiSelect
         const value = shown[q.question]
@@ -73,7 +80,7 @@ export function AskCard({
         <div className="card-actions">
           <button
             type="button"
-            className="primary"
+            className="btn primary"
             disabled={!complete}
             onClick={() => void api.answerAsk(sessionId, item.id, draft)}
           >

@@ -63,39 +63,41 @@ export function Chat({
 
   return (
     <div className="chat" role="log" aria-live="polite">
-      {view.source === 'desktop' && (
-        <div className="notice desktop-note" role="note">
-          This conversation was created in the Antigravity desktop app. agy only replays its title,
-          so its earlier history can&apos;t be shown here.
-        </div>
-      )}
-      {view.items.map((item) => (
-        <Item key={item.id} item={item} mode={mode} sessionId={view.sessionId} api={api} />
-      ))}
-      {view.loading && view.items.length === 0 && (
-        <div className="notice" role="status">
-          Loading session…
-        </div>
-      )}
-      {view.running && (
-        <div className="working" aria-label="Working">
-          Working…
-        </div>
-      )}
-      {view.exited && (
-        <div className="card exited">
-          <span>Agent exited</span>
-          <button
-            type="button"
-            className="primary"
-            disabled={restarting}
-            onClick={() => (onRestart ? onRestart() : void api.restartAgent())}
-          >
-            {restarting ? 'Restarting…' : 'Restart'}
-          </button>
-        </div>
-      )}
-      <div ref={endRef} />
+      <div className="column">
+        {view.source === 'desktop' && (
+          <div className="notice desktop-note" role="note">
+            This conversation was created in the Antigravity desktop app. agy only replays its
+            title, so its earlier history can&apos;t be shown here.
+          </div>
+        )}
+        {view.items.map((item) => (
+          <Item key={item.id} item={item} mode={mode} sessionId={view.sessionId} api={api} />
+        ))}
+        {view.loading && view.items.length === 0 && (
+          <div className="notice" role="status">
+            Loading session…
+          </div>
+        )}
+        {view.running && (
+          <div className="working" aria-label="Working">
+            Working…
+          </div>
+        )}
+        {view.exited && (
+          <div className="card exited">
+            <span>Agent exited</span>
+            <button
+              type="button"
+              className="btn primary"
+              disabled={restarting}
+              onClick={() => (onRestart ? onRestart() : void api.restartAgent())}
+            >
+              {restarting ? 'Restarting…' : 'Restart'}
+            </button>
+          </div>
+        )}
+        <div ref={endRef} />
+      </div>
     </div>
   )
 }

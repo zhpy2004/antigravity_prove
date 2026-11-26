@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import type { AgyApi } from '../../../shared/ipc-contract'
 import type { QueuedPrompt } from '../../../shared/types'
+import { Icon } from './Icon'
 
 export function QueueList({
   sessionId,
@@ -35,7 +36,10 @@ export function QueueList({
             if (id && id !== q.id) void api.queueOp({ kind: 'move', id, toIndex: index })
           }}
         >
-          <span className="queue-text">{q.text}</span>
+          <Icon name="grip" size={14} />
+          <span className="queue-text" title={q.text}>
+            {q.text}
+          </span>
           <span className="queue-actions">
             <button
               type="button"

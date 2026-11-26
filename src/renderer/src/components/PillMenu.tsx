@@ -1,0 +1,134 @@
+import { useEffect, useRef } from 'react'
+import { Icon, type IconName } from './Icon'
+
+export interface MenuGroup {
+  id: string
+  label?: string
+  options: { value: string; name: string; description?: string }[]
+  current?: string
+  onPick: (value: string) => void
+}
+
+/**
+ * A pill button that opens a menu of radio choices above it (composer controls).
+ * Open state is owned by the parent so keyboard shortcuts can open it. When it opens,
+ * focus goes to the checked item of `focusGroup` (or of the first group).
+ */
+export function PillMenu({
+  label,
+  icon,
+  children,
+  groups,
+  open,
+  onOpenChange,
+  focusGroup,
+  control
+}: {
+  label: string
+  icon?: IconName
+  children: React.ReactNode
+  groups: MenuGroup[]
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  focusGroup?: string
+  control: string
+}): React.JSX.Element {
+  const anchorRef = useRef<HTMLSpanElement>(null)
+  const buttonRef = useRef<HTMLButtonElement>(null)
+  const menuRef = useRef<HTMLDivElement>(null)
+
+  // Focus the checked item when opening (or when the target group changes while open).
+  useEffect(() => {
+    if (!open || !menuRef.current) return
+    const group = focusGroup ?? groups[0]?.id
+    const target =
+      menuRef.current.querySelector<HTMLElement>(`[data-group="${group}"][aria-checked="true"]`) ??
+      menuRef.current.querySelector<HTMLElement>(`[data-group="${group}"]`) ??
+      menuRef.current.querySelector<HTMLElement>('[role="menuitemradio"]')
+    target?.focus()
+  }, [open, focusGroup, groups])
+
+  // Click outside closes.
+  useEffect(() => {
+    if (!open) return
+    const onDown = (e: MouseEvent): void => {
+      if (!anchorRef.current?.contains(e.target as Node)) onOpenChange(false)
+    }
+    document.addEventListener('mousedown', onDown)
+    return () => document.removeEventListener('mousedown', onDown)
+  }, [open, onOpenChange])
+
+  const onMenuKey = (e: React.KeyboardEvent): void => {
+    const items = [
+      ...(menuRef.current?.querySelectorAll<HTMLElement>('[role="menuitemradio"]') ?? [])
+    ]
+    const i = items.indexOf(document.activeElement as HTMLElement)
+    if (e.key === 'Escape') {
+      // Handled here so the composer's window-level Esc (interrupt) does not fire.
+      e.preventDefault()
+      e.stopPropagation()
+      onOpenChange(false)
+      buttonRef.current?.focus()
+    } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault()
+      const n = items.length
+      if (!n) return
+      const next = e.key === 'ArrowDown' ? (i + 1) % n : (i - 1 + n) % n
+      items[next].focus()
+    } else if (e.key === 'Tab') {
+      onOpenChange(false)
+    }
+  }
+
+  return (
+    <span className="menu-anchor" ref={anchorRef} data-control={control}>
+      <button
+        ref={buttonRef}
+        type="button"
+        className="pill"
+        aria-label={label}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        title={label}
+        onClick={() => onOpenChange(!open)}
+      >
+        {icon && <Icon name={icon} size={14} />}
+        {children}
+        <Icon name="chevronDown" size={12} />
+      </button>
+      {open && (
+        <div className="menu" role="menu" aria-label={label} ref={menuRef} onKeyDown={onMenuKey}>
+          {groups.map((g, gi) => (
+            <div key={g.id} role="group" aria-label={g.label ?? label}>
+              {gi > 0 && <div className="menu-sep" role="separator" />}
+              {g.label && <div className="menu-label">{g.label}</div>}
+              {g.options.map((o) => {
+                const checked = o.value === g.current
+                return (
+                  <button
+                    type="button"
+                    key={o.value}
+                    className="menu-item"
+                    role="menuitemradio"
+                    aria-checked={checked}
+                    data-group={g.id}
+                    tabIndex={-1}
+                    onClick={() => {
+                      g.onPick(o.value)
+                      onOpenChange(false)
+                      buttonRef.current?.focus()
+                    }}
+                  >
+                    {checked ? <Icon name="check" size={14} /> : <span />}
+                    <span>{o.name}</span>
+                    {o.description && <span className="desc">{o.description}</span>}
+                  </button>
+                )
+              })}
+            </div>
+          ))}
+        </div>
+      )}
+    </span>
+  )
+}

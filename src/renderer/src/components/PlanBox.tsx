@@ -1,7 +1,6 @@
 import type { AgyApi } from '../../../shared/ipc-contract'
 import type { SessionView } from '../../../shared/types'
-
-const MARK = { pending: '○', in_progress: '◐', completed: '✓' } as const
+import { Icon } from './Icon'
 
 /** Pinned between the conversation and the composer: live plan while running, recap after. */
 export function PlanBox({
@@ -24,7 +23,10 @@ export function PlanBox({
               key={i}
               className={`${s.status === 'in_progress' ? 'current' : ''} step-${s.status}`.trim()}
             >
-              <span className="step-mark">{MARK[s.status]}</span> {s.content}
+              <span className="step-mark" aria-label={s.status.replace('_', ' ')}>
+                {s.status === 'completed' && <Icon name="check" size={11} />}
+              </span>
+              <span>{s.content}</span>
             </li>
           ))}
         </ol>
@@ -38,7 +40,7 @@ export function PlanBox({
                 <button
                   type="button"
                   key={i}
-                  className={i === 0 ? 'primary' : undefined}
+                  className={i === 0 ? 'btn primary' : 'btn'}
                   onClick={() => void api.send(sessionId, a.prompt)}
                 >
                   {a.label}

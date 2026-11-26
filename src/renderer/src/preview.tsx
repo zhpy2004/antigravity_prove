@@ -1,0 +1,206 @@
+// Dev-only design preview: the real App wired to a fake AgyApi that replays the Phase 1
+// fixtures plus host events (plan, approval, question, queue). Open
+// http://localhost:5173/preview.html while `npm run dev` runs. Never touches agy.
+//   ?view=welcome   no session opened (welcome screen)
+//   ?view=idle      finished turn with recap instead of a live one
+import './styles.css'
+
+import { createRoot } from 'react-dom/client'
+import App from './App'
+import type { AgyApi } from '../../shared/ipc-contract'
+import type {
+  AcpSessionUpdate,
+  ManagerEvent,
+  QueuedPrompt,
+  RequestPermissionParams,
+  SessionInit
+} from '../../shared/types'
+import turn1 from '../../../test/fixtures/turn1-updates.json'
+import sessionNew from '../../../test/fixtures/session-new.json'
+import permissionWrite from '../../../test/fixtures/permission-write.json'
+
+const params = new URLSearchParams(location.search)
+const view = params.get('view') ?? 'running'
+const SID = 'preview-1'
+let listeners: ((e: ManagerEvent) => void)[] = []
+const emit = (e: ManagerEvent): void => listeners.forEach((l) => l(e))
+const later = (ms = 20): Promise<void> => new Promise((r) => setTimeout(r, ms))
+
+const queue: QueuedPrompt[] = [
+  { id: 'q1', sessionId: SID, text: 'Then add a test for the empty file case', createdAt: 1 },
+  { id: 'q2', sessionId: SID, text: 'And update the README', createdAt: 2 }
+]
+
+async function replay(): Promise<void> {
+  for (const u of turn1 as AcpSessionUpdate[]) emit({ sessionId: SID, type: 'update', update: u })
+  if (view === 'idle') {
+    emit({
+      sessionId: SID,
+      type: 'host',
+      event: {
+        kind: 'wrapup',
+        recap:
+          'Read hello.txt, wrote out.txt and ran the shell check; all four steps passed. Nothing is committed yet.',
+        actions: [
+          { label: 'Commit it', prompt: 'commit the change' },
+          { label: 'Not now', prompt: 'not now' }
+        ]
+      }
+    })
+    return
+  }
+  emit({
+    sessionId: SID,
+    type: 'host',
+    event: { kind: 'turn_start', text: 'Now refactor the parser and add tests' }
+  })
+  emit({
+    sessionId: SID,
+    type: 'update',
+    update: {
+      sessionUpdate: 'agent_message_chunk',
+      content: { type: 'text', text: "I'll start by reading the parser module." }
+    }
+  })
+  emit({
+    sessionId: SID,
+    type: 'host',
+    event: {
+      kind: 'plan',
+      steps: [
+        { content: 'Read the parser module', status: 'completed' },
+        { content: 'Split tokenizer from parser', status: 'in_progress' },
+        { content: 'Add tests for edge cases', status: 'pending' },
+        { content: 'Run the full suite', status: 'pending' }
+      ]
+    }
+  })
+  emit({
+    sessionId: SID,
+    type: 'host',
+    event: {
+      kind: 'permission',
+      requestKey: 'perm-1',
+      params: permissionWrite as RequestPermissionParams
+    }
+  })
+  emit({
+    sessionId: SID,
+    type: 'host',
+    event: {
+      kind: 'ask',
+      askId: 'ask-1',
+      questions: [
+        {
+          header: 'Tests',
+          question: 'Where should the new tests live?',
+          options: [
+            { label: 'Next to the source', description: 'parser.test.ts beside parser.ts' },
+            { label: 'In test/', description: 'Matches the existing layout' }
+          ]
+        }
+      ]
+    }
+  })
+  emit({ sessionId: SID, type: 'queue', items: queue })
+}
+
+const ok = async (): Promise<void> => {}
+const api: AgyApi = {
+  async listSessions() {
+    return [
+      {
+        sessionId: SID,
+        title: 'Phase 1 Core Probe',
+        cwd: '/E%3A/demo-workspace',
+        source: 'app',
+        inProject: true,
+        updatedAt: new Date(Date.now() - 5 * 60e3).toISOString()
+      },
+      {
+        sessionId: 'n1',
+        title: '检查示例文档第二节',
+        cwd: '/d%3A/sample-notes',
+        source: 'desktop',
+        inProject: true,
+        updatedAt: new Date(Date.now() - 4 * 86400e3).toISOString()
+      },
+      {
+        sessionId: 'n2',
+        title: '检查示例文档第一节',
+        cwd: '/d%3A/sample-notes',
+        source: 'desktop',
+        inProject: true,
+        updatedAt: new Date(Date.now() - 5 * 86400e3).toISOString()
+      },
+      {
+        sessionId: 'n3',
+        title: 'Example notes project',
+        cwd: '/d%3A/sample-notes',
+        source: 'desktop',
+        inProject: true,
+        updatedAt: new Date(Date.now() - 7 * 86400e3).toISOString()
+      },
+      {
+        sessionId: 'c1',
+        title: 'Example illustration',
+        cwd: 'C:\\agy-home',
+        source: 'desktop',
+        inProject: false,
+        updatedAt: new Date(Date.now() - 9 * 3600e3).toISOString()
+      }
+    ]
+  },
+  async loadSession(id) {
+    if (id === SID) {
+      await later()
+      await replay()
+    }
+    return {
+      sessionId: id,
+      configOptions: sessionNew.configOptions,
+      tierName: 'Antigravity Starter Quota'
+    } as SessionInit
+  },
+  async newSession() {
+    return {
+      sessionId: 'new-1',
+      configOptions: sessionNew.configOptions,
+      tierName: 'Antigravity Starter Quota'
+    } as SessionInit
+  },
+  async send() {
+    return 'sent'
+  },
+  cancel: ok,
+  sendNow: ok,
+  resolvePermission: ok,
+  answerAsk: ok,
+  setConfig: ok,
+  queueOp: ok,
+  async queueList() {
+    return queue
+  },
+  async pickFolder() {
+    return 'E:\\demo-workspace'
+  },
+  restartAgent: ok,
+  onEvent(cb) {
+    listeners.push(cb)
+    return () => {
+      listeners = listeners.filter((l) => l !== cb)
+    }
+  }
+}
+
+createRoot(document.getElementById('root')!).render(<App api={api} />)
+
+if (view !== 'welcome') {
+  // Open the first session the way a user would.
+  const tryOpen = (): void => {
+    const item = document.querySelector<HTMLButtonElement>('.sidebar-item')
+    if (item) item.click()
+    else setTimeout(tryOpen, 50)
+  }
+  tryOpen()
+}

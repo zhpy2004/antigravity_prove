@@ -1,26 +1,57 @@
 import { useEffect, useState } from 'react'
 import type { AgyApi } from '../../shared/ipc-contract'
+import { folderName } from '../../shared/paths'
 import { Chat } from './components/Chat'
 import { Composer } from './components/Composer'
 import { PlanBox } from './components/PlanBox'
 import { SessionRail } from './components/SessionRail'
 import { Sidebar } from './components/Sidebar'
+import { TitleBar } from './components/TitleBar'
+import { Welcome } from './components/Welcome'
 import { nextViewMode, useSessions, type ViewMode } from './store'
 
 const NO_QUEUE: never[] = []
 
+/** Per-viewer layout preference; storage may be unavailable, so never let it throw. */
+function usePersistentFlag(key: string, initial: boolean): [boolean, (v: boolean) => void] {
+  const [value, setValue] = useState<boolean>(() => {
+    try {
+      const raw = localStorage.getItem(key)
+      return raw === null ? initial : raw === '1'
+    } catch {
+      return initial
+    }
+  })
+  const set = (v: boolean): void => {
+    setValue(v)
+    try {
+      localStorage.setItem(key, v ? '1' : '0')
+    } catch {
+      /* ignore */
+    }
+  }
+  return [value, set]
+}
+
 export default function App({ api = window.agy }: { api?: AgyApi }): React.JSX.Element {
   const s = useSessions(api)
   const [mode, setMode] = useState<ViewMode>('normal')
+  const [sidebarOpen, setSidebarOpen] = usePersistentFlag('layout.sidebar', true)
+  const [railOpen, setRailOpen] = usePersistentFlag('layout.rail', true)
+  const [listVersion, setListVersion] = useState(0)
   const view = s.activeId ? s.views[s.activeId] : undefined
 
   const { open, activeId, setActive } = s
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
       if (!e.ctrlKey || e.altKey || e.metaKey) return
-      if (!e.shiftKey && e.key.toLowerCase() === 'o') {
+      const k = e.key.toLowerCase()
+      if (!e.shiftKey && k === 'o') {
         e.preventDefault()
         setMode(nextViewMode)
+      } else if (!e.shiftKey && k === 'b') {
+        e.preventDefault()
+        setSidebarOpen(!sidebarOpen)
       } else if (e.key === 'Tab' && open.length > 1) {
         e.preventDefault()
         const i = activeId ? open.indexOf(activeId) : -1
@@ -30,50 +61,68 @@ export default function App({ api = window.agy }: { api?: AgyApi }): React.JSX.E
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [open, activeId, setActive])
+  }, [open, activeId, setActive, sidebarOpen, setSidebarOpen])
 
   return (
     <div className="app">
-      <Sidebar
-        api={api}
-        activeId={s.activeId}
-        openIds={s.open}
-        onOpen={s.openSession}
-        onActivate={s.setActive}
-        onSelect={s.selectSession}
+      <TitleBar
+        title={view ? (view.title ?? 'New session') : undefined}
+        project={view?.cwd ? folderName(view.cwd) : undefined}
+        sidebarOpen={sidebarOpen}
+        onToggleSidebar={() => setSidebarOpen(!sidebarOpen)}
+        railOpen={railOpen}
+        onToggleRail={view ? () => setRailOpen(!railOpen) : undefined}
+        mode={view ? mode : undefined}
       />
-      <main className="main">
-        {view ? (
-          <>
-            <header className="titlebar">
-              <span className="title">{view.title ?? 'New session'}</span>
-              <span className="view-mode" title="Ctrl+O cycles the transcript view">
-                {mode === 'normal' ? 'Normal' : mode === 'thinking' ? 'Thinking' : 'Verbose'}
-              </span>
-            </header>
-            <Chat
-              view={view}
-              mode={mode}
-              api={api}
-              onRestart={() => void s.restart()}
-              restarting={s.restarting}
-            />
-            <PlanBox view={view} sessionId={view.sessionId} api={api} />
-            <Composer
-              key={view.sessionId}
-              view={view}
-              sessionId={view.sessionId}
-              api={api}
-              queue={s.queues[view.sessionId] ?? NO_QUEUE}
-            />
-          </>
-        ) : (
-          <div className="empty">
-            <p>Start a session with + New (Ctrl+N), or open one from the sidebar.</p>
-          </div>
+      <div className="workspace">
+        {sidebarOpen && (
+          <Sidebar
+            api={api}
+            activeId={s.activeId}
+            openIds={s.open}
+            views={s.views}
+            onOpen={s.openSession}
+            onActivate={s.setActive}
+            onSelect={s.selectSession}
+            onNew={s.clearActive}
+            refreshKey={listVersion}
+          />
         )}
-      </main>
-      {view && <SessionRail view={view} api={api} />}
+        <main className="main">
+          {view ? (
+            <>
+              <Chat
+                view={view}
+                mode={mode}
+                api={api}
+                onRestart={() => void s.restart()}
+                restarting={s.restarting}
+              />
+              <div className="dock">
+                <div className="column">
+                  <PlanBox view={view} sessionId={view.sessionId} api={api} />
+                  <Composer
+                    key={view.sessionId}
+                    view={view}
+                    sessionId={view.sessionId}
+                    api={api}
+                    queue={s.queues[view.sessionId] ?? NO_QUEUE}
+                  />
+                </div>
+              </div>
+            </>
+          ) : (
+            <Welcome
+              api={api}
+              onCreated={(init, cwd) => {
+                s.openSession(init, cwd)
+                setListVersion((n) => n + 1)
+              }}
+            />
+          )}
+        </main>
+        {view && railOpen && <SessionRail view={view} api={api} />}
+      </div>
     </div>
   )
 }

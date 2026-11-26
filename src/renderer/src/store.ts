@@ -25,6 +25,7 @@ type Action =
   | { type: 'event'; e: ManagerEvent }
   | { type: 'open'; init: SessionInit; cwd?: string; keepActive?: boolean }
   | { type: 'active'; id: string }
+  | { type: 'deactivate' } // back to the welcome screen
   | { type: 'reset'; id: string } // about to re-load: agy will replay the whole history
   | { type: 'loading'; id: string; cwd: string; title?: string; source?: 'desktop' | 'app' }
   | { type: 'loadFailed'; id: string; message: string }
@@ -57,6 +58,8 @@ function reducer(s: State, a: Action): State {
     }
     case 'active':
       return s.views[a.id] ? { ...s, activeId: a.id } : s
+    case 'deactivate':
+      return { ...s, activeId: null }
     case 'reset': {
       const prev = s.views[a.id]
       if (!prev) return s
@@ -97,6 +100,7 @@ export function useSessions(api: AgyApi): {
   open: string[]
   restarting: boolean
   setActive(id: string): void
+  clearActive(): void
   openSession(init: SessionInit, cwd?: string): void
   restart(): Promise<void>
   selectSession(s: SessionSummary): void
@@ -115,6 +119,7 @@ export function useSessions(api: AgyApi): {
   const inFlight = useRef<Promise<void> | null>(null)
   useEffect(() => api.onEvent((e) => dispatch({ type: 'event', e })), [api])
   const setActive = useCallback((id: string) => dispatch({ type: 'active', id }), [])
+  const clearActive = useCallback(() => dispatch({ type: 'deactivate' }), [])
   const openSession = useCallback(
     (init: SessionInit, cwd?: string) => dispatch({ type: 'open', init, cwd }),
     []
@@ -177,5 +182,5 @@ export function useSessions(api: AgyApi): {
     },
     [api]
   )
-  return { ...state, setActive, openSession, restart, selectSession }
+  return { ...state, setActive, clearActive, openSession, restart, selectSession }
 }

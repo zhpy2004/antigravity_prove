@@ -1,4 +1,4 @@
-import { app, shell, BrowserWindow, ipcMain, dialog, Menu } from 'electron'
+import { app, shell, BrowserWindow, ipcMain, dialog, Menu, nativeTheme } from 'electron'
 import { join } from 'path'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import icon from '../../resources/icon.png?asset'
@@ -128,8 +128,22 @@ async function dispatch(method: string, args: unknown[]): Promise<unknown> {
   return m[method](...args)
 }
 
+/** Caption-button colours that match the renderer's title bar (see styles.css --sidebar). */
+function titleBarColors(): { color: string; symbolColor: string; height: number } {
+  const dark = nativeTheme.shouldUseDarkColors
+  return {
+    color: dark ? '#1f1e1d' : '#f0eee6',
+    symbolColor: dark ? '#a3a19a' : '#6b6a65',
+    height: 40
+  }
+}
+
 function createWindow(): void {
   mainWindow = new BrowserWindow({
+    // Custom title bar (rendered by the app); Windows still draws min/max/close on the right.
+    titleBarStyle: 'hidden',
+    titleBarOverlay: titleBarColors(),
+    backgroundColor: nativeTheme.shouldUseDarkColors ? '#262624' : '#faf9f5',
     width: 1280,
     height: 820,
     minWidth: 900,
@@ -147,6 +161,9 @@ function createWindow(): void {
   })
 
   mainWindow.on('ready-to-show', () => mainWindow?.show())
+  const onTheme = (): void => mainWindow?.setTitleBarOverlay(titleBarColors())
+  nativeTheme.on('updated', onTheme)
+  mainWindow.on('closed', () => nativeTheme.off('updated', onTheme))
   if (is.dev) {
     // Dev diagnostic: confirms the sandboxed preload exposed the API to the page.
     mainWindow.webContents.on('did-finish-load', () => {

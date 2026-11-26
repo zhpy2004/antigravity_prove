@@ -1,0 +1,82 @@
+import { render, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { Chat } from '../../src/renderer/src/components/Chat'
+import { ContextCard } from '../../src/renderer/src/components/ContextCard'
+import { Sidebar } from '../../src/renderer/src/components/Sidebar'
+import { relativeTime } from '../../src/renderer/src/time'
+import { applyHostEvent, emptyView } from '../../src/shared/transcript'
+import { fakeApi, turn1View } from './helpers'
+
+const NOW = Date.parse('2026-11-26T12:00:00Z')
+
+test('relativeTime: now, minutes, hours, days, weeks', () => {
+  expect(relativeTime('2026-11-26T11:59:40Z', NOW)).toBe('now')
+  expect(relativeTime('2026-11-26T11:55:00Z', NOW)).toBe('5m')
+  expect(relativeTime('2026-11-26T03:00:00Z', NOW)).toBe('9h')
+  expect(relativeTime('2026-11-22T12:00:00Z', NOW)).toBe('4d')
+  expect(relativeTime('2026-10-01T12:00:00Z', NOW)).toBe('8w')
+  expect(relativeTime(undefined, NOW)).toBe('')
+  expect(relativeTime('garbage', NOW)).toBe('')
+})
+
+test('sidebar rows show relative time and a running indicator', async () => {
+  const api = fakeApi()
+  api.listSessions.mockResolvedValue([
+    {
+      sessionId: 's1',
+      title: 'Busy one',
+      cwd: 'C:\\w',
+      updatedAt: new Date(Date.now() - 2 * 3600e3).toISOString()
+    },
+    { sessionId: 's2', title: 'Idle one', cwd: 'C:\\w' }
+  ])
+  const running = applyHostEvent(emptyView('s1'), { kind: 'turn_start', text: 'x' })
+  render(<Sidebar api={api} activeId="s1" onOpen={vi.fn()} views={{ s1: running }} />)
+  const busy = await screen.findByRole('button', { name: /Busy one/ })
+  expect(within(busy).getByText('2h')).toBeInTheDocument()
+  expect(within(busy).getByLabelText('Running')).toBeInTheDocument()
+  expect(
+    within(screen.getByRole('button', { name: /Idle one/ })).queryByLabelText('Running')
+  ).toBeNull()
+})
+
+test('sidebar groups collapse and expand', async () => {
+  const api = fakeApi()
+  api.listSessions.mockResolvedValue([{ sessionId: 's1', title: 'Alpha', cwd: 'C:\\w' }])
+  render(<Sidebar api={api} activeId={null} onOpen={vi.fn()} />)
+  const header = await screen.findByRole('button', { name: 'w' })
+  expect(header).toHaveAttribute('aria-expanded', 'true')
+  await userEvent.click(header)
+  expect(header).toHaveAttribute('aria-expanded', 'false')
+  expect(screen.queryByRole('button', { name: /Alpha/ })).toBeNull()
+  await userEvent.click(header)
+  expect(screen.getByRole('button', { name: /Alpha/ })).toBeInTheDocument()
+})
+
+test('sidebar New session calls onNew when given', async () => {
+  const api = fakeApi()
+  const onNew = vi.fn()
+  render(<Sidebar api={api} activeId={null} onOpen={vi.fn()} onNew={onNew} />)
+  await userEvent.click(screen.getByRole('button', { name: 'New session' }))
+  expect(onNew).toHaveBeenCalled()
+  expect(api.pickFolder).not.toHaveBeenCalled()
+})
+
+test('a tool row expands on click in Normal view', async () => {
+  render(<Chat view={turn1View()} mode="normal" api={fakeApi()} />)
+  const row = screen.getAllByTestId('tool-row')[2]
+  const toggle = within(row).getByRole('button')
+  expect(toggle).toHaveAttribute('aria-expanded', 'false')
+  expect(row.textContent).not.toContain('SHELL_OK')
+  await userEvent.click(toggle)
+  expect(toggle).toHaveAttribute('aria-expanded', 'true')
+  expect(row.textContent).toContain('SHELL_OK')
+})
+
+test('Context card collapses from its header', async () => {
+  render(<ContextCard usage={{ used: 10676, size: 1048576 }} sessionId="s1" api={fakeApi()} />)
+  const head = screen.getByRole('button', { name: /Context · 1%/ })
+  await userEvent.click(head)
+  expect(head).toHaveAttribute('aria-expanded', 'false')
+  expect(screen.queryByText('10,676 / 1,048,576 tokens')).toBeNull()
+})

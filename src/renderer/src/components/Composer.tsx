@@ -1,46 +1,21 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { AgyApi } from '../../../shared/ipc-contract'
-import type { ConfigOption, QueuedPrompt, SessionView } from '../../../shared/types'
+import { folderName } from '../../../shared/paths'
+import type { QueuedPrompt, SessionView } from '../../../shared/types'
+import { Icon } from './Icon'
+import { PillMenu } from './PillMenu'
 import { QueueList } from './QueueList'
 
-const baseName = (p?: string): string =>
-  p
-    ? (p
-        .replace(/[\\/]+$/, '')
-        .split(/[\\/]/)
-        .pop() ?? p)
-    : ''
+type OpenMenu = null | { which: 'mode' } | { which: 'model'; focus: 'model' | 'thought' }
 
-function ConfigSelect({
-  option,
-  label,
-  control,
-  selectRef,
-  onChange
-}: {
-  option: ConfigOption | undefined
-  label: string
-  control: string
-  selectRef: React.RefObject<HTMLSelectElement | null>
-  onChange: (value: string) => void
-}): React.JSX.Element {
-  return (
-    <span data-control={control}>
-      <select
-        ref={selectRef}
-        aria-label={label}
-        value={option?.currentValue ?? ''}
-        disabled={!option}
-        onChange={(e) => onChange(e.target.value)}
-      >
-        {(option?.options ?? []).map((o) => (
-          <option key={o.value} value={o.value} title={o.description}>
-            {o.name}
-          </option>
-        ))}
-      </select>
-    </span>
-  )
+/** Grow the textarea with its content, up to the CSS max-height. */
+function useAutosize(ref: React.RefObject<HTMLTextAreaElement | null>, value: string): void {
+  useLayoutEffect(() => {
+    const el = ref.current
+    if (!el) return
+    el.style.height = 'auto'
+    if (el.scrollHeight) el.style.height = `${el.scrollHeight}px`
+  }, [ref, value])
 }
 
 export function Composer({
@@ -56,30 +31,38 @@ export function Composer({
 }): React.JSX.Element {
   const [text, setText] = useState('')
   const [error, setError] = useState<string | null>(null)
-  const modeRef = useRef<HTMLSelectElement>(null)
-  const modelRef = useRef<HTMLSelectElement>(null)
-  const thoughtRef = useRef<HTMLSelectElement>(null)
+  const [menu, setMenu] = useState<OpenMenu>(null)
   const inputRef = useRef<HTMLTextAreaElement>(null)
+  useAutosize(inputRef, text)
 
-  const opt = (id: string): ConfigOption | undefined => view.configOptions.find((o) => o.id === id)
+  const opt = (id: string): SessionView['configOptions'][number] | undefined =>
+    view.configOptions.find((o) => o.id === id)
+  const mode = opt('mode')
+  const model = opt('model')
+  const thought = opt('thought_level')
+  const nameOf = (o: typeof mode): string | undefined =>
+    o?.options.find((x) => x.value === o.currentValue)?.name ?? o?.currentValue
   const setConfig =
     (id: string) =>
     (value: string): void =>
       void api.setConfig(sessionId, id, value)
 
-  // Ctrl+Shift+M / I / E jump to the mode, model and thinking dropdowns.
+  // Ctrl+Shift+M / I / E open the mode menu, the model menu, and its thinking section.
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
       if (!e.ctrlKey || !e.shiftKey || e.altKey || e.metaKey) return
-      const target = { m: modeRef, i: modelRef, e: thoughtRef }[e.key.toLowerCase()]
-      if (!target?.current) return
+      const k = e.key.toLowerCase()
+      const next: OpenMenu =
+        k === 'm'
+          ? { which: 'mode' }
+          : k === 'i'
+            ? { which: 'model', focus: 'model' }
+            : k === 'e'
+              ? { which: 'model', focus: 'thought' }
+              : null
+      if (!next) return
       e.preventDefault()
-      target.current.focus()
-      try {
-        target.current.showPicker?.()
-      } catch {
-        /* not allowed without user activation in some environments */
-      }
+      setMenu(next)
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
@@ -110,6 +93,9 @@ export function Composer({
     })
   }
 
+  const empty = !text.trim()
+  const showStop = running && empty
+
   return (
     <div className="composer">
       <QueueList
@@ -124,9 +110,9 @@ export function Composer({
       <textarea
         ref={inputRef}
         aria-label="Message"
-        placeholder={view.running ? 'Queue a message… (Esc to interrupt)' : 'Message Antigravity…'}
+        placeholder={running ? 'Queue a message… (Esc to interrupt)' : 'Reply to Antigravity…'}
         value={text}
-        rows={3}
+        rows={1}
         onChange={(e) => setText(e.target.value)}
         onKeyDown={(e) => {
           if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
@@ -140,34 +126,93 @@ export function Composer({
           {error}
         </div>
       )}
-      <div className="composer-controls" data-testid="composer-controls">
-        <span data-control="folder" className="folder" title={view.cwd}>
-          {baseName(view.cwd)}
+      <div className="composer-bar" data-testid="composer-controls">
+        <span className="pill static" data-control="folder" title={view.cwd}>
+          <Icon name="folder" size={14} />
+          <span className="label">{view.cwd ? folderName(view.cwd) : ''}</span>
         </span>
-        <ConfigSelect
-          option={opt('mode')}
-          label="Permission mode"
+        <PillMenu
           control="mode"
-          selectRef={modeRef}
-          onChange={setConfig('mode')}
-        />
-        <ConfigSelect
-          option={opt('model')}
-          label="Model"
+          label="Permission mode"
+          icon="shield"
+          open={menu?.which === 'mode'}
+          onOpenChange={(o) => setMenu(o ? { which: 'mode' } : null)}
+          groups={
+            mode
+              ? [
+                  {
+                    id: 'mode',
+                    options: mode.options,
+                    current: mode.currentValue,
+                    onPick: setConfig('mode')
+                  }
+                ]
+              : []
+          }
+        >
+          <span className="label">{nameOf(mode) ?? 'Mode'}</span>
+        </PillMenu>
+        <PillMenu
           control="model"
-          selectRef={modelRef}
-          onChange={setConfig('model')}
-        />
-        <ConfigSelect
-          option={opt('thought_level')}
-          label="Thinking level"
-          control="thought_level"
-          selectRef={thoughtRef}
-          onChange={setConfig('thought_level')}
-        />
-        <span data-control="tier" className="tier-badge">
+          label="Model"
+          icon="sparkle"
+          open={menu?.which === 'model'}
+          focusGroup={menu?.which === 'model' ? menu.focus : undefined}
+          onOpenChange={(o) => setMenu(o ? { which: 'model', focus: 'model' } : null)}
+          groups={[
+            ...(model
+              ? [
+                  {
+                    id: 'model',
+                    label: 'Model',
+                    options: model.options,
+                    current: model.currentValue,
+                    onPick: setConfig('model')
+                  }
+                ]
+              : []),
+            ...(thought
+              ? [
+                  {
+                    id: 'thought',
+                    label: 'Thinking',
+                    options: thought.options,
+                    current: thought.currentValue,
+                    onPick: setConfig('thought_level')
+                  }
+                ]
+              : [])
+          ]}
+        >
+          <span className="label">{nameOf(model) ?? 'Model'}</span>
+          {thought && <span className="sub">{nameOf(thought)}</span>}
+        </PillMenu>
+        <span className="spacer" />
+        <span className="tier-badge" data-control="tier">
           {view.tierName ?? ''}
         </span>
+        {showStop ? (
+          <button
+            type="button"
+            className="send-button stop"
+            aria-label="Stop"
+            title="Stop (Esc)"
+            onClick={() => void api.cancel(sessionId)}
+          >
+            <Icon name="stop" size={14} />
+          </button>
+        ) : (
+          <button
+            type="button"
+            className="send-button"
+            aria-label="Send"
+            title={running ? 'Queue (Enter)' : 'Send (Enter)'}
+            disabled={empty}
+            onClick={submit}
+          >
+            <Icon name="arrowUp" size={16} />
+          </button>
+        )}
       </div>
     </div>
   )

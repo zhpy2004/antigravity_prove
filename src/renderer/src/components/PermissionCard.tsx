@@ -1,6 +1,7 @@
 import type { AgyApi } from '../../../shared/ipc-contract'
 import type { PermissionResolution, TranscriptItem } from '../../../shared/types'
 import { normalizeAgyPath } from '../../../shared/paths'
+import { Icon } from './Icon'
 
 type PermissionItem = Extract<TranscriptItem, { type: 'permission' }>
 
@@ -35,7 +36,11 @@ export function PermissionCard({
       role="group"
       aria-label="Permission request"
     >
-      <div className="card-title">{tc.title ?? tc.name}</div>
+      <div className="card-head">
+        <Icon name="shield" />
+        <span className="card-title">{tc.title ?? tc.name}</span>
+      </div>
+      {tc.name && <div className="card-sub">Antigravity wants to run {tc.name}</div>}
       {command && <pre className="perm-command">{command}</pre>}
       {diffs.map((d, i) => (
         <div className="diff" key={i}>
@@ -48,14 +53,14 @@ export function PermissionCard({
         <div className="card-result">{RESULT[item.resolution]}</div>
       ) : (
         <div className="card-actions">
-          <button type="button" className="primary" onClick={() => resolve('allow', false)}>
-            Allow once
+          <button type="button" className="btn danger" onClick={() => resolve('deny', false)}>
+            Deny
           </button>
-          <button type="button" onClick={() => resolve('allow', true)}>
+          <button type="button" className="btn" onClick={() => resolve('allow', true)}>
             Allow for this session
           </button>
-          <button type="button" className="danger" onClick={() => resolve('deny', false)}>
-            Deny
+          <button type="button" className="btn primary" onClick={() => resolve('allow', false)}>
+            Allow once
           </button>
         </div>
       )}
