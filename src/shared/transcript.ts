@@ -163,5 +163,7 @@ export function applyHostEvent(v: SessionView, e: HostEvent): SessionView {
       return patchItem(v, e.requestKey, 'permission', { resolution: e.resolution })
     case 'agent_exit':
       return { ...v, exited: true, running: false }
+    case 'turn_error':
+      return { ...v, running: false, items: [...v.items, { type: 'notice', id: nextId(v, 'notice'), text: `Error: ${e.message}` }] }
   }
 }

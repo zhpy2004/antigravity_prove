@@ -97,6 +97,7 @@ export type HostEvent =
   | { kind: 'permission'; requestKey: string; params: RequestPermissionParams }
   | { kind: 'permission_resolved'; requestKey: string; resolution: PermissionResolution }
   | { kind: 'agent_exit'; code: number | null }
+  | { kind: 'turn_error'; message: string } // session/prompt failed with an RPC error (agent still alive)
 
 export interface ToolItem {
   type: 'tool'

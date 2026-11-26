@@ -159,3 +159,10 @@ test('reducers never mutate their input', () => {
   v = deepFreeze(applyHostEvent(v, { kind: 'turn_end', result: { stopReason: 'cancelled' } }))
   expect(v.running).toBe(false)
 })
+
+test('turn_error stops running and shows the error as a notice', () => {
+  let v = applyHostEvent(emptyView('s'), { kind: 'turn_start', text: 'go' })
+  v = applyHostEvent(v, { kind: 'turn_error', message: 'Internal error' })
+  expect(v.running).toBe(false)
+  expect(v.items.at(-1)).toMatchObject({ type: 'notice', text: 'Error: Internal error' })
+})

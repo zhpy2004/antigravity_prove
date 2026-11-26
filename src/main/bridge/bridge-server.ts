@@ -17,6 +17,14 @@ export class HostBridgeServer {
 
   constructor(private handler: BridgeHandler) {}
 
+  private baseUrl: string | null = null
+
+  /** Base URL after start(), e.g. http://127.0.0.1:51234. */
+  get url(): string {
+    if (!this.baseUrl) throw new Error('bridge not started')
+    return this.baseUrl
+  }
+
   /** Read-only access for tests/diagnostics. */
   get server(): Server | null {
     return this.http
@@ -33,7 +41,8 @@ export class HostBridgeServer {
       srv.once('error', reject)
       srv.listen(0, '127.0.0.1', () => {
         const { port } = srv.address() as AddressInfo
-        resolve({ url: `http://127.0.0.1:${port}` })
+        this.baseUrl = `http://127.0.0.1:${port}`
+        resolve({ url: this.baseUrl })
       })
     })
   }

@@ -1,0 +1,340 @@
+import { EventEmitter } from 'node:events'
+import { randomUUID } from 'node:crypto'
+import type { AcpClient } from './agy/acp-client'
+import type { HostBridgeServer } from './bridge/bridge-server'
+import { SYSTEM_PROMPT_APPEND, buildAgyhostServer } from './bridge/system-prompt'
+import { outcomeFor, permissionKey, routePermission } from './permissions'
+import type { PromptQueue, QueuedPrompt } from './queue'
+import type {
+  AcpSessionUpdate,
+  AskAnswers,
+  AskQuestion,
+  HostEvent,
+  PermissionOutcome,
+  PlanStep,
+  PromptResult,
+  RequestPermissionParams,
+  SessionInit,
+  SessionSummary,
+  WrapUpAction
+} from '../shared/types'
+
+export type QueueOp = { kind: 'edit'; id: string; text: string } | { kind: 'remove'; id: string } | { kind: 'move'; id: string; toIndex: number }
+export type ManagerEvent = { sessionId: string } & (
+  | { type: 'update'; update: AcpSessionUpdate }
+  | { type: 'host'; event: HostEvent }
+  | { type: 'queue'; items: QueuedPrompt[] }
+)
+
+export interface SessionManagerDeps {
+  acp: AcpClient
+  bridge: HostBridgeServer
+  queue: PromptQueue
+  nodeExecPath: string
+  mcpScriptPath: string
+}
+
+type AskResult = { answers: AskAnswers } | { cancelled: true }
+
+interface SessionState {
+  sessionId: string
+  cwd: string
+  hostKey: string
+  running: boolean
+  allow: Set<string>
+  pendingPerms: Map<string, { params: RequestPermissionParams; resolve: (o: PermissionOutcome) => void }>
+  pendingAsks: Map<string, (r: AskResult) => void>
+  sendNowId: string | null
+}
+
+const RECAP_MAX = 300
+const ACTIONS_MAX = 3
+const LABEL_MAX = 24
+
+/**
+ * Main-process orchestration: one agy process, many sessions. Owns turn state,
+ * the host-side prompt queue, permission routing and the agyhost bridge calls.
+ * Emits 'event' with a ManagerEvent for the renderer.
+ */
+export class SessionManager extends EventEmitter {
+  private sessions = new Map<string, SessionState>()
+  private byHostKey = new Map<string, string>() // hostKey → sessionId
+
+  constructor(private deps: SessionManagerDeps) {
+    super()
+    deps.acp.on('update', (sessionId: string, update: AcpSessionUpdate) => this.emitEvent({ sessionId, type: 'update', update }))
+    deps.acp.on('exit', (code: number | null) => this.onAgentExit(code))
+    deps.acp.onPermissionRequest((p) => this.onPermissionRequest(p))
+  }
+
+  // ---- sessions ----
+
+  async newSession(cwd: string): Promise<SessionInit> {
+    const { hostKey, spec } = this.prepareHost()
+    try {
+      const init = await this.deps.acp.newSession(cwd, [spec], SYSTEM_PROMPT_APPEND)
+      this.track(init.sessionId, cwd, hostKey)
+      return init
+    } catch (e) {
+      this.deps.bridge.unregisterSession(hostKey)
+      throw e
+    }
+  }
+
+  async loadSession(sessionId: string, cwd: string): Promise<SessionInit> {
+    const { hostKey, spec } = this.prepareHost()
+    // Track before the call: agy replays history as session/update while load is in flight.
+    const prev = this.sessions.get(sessionId)
+    this.track(sessionId, cwd, hostKey, prev)
+    try {
+      const init = await this.deps.acp.loadSession(sessionId, cwd, [spec], SYSTEM_PROMPT_APPEND)
+      this.emitQueue(sessionId)
+      return init
+    } catch (e) {
+      this.deps.bridge.unregisterSession(hostKey)
+      this.byHostKey.delete(hostKey)
+      if (prev) this.sessions.set(sessionId, prev)
+      else this.sessions.delete(sessionId)
+      throw e
+    }
+  }
+
+  listSessions(): Promise<SessionSummary[]> {
+    return this.deps.acp.listSessions()
+  }
+
+  setConfig(sessionId: string, configId: string, value: string): Promise<void> {
+    return this.deps.acp.setConfigOption(sessionId, configId, value)
+  }
+
+  // ---- turns & queue ----
+
+  send(sessionId: string, text: string): 'sent' | 'queued' {
+    const s = this.state(sessionId)
+    if (s.running) {
+      // Never forward to agy while running: it would queue silently and we'd lose control.
+      this.deps.queue.enqueue(sessionId, text)
+      this.emitQueue(sessionId)
+      return 'queued'
+    }
+    this.startTurn(s, text)
+    return 'sent'
+  }
+
+  cancel(sessionId: string): void {
+    const s = this.sessions.get(sessionId)
+    if (!s) return
+    if (s.running) this.deps.acp.cancel(sessionId)
+    this.settlePending(s, 'cancelled')
+  }
+
+  sendNow(sessionId: string, queueId: string): void {
+    const s = this.state(sessionId)
+    if (!this.deps.queue.list(sessionId).some((q) => q.id === queueId)) return
+    if (s.running) {
+      s.sendNowId = queueId
+      this.cancel(sessionId)
+      return
+    }
+    this.sendQueued(s, queueId)
+  }
+
+  queueList(sessionId: string): QueuedPrompt[] {
+    return this.deps.queue.list(sessionId)
+  }
+
+  queueOp(op: QueueOp): void {
+    const sessionId = this.sessionOfQueued(op.id)
+    if (op.kind === 'edit') this.deps.queue.edit(op.id, op.text)
+    else if (op.kind === 'remove') this.deps.queue.remove(op.id)
+    else this.deps.queue.move(op.id, op.toIndex)
+    if (sessionId) this.emitQueue(sessionId)
+  }
+
+  // ---- user answers ----
+
+  resolvePermission(sessionId: string, requestKey: string, choice: 'allow' | 'deny', rememberForSession: boolean): void {
+    const s = this.sessions.get(sessionId)
+    const pending = s?.pendingPerms.get(requestKey)
+    if (!s || !pending) return
+    s.pendingPerms.delete(requestKey)
+    if (choice === 'allow' && rememberForSession) s.allow.add(permissionKey(pending.params.toolCall))
+    pending.resolve(outcomeFor(pending.params, choice))
+    this.emitHost(sessionId, { kind: 'permission_resolved', requestKey, resolution: choice === 'allow' ? 'allowed' : 'denied' })
+  }
+
+  answerAsk(sessionId: string, askId: string, answers: AskAnswers): void {
+    const s = this.sessions.get(sessionId)
+    const resolve = s?.pendingAsks.get(askId)
+    if (!s || !resolve) return
+    s.pendingAsks.delete(askId)
+    resolve({ answers })
+    this.emitHost(sessionId, { kind: 'ask_resolved', askId, answers })
+  }
+
+  // ---- bridge (agyhost MCP → host) ----
+
+  async handleBridgeCall(hostKey: string, tool: string, args: Record<string, unknown>): Promise<unknown> {
+    const sessionId = this.byHostKey.get(hostKey)
+    const s = sessionId ? this.sessions.get(sessionId) : undefined
+    if (!s) throw new Error('unknown session')
+    switch (tool) {
+      case 'update_plan': {
+        const steps = (Array.isArray(args.items) ? args.items : []) as PlanStep[]
+        this.emitHost(s.sessionId, { kind: 'plan', steps: steps.map((x) => ({ content: String(x.content), status: x.status })) })
+        return { ok: true }
+      }
+      case 'wrap_up': {
+        const recap = String(args.recap ?? '').slice(0, RECAP_MAX)
+        const actions = ((Array.isArray(args.actions) ? args.actions : []) as WrapUpAction[])
+          .slice(0, ACTIONS_MAX)
+          .map((a) => ({ label: String(a.label).slice(0, LABEL_MAX), prompt: String(a.prompt) }))
+        this.emitHost(s.sessionId, { kind: 'wrapup', recap, actions })
+        return { ok: true }
+      }
+      case 'ask_choices': {
+        const questions = (Array.isArray(args.questions) ? args.questions : []) as AskQuestion[]
+        const askId = randomUUID()
+        const result = new Promise<AskResult>((resolve) => s.pendingAsks.set(askId, resolve))
+        this.emitHost(s.sessionId, { kind: 'ask', askId, questions })
+        return result
+      }
+      default:
+        throw new Error(`unknown tool: ${tool}`)
+    }
+  }
+
+  // ---- internals ----
+
+  private prepareHost() {
+    const { hostKey, token } = this.deps.bridge.registerSession()
+    const spec = buildAgyhostServer({
+      nodeExecPath: this.deps.nodeExecPath,
+      scriptPath: this.deps.mcpScriptPath,
+      bridgeUrl: this.deps.bridge.url,
+      hostKey,
+      token
+    })
+    return { hostKey, spec }
+  }
+
+  private track(sessionId: string, cwd: string, hostKey: string, prev?: SessionState): void {
+    if (prev) {
+      this.byHostKey.delete(prev.hostKey)
+      this.deps.bridge.unregisterSession(prev.hostKey)
+    }
+    this.sessions.set(sessionId, {
+      sessionId,
+      cwd,
+      hostKey,
+      running: false,
+      allow: prev?.allow ?? new Set(),
+      pendingPerms: new Map(),
+      pendingAsks: new Map(),
+      sendNowId: null
+    })
+    this.byHostKey.set(hostKey, sessionId)
+  }
+
+  private state(sessionId: string): SessionState {
+    const s = this.sessions.get(sessionId)
+    if (!s) throw new Error(`Unknown session: ${sessionId}`)
+    return s
+  }
+
+  private startTurn(s: SessionState, text: string): void {
+    s.running = true
+    this.emitHost(s.sessionId, { kind: 'turn_start', text })
+    this.deps.acp.prompt(s.sessionId, text).then(
+      (result) => this.endTurn(s, result),
+      (err: Error) => {
+        s.running = false
+        s.sendNowId = null
+        this.settlePending(s, 'cancelled')
+        // Agent exit is reported once via 'exit' → agent_exit; anything else is a turn error.
+        if (err?.message !== 'agent exited') this.emitHost(s.sessionId, { kind: 'turn_error', message: err?.message ?? String(err) })
+      }
+    )
+  }
+
+  private endTurn(s: SessionState, result: PromptResult): void {
+    s.running = false
+    this.settlePending(s, 'cancelled')
+    this.emitHost(s.sessionId, { kind: 'turn_end', result })
+    if (this.sessions.get(s.sessionId) !== s) return // reloaded meanwhile
+    const nowId = s.sendNowId
+    s.sendNowId = null
+    if (nowId) {
+      this.sendQueued(s, nowId)
+      return
+    }
+    // After an interrupt the user is in control: don't auto-continue the queue.
+    if (result.stopReason !== 'end_turn') return
+    const next = this.deps.queue.shift(s.sessionId)
+    if (!next) return
+    this.emitQueue(s.sessionId)
+    this.startTurn(s, next.text)
+  }
+
+  private sendQueued(s: SessionState, queueId: string): void {
+    const item = this.deps.queue.list(s.sessionId).find((q) => q.id === queueId)
+    if (!item) return
+    this.deps.queue.remove(queueId)
+    this.emitQueue(s.sessionId)
+    this.startTurn(s, item.text)
+  }
+
+  private async onPermissionRequest(p: RequestPermissionParams): Promise<PermissionOutcome> {
+    const s = this.sessions.get(p.sessionId)
+    const decision = routePermission(p, s?.allow ?? new Set())
+    if (decision.action === 'auto') {
+      this.emitHost(p.sessionId, { kind: 'permission_resolved', requestKey: randomUUID(), resolution: 'auto' })
+      return decision.outcome
+    }
+    if (!s) return outcomeFor(p, 'cancelled')
+    const requestKey = randomUUID()
+    const outcome = new Promise<PermissionOutcome>((resolve) => s.pendingPerms.set(requestKey, { params: p, resolve }))
+    this.emitHost(p.sessionId, { kind: 'permission', requestKey, params: p })
+    return outcome
+  }
+
+  /** Answer every open approval / ask so agy can finish the turn (Esc, turn end, crash). */
+  private settlePending(s: SessionState, _why: 'cancelled'): void {
+    for (const [requestKey, p] of s.pendingPerms) {
+      p.resolve(outcomeFor(p.params, 'cancelled'))
+      this.emitHost(s.sessionId, { kind: 'permission_resolved', requestKey, resolution: 'cancelled' })
+    }
+    s.pendingPerms.clear()
+    for (const [askId, resolve] of s.pendingAsks) {
+      resolve({ cancelled: true })
+      this.emitHost(s.sessionId, { kind: 'ask_resolved', askId, answers: 'cancelled' })
+    }
+    s.pendingAsks.clear()
+  }
+
+  private onAgentExit(code: number | null): void {
+    for (const s of this.sessions.values()) {
+      s.running = false
+      s.sendNowId = null
+      this.settlePending(s, 'cancelled')
+      this.emitHost(s.sessionId, { kind: 'agent_exit', code })
+    }
+  }
+
+  private sessionOfQueued(id: string): string | undefined {
+    for (const sid of this.sessions.keys()) if (this.deps.queue.list(sid).some((q) => q.id === id)) return sid
+    return undefined
+  }
+
+  private emitQueue(sessionId: string): void {
+    this.emitEvent({ sessionId, type: 'queue', items: this.deps.queue.list(sessionId) })
+  }
+
+  private emitHost(sessionId: string, event: HostEvent): void {
+    this.emitEvent({ sessionId, type: 'host', event })
+  }
+
+  private emitEvent(e: ManagerEvent): void {
+    this.emit('event', e)
+  }
+}
