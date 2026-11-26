@@ -1,0 +1,167 @@
+// Pure reducer: ACP session updates + host events → SessionView.
+// Never mutates its input. Phase 1 report wins over the design spec: the plan box's
+// only source is the host `update_plan` tool, so native ACP `plan` updates are ignored.
+import { normalizeAgyPath } from './paths'
+import type {
+  AcpSessionUpdate,
+  AcpToolCall,
+  ConfigOption,
+  HostEvent,
+  SessionView,
+  ToolItem,
+  ToolKind,
+  ToolStatus,
+  TranscriptItem
+} from './types'
+
+export function emptyView(sessionId: string, init: Partial<SessionView> = {}): SessionView {
+  return {
+    sessionId,
+    items: [],
+    plan: [],
+    wrapup: null,
+    usage: null,
+    running: false,
+    configOptions: [],
+    commands: [],
+    exited: false,
+    ...init
+  }
+}
+
+const nextId = (v: SessionView, prefix: string) => `${prefix}-${v.items.length}`
+
+function appendText(v: SessionView, type: 'agent' | 'thought', text: string): SessionView {
+  const last = v.items.at(-1)
+  if (last && last.type === type) {
+    return { ...v, items: [...v.items.slice(0, -1), { ...last, text: last.text + text }] }
+  }
+  return { ...v, items: [...v.items, { type, id: nextId(v, type), text }] }
+}
+
+function appendUserChunk(v: SessionView, text: string): SessionView {
+  const last = v.items.at(-1)
+  if (last && last.type === 'user') {
+    // Live echo of the prompt the host just sent: swallow it instead of duplicating.
+    if (last.echo !== undefined && last.text.startsWith(last.echo + text)) {
+      return { ...v, items: [...v.items.slice(0, -1), { ...last, echo: last.echo + text }] }
+    }
+    if (last.echo === undefined) {
+      return { ...v, items: [...v.items.slice(0, -1), { ...last, text: last.text + text }] }
+    }
+  }
+  return { ...v, items: [...v.items, { type: 'user', id: nextId(v, 'user'), text }] }
+}
+
+function mergeTool(v: SessionView, tc: AcpToolCall): SessionView {
+  const idx = v.items.findIndex((i) => i.type === 'tool' && i.id === tc.toolCallId)
+  const prev: ToolItem =
+    idx >= 0
+      ? (v.items[idx] as ToolItem)
+      : { type: 'tool', id: tc.toolCallId, name: 'tool', kind: 'other', status: 'pending', title: '', paths: [], diffs: [] }
+
+  const next: ToolItem = { ...prev }
+  if (tc.name) next.name = tc.name
+  else if (idx < 0 && tc.title) next.name = tc.title
+  if (tc.kind) next.kind = tc.kind as ToolKind
+  if (tc.status) next.status = tc.status as ToolStatus
+  if (tc.title) next.title = tc.title
+  const summary = (tc.args?.toolSummary ?? tc.rawInput?.toolSummary) as unknown
+  if (typeof summary === 'string' && summary) next.summary = summary
+  if (tc.rawInput && Object.keys(tc.rawInput).length) next.rawInput = tc.rawInput
+  if (tc.locations?.length) {
+    const paths = new Set(prev.paths)
+    for (const l of tc.locations) paths.add(normalizeAgyPath(l.path))
+    next.paths = [...paths]
+  }
+  if (tc.content?.length) {
+    const diffs = tc.content
+      .filter((c): c is Extract<typeof c, { type: 'diff' }> => c.type === 'diff')
+      .map((d) => ({ path: normalizeAgyPath(d.path), ...(d.oldText !== undefined ? { oldText: d.oldText } : {}), newText: d.newText }))
+    if (diffs.length) next.diffs = diffs
+    const text = tc.content
+      .filter((c): c is Extract<typeof c, { type: 'content' }> => c.type === 'content')
+      .map((c) => c.content.text)
+      .join('')
+    if (text) next.output = text
+  }
+  if (tc.rawOutput) {
+    if (typeof tc.rawOutput.output === 'string') next.output = tc.rawOutput.output
+    if (typeof tc.rawOutput.exit_code === 'number') next.exitCode = tc.rawOutput.exit_code
+  }
+
+  const items = idx >= 0 ? v.items.map((it, i) => (i === idx ? next : it)) : [...v.items, next]
+  return { ...v, items }
+}
+
+export function applyUpdate(v: SessionView, u: AcpSessionUpdate): SessionView {
+  switch (u.sessionUpdate) {
+    case 'agent_message_chunk':
+    case 'agent_thought_chunk':
+    case 'user_message_chunk': {
+      const text = (u as { content?: { text?: unknown } }).content?.text
+      if (typeof text !== 'string') return v
+      if (u.sessionUpdate === 'user_message_chunk') return appendUserChunk(v, text)
+      return appendText(v, u.sessionUpdate === 'agent_message_chunk' ? 'agent' : 'thought', text)
+    }
+    case 'tool_call':
+    case 'tool_call_update':
+      return mergeTool(v, u as AcpToolCall)
+    case 'usage_update': {
+      const { used, size } = u as { used: number; size: number }
+      return { ...v, usage: { used, size } }
+    }
+    case 'session_info_update': {
+      const title = (u as { title?: unknown }).title
+      return typeof title === 'string' ? { ...v, title } : v
+    }
+    case 'available_commands_update':
+      return { ...v, commands: [...((u as { availableCommands?: SessionView['commands'] }).availableCommands ?? [])] }
+    case 'config_option_update':
+      return { ...v, configOptions: [...((u as { configOptions?: ConfigOption[] }).configOptions ?? [])] }
+    case 'current_mode_update': {
+      const mode = (u as { currentModeId?: string }).currentModeId
+      if (!mode) return v
+      return { ...v, configOptions: v.configOptions.map((o) => (o.id === 'mode' ? { ...o, currentValue: mode } : o)) }
+    }
+    default:
+      return v // includes native ACP `plan`
+  }
+}
+
+function patchItem(v: SessionView, id: string, type: TranscriptItem['type'], patch: Record<string, unknown>): SessionView {
+  const idx = v.items.findIndex((i) => i.type === type && i.id === id)
+  if (idx < 0) return v
+  return { ...v, items: v.items.map((it, i) => (i === idx ? ({ ...it, ...patch } as TranscriptItem) : it)) }
+}
+
+export function applyHostEvent(v: SessionView, e: HostEvent): SessionView {
+  switch (e.kind) {
+    case 'turn_start':
+      return {
+        ...v,
+        running: true,
+        wrapup: null,
+        items: [...v.items, { type: 'user', id: nextId(v, 'user'), text: e.text, echo: '' }]
+      }
+    case 'turn_end': {
+      const ended = { ...v, running: false }
+      if (e.result.stopReason !== 'cancelled') return ended
+      return { ...ended, items: [...v.items, { type: 'notice', id: nextId(v, 'notice'), text: 'Interrupted' }] }
+    }
+    case 'plan':
+      return { ...v, plan: e.steps.map((s) => ({ ...s })) }
+    case 'wrapup':
+      return { ...v, wrapup: { recap: e.recap, actions: e.actions.map((a) => ({ ...a })) } }
+    case 'ask':
+      return { ...v, items: [...v.items, { type: 'ask', id: e.askId, questions: e.questions }] }
+    case 'ask_resolved':
+      return patchItem(v, e.askId, 'ask', { answers: e.answers })
+    case 'permission':
+      return { ...v, items: [...v.items, { type: 'permission', id: e.requestKey, params: e.params }] }
+    case 'permission_resolved':
+      return patchItem(v, e.requestKey, 'permission', { resolution: e.resolution })
+    case 'agent_exit':
+      return { ...v, exited: true, running: false }
+  }
+}

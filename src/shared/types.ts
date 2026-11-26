@@ -68,3 +68,68 @@ export interface McpServerSpec {
   args: string[]
   env: { name: string; value: string }[]
 }
+
+// ---- host events & view (Task 4) ----
+
+export interface PlanStep {
+  content: string
+  status: 'pending' | 'in_progress' | 'completed'
+}
+export interface AskQuestion {
+  question: string
+  header?: string
+  options: { label: string; description?: string }[]
+  multiSelect?: boolean
+}
+export type AskAnswers = Record<string, string | string[]> // key = question text
+export interface WrapUpAction {
+  label: string
+  prompt: string
+}
+export type PermissionResolution = 'allowed' | 'denied' | 'cancelled' | 'auto'
+export type HostEvent =
+  | { kind: 'turn_start'; text: string }
+  | { kind: 'turn_end'; result: PromptResult }
+  | { kind: 'plan'; steps: PlanStep[] }
+  | { kind: 'wrapup'; recap: string; actions: WrapUpAction[] }
+  | { kind: 'ask'; askId: string; questions: AskQuestion[] }
+  | { kind: 'ask_resolved'; askId: string; answers: AskAnswers | 'cancelled' }
+  | { kind: 'permission'; requestKey: string; params: RequestPermissionParams }
+  | { kind: 'permission_resolved'; requestKey: string; resolution: PermissionResolution }
+  | { kind: 'agent_exit'; code: number | null }
+
+export interface ToolItem {
+  type: 'tool'
+  id: string
+  name: string
+  kind: ToolKind
+  status: ToolStatus
+  title: string
+  summary?: string
+  paths: string[]
+  diffs: { path: string; oldText?: string; newText: string }[]
+  output?: string
+  exitCode?: number
+  rawInput?: unknown
+}
+export type TranscriptItem =
+  // `echo` (user items only): live echo of a host-sent prompt seen so far, so it is not shown twice.
+  | { type: 'user' | 'agent' | 'thought'; id: string; text: string; echo?: string }
+  | ToolItem
+  | { type: 'permission'; id: string; params: RequestPermissionParams; resolution?: PermissionResolution }
+  | { type: 'ask'; id: string; questions: AskQuestion[]; answers?: AskAnswers | 'cancelled' }
+  | { type: 'notice'; id: string; text: string }
+export interface SessionView {
+  sessionId: string
+  title?: string
+  cwd?: string
+  tierName?: string
+  items: TranscriptItem[]
+  plan: PlanStep[]
+  wrapup: { recap: string; actions: WrapUpAction[] } | null
+  usage: { used: number; size: number } | null
+  running: boolean
+  configOptions: ConfigOption[]
+  commands: { name: string; description: string }[]
+  exited: boolean
+}
