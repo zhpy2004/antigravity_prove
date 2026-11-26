@@ -464,3 +464,10 @@ pre {
   font-size: 12px;
   padding: 0 12px 6px;
 }
+.desktop-note {
+  align-self: stretch;
+  text-align: center;
+  border: 1px dashed var(--border);
+  border-radius: 8px;
+  padding: 6px 10px;
+}

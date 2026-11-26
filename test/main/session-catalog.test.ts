@@ -1,0 +1,66 @@
+import { mkdirSync, mkdtempSync, readdirSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { OwnSessions, classifySessions, readConversationIds } from '../../src/main/session-catalog'
+import type { SessionSummary } from '../../src/shared/types'
+
+const AGY_HOME = 'C:\\Users\\u\\AppData\\Roaming\\antigravity-desktop\\agy-home'
+const RAW: SessionSummary[] = [
+  { sessionId: 'd1', title: 'Novel ch1', cwd: '/d%3A/sample-notes' },
+  { sessionId: 'd2', title: 'Red Panda', cwd: AGY_HOME }, // desktop, no project: agy reports its own cwd
+  { sessionId: 'c1', title: 'Probe', cwd: '/C:/tmp/phase1' }, // CLI, made by another tool
+  { sessionId: 'o1', title: 'Mine', cwd: '/E:/proj' } // CLI, made by this app
+]
+
+test('keeps desktop-app sessions and our own, drops other CLI sessions', () => {
+  const out = classifySessions(RAW, {
+    desktopIds: new Set(['d1', 'd2']),
+    ownIds: new Set(['o1']),
+    agyHome: AGY_HOME
+  })
+  expect(out.map((s) => s.sessionId)).toEqual(['d1', 'd2', 'o1'])
+  expect(out.find((s) => s.sessionId === 'd1')).toMatchObject({
+    source: 'desktop',
+    inProject: true
+  })
+  expect(out.find((s) => s.sessionId === 'o1')).toMatchObject({ source: 'app', inProject: true })
+})
+
+test("a session whose cwd is agy's own working dir has no project", () => {
+  const out = classifySessions(RAW, {
+    desktopIds: new Set(['d2']),
+    ownIds: new Set(),
+    agyHome: AGY_HOME
+  })
+  expect(out).toEqual([expect.objectContaining({ sessionId: 'd2', inProject: false })])
+})
+
+test('agy home match ignores spelling and case', () => {
+  const out = classifySessions(
+    [{ sessionId: 'd2', cwd: '/c%3A/users/u/appdata/roaming/antigravity-desktop/agy-home/' }],
+    { desktopIds: new Set(['d2']), ownIds: new Set(), agyHome: AGY_HOME }
+  )
+  expect(out[0].inProject).toBe(false)
+})
+
+test('readConversationIds lists ids from file names only; a missing dir is empty', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'conv-'))
+  writeFileSync(join(dir, 'abc.pb'), 'x')
+  writeFileSync(join(dir, 'def.db'), 'x')
+  mkdirSync(join(dir, 'sub'))
+  expect([...readConversationIds(dir)].sort()).toEqual(['abc', 'def', 'sub'])
+  expect(readConversationIds(join(dir, 'nope')).size).toBe(0)
+})
+
+test('OwnSessions remembers ids across restarts and survives a corrupt file', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'own-'))
+  const file = join(dir, 'own-sessions.json')
+  const a = new OwnSessions(file)
+  a.add('s1')
+  a.add('s2')
+  a.add('s1')
+  expect([...new OwnSessions(file).ids()].sort()).toEqual(['s1', 's2'])
+  expect(readdirSync(dir)).toEqual(['own-sessions.json'])
+  writeFileSync(file, '{bad', 'utf8')
+  expect(new OwnSessions(file).ids().size).toBe(0)
+})

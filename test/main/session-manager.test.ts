@@ -262,6 +262,27 @@ test('updates are forwarded with their session id', async () => {
   ).toBeGreaterThan(10)
 })
 
+test('with a catalog: list is filtered through it and new sessions are recorded as ours', async () => {
+  const recorded: string[] = []
+  const m2 = new SessionManager({
+    acp,
+    bridge,
+    queue,
+    nodeExecPath: process.execPath,
+    mcpScriptPath: MCP_SCRIPT,
+    catalog: {
+      list: (raw) => raw.map((s) => ({ ...s, source: 'desktop' as const, inProject: true })),
+      recordOwn: (id) => recorded.push(id)
+    }
+  })
+  expect(await m2.listSessions()).toEqual([
+    { sessionId: 's-old', title: 'Old one', cwd: 'C:\\w', source: 'desktop', inProject: true }
+  ])
+  const { sessionId } = await m2.newSession('C:\\w')
+  expect(recorded).toEqual([sessionId])
+  m2.dispose()
+})
+
 test('two loads of the same session at once share one session/load', async () => {
   const [a, b] = await Promise.all([
     manager.loadSession('s-old', 'C:\\w'),

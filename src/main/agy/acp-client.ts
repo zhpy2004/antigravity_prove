@@ -22,8 +22,12 @@ export class AcpClient extends EventEmitter {
   private child: ChildProcess | null = null
   private permissionHandler: PermissionHandler | null = null
 
-  static spawn(cmd: string, args: string[]): AcpClient {
-    const child = spawn(cmd, args, { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true })
+  static spawn(cmd: string, args: string[], opts: { cwd?: string } = {}): AcpClient {
+    const child = spawn(cmd, args, {
+      stdio: ['pipe', 'pipe', 'pipe'],
+      windowsHide: true,
+      ...(opts.cwd ? { cwd: opts.cwd } : {})
+    })
     const client = new AcpClient(new JsonRpcPeer(child.stdout!, child.stdin!))
     client.child = child
     child.stderr?.resume() // drain; agy logs there

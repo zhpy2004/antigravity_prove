@@ -26,7 +26,7 @@ type Action =
   | { type: 'open'; init: SessionInit; cwd?: string; keepActive?: boolean }
   | { type: 'active'; id: string }
   | { type: 'reset'; id: string } // about to re-load: agy will replay the whole history
-  | { type: 'loading'; id: string; cwd: string; title?: string }
+  | { type: 'loading'; id: string; cwd: string; title?: string; source?: 'desktop' | 'app' }
   | { type: 'loadFailed'; id: string; message: string }
   | { type: 'restarting'; value: boolean }
 
@@ -74,7 +74,7 @@ function reducer(s: State, a: Action): State {
       const prev = s.views[a.id]
       const view: SessionView = prev
         ? { ...prev, loading: true }
-        : emptyView(a.id, { cwd: a.cwd, title: a.title, loading: true })
+        : emptyView(a.id, { cwd: a.cwd, title: a.title, loading: true, source: a.source })
       const open = s.open.includes(a.id) ? s.open : [...s.open, a.id]
       return { ...s, views: { ...s.views, [a.id]: view }, open, activeId: a.id }
     }
@@ -168,7 +168,7 @@ export function useSessions(api: AgyApi): {
         return
       }
       const cwd = summary.cwd ?? ''
-      dispatch({ type: 'loading', id, cwd, title: summary.title })
+      dispatch({ type: 'loading', id, cwd, title: summary.title, source: summary.source })
       api.loadSession(id, cwd).then(
         (init) => dispatch({ type: 'open', init, cwd }),
         (e: unknown) =>

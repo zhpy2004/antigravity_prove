@@ -78,6 +78,10 @@ export interface SessionSummary {
   title?: string
   cwd?: string
   updatedAt?: string
+  /** Where it came from: the Antigravity desktop app, or created by this app. */
+  source?: 'desktop' | 'app'
+  /** false: a desktop conversation outside any project (listed under "Conversations"). */
+  inProject?: boolean
 }
 export interface McpServerSpec {
   name: string
@@ -157,6 +161,7 @@ export interface SessionView {
   exited: boolean
   /** session/load in flight: agy is still replaying history into this view. */
   loading?: boolean
+  source?: 'desktop' | 'app'
 }
 
 // ---- main ↔ renderer (Task 8/9); defined here so the renderer never imports main code ----

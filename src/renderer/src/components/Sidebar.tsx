@@ -93,15 +93,34 @@ export function Sidebar({
   }, [createNew])
 
   // agy spells one folder several ways (E:/x, /E:/x, /E%3A/x): group on the normalized path.
+  // Desktop conversations outside any project go last, under "Conversations".
   const groups = new Map<string, { path: string; list: SessionSummary[] }>()
+  const loose: SessionSummary[] = []
   for (const raw of sessions) {
     const s = raw.cwd ? { ...raw, cwd: normalizeCwd(raw.cwd) } : raw
+    if (s.inProject === false) {
+      loose.push(s)
+      continue
+    }
     const path = s.cwd ?? ''
     const key = path.toLowerCase()
     const g = groups.get(key) ?? { path, list: [] }
     g.list.push(s)
     groups.set(key, g)
   }
+  const sections = [...groups].map(([key, { path, list }]) => ({
+    key,
+    title: path ? folderName(path) : 'No folder',
+    tooltip: path || undefined,
+    list
+  }))
+  if (loose.length)
+    sections.push({
+      key: ':conversations',
+      title: 'Conversations',
+      tooltip: undefined,
+      list: loose
+    })
 
   return (
     <nav className="sidebar" aria-label="Sessions">
@@ -122,9 +141,9 @@ export function Sidebar({
         </div>
       )}
       <div className="sidebar-list">
-        {[...groups].map(([key, { path, list }]) => (
+        {sections.map(({ key, title, tooltip, list }) => (
           <div className="sidebar-group" key={key}>
-            <h3 title={path || undefined}>{path ? folderName(path) : 'No folder'}</h3>
+            <h3 title={tooltip}>{title}</h3>
             {list.map((s) => (
               <button
                 type="button"

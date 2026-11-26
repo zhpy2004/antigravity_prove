@@ -7,6 +7,8 @@ import { AcpClient } from './agy/acp-client'
 import { HostBridgeServer } from './bridge/bridge-server'
 import { PromptQueue } from './queue'
 import { SessionManager } from './session-manager'
+import { OwnSessions, classifySessions, readConversationIds } from './session-catalog'
+import { mkdirSync } from 'fs'
 import { IPC, isAgyMethod } from '../shared/ipc-contract'
 import type { ManagerEvent } from '../shared/types'
 
@@ -16,6 +18,9 @@ let acp: AcpClient | null = null
 let manager: SessionManager | null = null
 let bridge: HostBridgeServer | null = null
 let queue: PromptQueue | null = null
+let ownSessions: OwnSessions | null = null
+/** agy's working dir: desktop conversations without a project report it as their cwd. */
+let agyHome = ''
 /** Settles when agy is up (boot or restart); IPC calls wait on it instead of racing it. */
 let agentReady: Promise<void> = new Promise(() => {})
 let restarting: Promise<void> | null = null
@@ -32,7 +37,7 @@ function forward(e: ManagerEvent): void {
 
 async function startAgent(): Promise<void> {
   if (!agyPath || !bridge || !queue) throw new Error('not initialized')
-  const client = AcpClient.spawn(agyPath, ['acp', '--process-per-session'])
+  const client = AcpClient.spawn(agyPath, ['acp', '--process-per-session'], { cwd: agyHome })
   try {
     await client.initialize()
   } catch (e) {
@@ -44,7 +49,19 @@ async function startAgent(): Promise<void> {
     bridge,
     queue,
     nodeExecPath: process.execPath,
-    mcpScriptPath: mcpScriptPath()
+    mcpScriptPath: mcpScriptPath(),
+    catalog: {
+      // Directory listing only (ids from file names); conversation contents are never read.
+      list: (raw) =>
+        classifySessions(raw, {
+          desktopIds: readConversationIds(
+            join(app.getPath('home'), '.gemini', 'antigravity', 'conversations')
+          ),
+          ownIds: ownSessions?.ids() ?? new Set(),
+          agyHome
+        }),
+      recordOwn: (id) => ownSessions?.add(id)
+    }
   })
   m.on('event', forward)
   acp = client
@@ -75,6 +92,9 @@ async function doRestart(): Promise<void> {
 async function boot(): Promise<void> {
   const found = await locateAgy() // never PATH; throws with path + versions
   agyPath = found.path
+  agyHome = join(app.getPath('userData'), 'agy-home')
+  mkdirSync(agyHome, { recursive: true })
+  ownSessions = new OwnSessions(join(app.getPath('userData'), 'own-sessions.json'))
   queue = new PromptQueue(join(app.getPath('userData'), 'queue.json'))
   queue.load()
   bridge = new HostBridgeServer((hostKey, tool, args) => {

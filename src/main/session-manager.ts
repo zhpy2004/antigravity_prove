@@ -31,6 +31,11 @@ export interface SessionManagerDeps {
   queue: PromptQueue
   nodeExecPath: string
   mcpScriptPath: string
+  /** Optional sidebar filter + record of sessions this app created (see session-catalog.ts). */
+  catalog?: {
+    list(raw: SessionSummary[]): SessionSummary[]
+    recordOwn(sessionId: string): void
+  }
 }
 
 type AskResult = { answers: AskAnswers } | { cancelled: true }
@@ -102,6 +107,11 @@ export class SessionManager extends EventEmitter {
     try {
       const init = await this.deps.acp.newSession(cwd, [spec], SYSTEM_PROMPT_APPEND)
       this.track(init.sessionId, cwd, hostKey)
+      try {
+        this.deps.catalog?.recordOwn(init.sessionId)
+      } catch {
+        /* only affects whether it is listed after a restart */
+      }
       return init
     } catch (e) {
       this.deps.bridge.unregisterSession(hostKey)
@@ -145,8 +155,9 @@ export class SessionManager extends EventEmitter {
     }
   }
 
-  listSessions(): Promise<SessionSummary[]> {
-    return this.deps.acp.listSessions()
+  async listSessions(): Promise<SessionSummary[]> {
+    const raw = await this.deps.acp.listSessions()
+    return this.deps.catalog ? this.deps.catalog.list(raw) : raw
   }
 
   setConfig(sessionId: string, configId: string, value: string): Promise<void> {

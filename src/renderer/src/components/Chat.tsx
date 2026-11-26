@@ -63,6 +63,12 @@ export function Chat({
 
   return (
     <div className="chat" role="log" aria-live="polite">
+      {view.source === 'desktop' && (
+        <div className="notice desktop-note" role="note">
+          This conversation was created in the Antigravity desktop app. agy only replays its title,
+          so its earlier history can&apos;t be shown here.
+        </div>
+      )}
       {view.items.map((item) => (
         <Item key={item.id} item={item} mode={mode} sessionId={view.sessionId} api={api} />
       ))}
