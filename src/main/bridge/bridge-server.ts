@@ -2,7 +2,11 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto'
 import type { AddressInfo } from 'node:net'
 
-export type BridgeHandler = (hostKey: string, tool: string, args: Record<string, unknown>) => Promise<unknown>
+export type BridgeHandler = (
+  hostKey: string,
+  tool: string,
+  args: Record<string, unknown>
+) => Promise<unknown>
 
 const MAX_BODY = 1024 * 1024
 
@@ -69,16 +73,18 @@ export class HostBridgeServer {
   }
 
   private knownToken(token: Buffer): boolean {
-    for (const t of this.tokens.values()) if (t.length === token.length && timingSafeEqual(t, token)) return true
+    for (const t of this.tokens.values())
+      if (t.length === token.length && timingSafeEqual(t, token)) return true
     return false
   }
 
   private async onRequest(req: IncomingMessage, res: ServerResponse): Promise<void> {
-    const reply = (status: number, body?: unknown) => {
+    const reply = (status: number, body?: unknown): void => {
       res.writeHead(status, { 'content-type': 'application/json; charset=utf-8' })
       res.end(body === undefined ? '' : JSON.stringify(body))
     }
-    if (req.method !== 'POST' || (req.url ?? '').split('?')[0] !== '/v1/call') return reply(404, { error: 'not found' })
+    if (req.method !== 'POST' || (req.url ?? '').split('?')[0] !== '/v1/call')
+      return reply(404, { error: 'not found' })
 
     const m = /^Bearer\s+(\S+)$/i.exec(req.headers.authorization ?? '')
     if (!m) return reply(401, { error: 'missing token' })
@@ -88,7 +94,9 @@ export class HostBridgeServer {
     // Unknown / unregistered hostKey → 403. Known hostKey: another session's token → 403, garbage → 401.
     if (!expected) return reply(403, { error: 'forbidden' })
     if (expected.length !== token.length || !timingSafeEqual(expected, token)) {
-      return this.knownToken(token) ? reply(403, { error: 'forbidden' }) : reply(401, { error: 'bad token' })
+      return this.knownToken(token)
+        ? reply(403, { error: 'forbidden' })
+        : reply(401, { error: 'bad token' })
     }
 
     let raw = ''
@@ -108,14 +116,15 @@ export class HostBridgeServer {
       return reply(413, { error: e instanceof Error ? e.message : 'bad body' })
     }
 
-    let body: any
+    let body: { tool?: unknown; args?: unknown } | null
     try {
       body = JSON.parse(raw)
     } catch {
       return reply(400, { error: 'invalid json' })
     }
     if (!body || typeof body.tool !== 'string') return reply(400, { error: 'missing tool' })
-    const args = body.args && typeof body.args === 'object' ? (body.args as Record<string, unknown>) : {}
+    const args =
+      body.args && typeof body.args === 'object' ? (body.args as Record<string, unknown>) : {}
 
     try {
       const result = await this.handler(hostKey, body.tool, args)

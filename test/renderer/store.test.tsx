@@ -12,14 +12,28 @@ test('events build views per session; queue events replace the queue; open sets 
   })
   const { result } = renderHook(() => useSessions(api))
   // replayed history arrives before session/load resolves
-  act(() => push({ sessionId: 's1', type: 'update', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'hi' } } }))
-  act(() => result.current.openSession({ sessionId: 's1', configOptions: [], tierName: 'T' }, 'C:\\w'))
+  act(() =>
+    push({
+      sessionId: 's1',
+      type: 'update',
+      update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'hi' } }
+    })
+  )
+  act(() =>
+    result.current.openSession({ sessionId: 's1', configOptions: [], tierName: 'T' }, 'C:\\w')
+  )
   expect(result.current.activeId).toBe('s1')
   expect(result.current.views.s1.items).toHaveLength(1)
   expect(result.current.views.s1).toMatchObject({ cwd: 'C:\\w', tierName: 'T' })
   act(() => push({ sessionId: 's1', type: 'host', event: { kind: 'turn_start', text: 'go' } }))
   expect(result.current.views.s1.running).toBe(true)
-  act(() => push({ sessionId: 's1', type: 'queue', items: [{ id: 'q', sessionId: 's1', text: 't', createdAt: 0 }] }))
+  act(() =>
+    push({
+      sessionId: 's1',
+      type: 'queue',
+      items: [{ id: 'q', sessionId: 's1', text: 't', createdAt: 0 }]
+    })
+  )
   expect(result.current.queues.s1).toHaveLength(1)
   act(() => result.current.openSession({ sessionId: 's2', configOptions: [] }))
   expect(result.current.open).toEqual(['s1', 's2'])

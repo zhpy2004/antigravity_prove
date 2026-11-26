@@ -31,7 +31,13 @@ async function startAgent(): Promise<void> {
   if (!agyPath || !bridge || !queue) throw new Error('not initialized')
   const client = AcpClient.spawn(agyPath, ['acp', '--process-per-session'])
   await client.initialize()
-  const m = new SessionManager({ acp: client, bridge, queue, nodeExecPath: process.execPath, mcpScriptPath: mcpScriptPath() })
+  const m = new SessionManager({
+    acp: client,
+    bridge,
+    queue,
+    nodeExecPath: process.execPath,
+    mcpScriptPath: mcpScriptPath()
+  })
   m.on('event', forward)
   acp = client
   manager = m
@@ -61,7 +67,8 @@ async function boot(): Promise<void> {
 }
 
 function errorPage(message: string): string {
-  const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!)
+  const esc = (s: string): string =>
+    s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!)
   return `<!doctype html><meta charset="utf-8"><title>Antigravity Desktop</title>
 <body style="font:14px system-ui;padding:32px;background:#1e1e1e;color:#ddd">
 <h2>Cannot start agy</h2><p>${esc(message)}</p>
@@ -71,7 +78,9 @@ function errorPage(message: string): string {
 async function dispatch(method: string, args: unknown[]): Promise<unknown> {
   if (method === 'restartAgent') return restartAgent()
   if (method === 'pickFolder') {
-    const r = mainWindow ? await dialog.showOpenDialog(mainWindow, { properties: ['openDirectory'] }) : await dialog.showOpenDialog({ properties: ['openDirectory'] })
+    const r = mainWindow
+      ? await dialog.showOpenDialog(mainWindow, { properties: ['openDirectory'] })
+      : await dialog.showOpenDialog({ properties: ['openDirectory'] })
     return r.canceled || r.filePaths.length === 0 ? null : r.filePaths[0]
   }
   if (!manager) throw new Error('Agent is not running')

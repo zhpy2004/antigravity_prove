@@ -5,7 +5,9 @@ import { AcpClient } from '../../src/main/agy/acp-client'
 import type { McpServerSpec } from '../../src/shared/types'
 
 const FAKE = resolve(__dirname, '../fixtures/fake-agy.mjs')
-const TURN1: unknown[] = JSON.parse(readFileSync(resolve(__dirname, '../fixtures/turn1-updates.json'), 'utf8'))
+const TURN1: unknown[] = JSON.parse(
+  readFileSync(resolve(__dirname, '../fixtures/turn1-updates.json'), 'utf8')
+)
 const MCP: McpServerSpec = { name: 'agyhost', command: 'node', args: ['x.mjs'], env: [] }
 
 let client: AcpClient
@@ -82,18 +84,28 @@ test('crash rejects the prompt and emits exit with the code', async () => {
 })
 
 test('listSessions maps session/list', async () => {
-  expect(await client.listSessions()).toEqual([{ sessionId: 's-old', title: 'Old one', cwd: 'C:\\w' }])
+  expect(await client.listSessions()).toEqual([
+    { sessionId: 's-old', title: 'Old one', cwd: 'C:\\w' }
+  ])
 })
 
 test('loadSession sends sessionId, cwd and the same _meta', async () => {
   const init = await client.loadSession('s-old', 'C:\\w', [MCP], 'X')
   expect(init.sessionId).toBe('s-old')
   const req = logged().find((m) => m.method === 'session/load')
-  expect(req.params).toMatchObject({ sessionId: 's-old', cwd: 'C:\\w', _meta: { antigravity: { systemPrompt: { append: 'X' } } } })
+  expect(req.params).toMatchObject({
+    sessionId: 's-old',
+    cwd: 'C:\\w',
+    _meta: { antigravity: { systemPrompt: { append: 'X' } } }
+  })
 })
 
 test('setConfigOption sends session/set_config_option', async () => {
   const { sessionId } = await client.newSession('C:\\w', [MCP], 'X')
   await client.setConfigOption(sessionId, 'mode', 'plan')
-  expect(logged().find((m) => m.method === 'session/set_config_option').params).toEqual({ sessionId, configId: 'mode', value: 'plan' })
+  expect(logged().find((m) => m.method === 'session/set_config_option').params).toEqual({
+    sessionId,
+    configId: 'mode',
+    value: 'plan'
+  })
 })

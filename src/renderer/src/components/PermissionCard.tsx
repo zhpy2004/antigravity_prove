@@ -11,14 +11,30 @@ const RESULT: Record<PermissionResolution, string> = {
   auto: 'Allowed automatically'
 }
 
-export function PermissionCard({ item, sessionId, api }: { item: PermissionItem; sessionId: string; api: AgyApi }): React.JSX.Element {
+export function PermissionCard({
+  item,
+  sessionId,
+  api
+}: {
+  item: PermissionItem
+  sessionId: string
+  api: AgyApi
+}): React.JSX.Element {
   const tc = item.params.toolCall
-  const diffs = (tc.content ?? []).filter((c): c is Extract<typeof c, { type: 'diff' }> => c.type === 'diff')
+  const diffs = (tc.content ?? []).filter(
+    (c): c is Extract<typeof c, { type: 'diff' }> => c.type === 'diff'
+  )
   const command = typeof tc.args?.CommandLine === 'string' ? (tc.args.CommandLine as string) : null
-  const resolve = (choice: 'allow' | 'deny', remember: boolean) => void api.resolvePermission(sessionId, item.id, choice, remember)
+  const resolve = (choice: 'allow' | 'deny', remember: boolean): void =>
+    void api.resolvePermission(sessionId, item.id, choice, remember)
 
   return (
-    <div className="card permission-card" data-testid="permission-card" role="group" aria-label="Permission request">
+    <div
+      className="card permission-card"
+      data-testid="permission-card"
+      role="group"
+      aria-label="Permission request"
+    >
       <div className="card-title">{tc.title ?? tc.name}</div>
       {command && <pre className="perm-command">{command}</pre>}
       {diffs.map((d, i) => (

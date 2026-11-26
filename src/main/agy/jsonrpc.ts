@@ -1,5 +1,6 @@
 import { StringDecoder } from 'node:string_decoder'
 
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- untyped JSON-RPC params
 export type ServerRequestHandler = (method: string, params: any) => Promise<unknown>
 
 export class RpcError extends Error {
@@ -26,6 +27,7 @@ export class JsonRpcPeer {
   private closedError: Error | null = null
   private buf = ''
   private decoder = new StringDecoder('utf8')
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- untyped JSON-RPC params
   private notificationCbs: ((method: string, params: any) => void)[] = []
   private requestHandler: ServerRequestHandler | null = null
 
@@ -59,6 +61,7 @@ export class JsonRpcPeer {
     this.write({ jsonrpc: '2.0', method, ...(params === undefined ? {} : { params }) })
   }
 
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- untyped JSON-RPC params
   onNotification(cb: (method: string, params: any) => void): void {
     this.notificationCbs.push(cb)
   }
@@ -93,6 +96,7 @@ export class JsonRpcPeer {
   }
 
   private handleLine(line: string): void {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- parsed wire message, checked below
     let msg: any
     try {
       msg = JSON.parse(line)
@@ -110,21 +114,36 @@ export class JsonRpcPeer {
       const p = this.pending.get(msg.id)
       if (!p) return
       this.pending.delete(msg.id)
-      if (msg.error) p.reject(new RpcError(String(msg.error.message ?? 'error'), Number(msg.error.code ?? -32603), msg.error.data))
+      if (msg.error)
+        p.reject(
+          new RpcError(
+            String(msg.error.message ?? 'error'),
+            Number(msg.error.code ?? -32603),
+            msg.error.data
+          )
+        )
       else p.resolve(msg.result)
     }
   }
 
   private async handleRequest(id: Id, method: string, params: unknown): Promise<void> {
     if (!this.requestHandler) {
-      this.write({ jsonrpc: '2.0', id, error: { code: -32601, message: `Method not found: ${method}` } })
+      this.write({
+        jsonrpc: '2.0',
+        id,
+        error: { code: -32601, message: `Method not found: ${method}` }
+      })
       return
     }
     try {
       const result = await this.requestHandler(method, params)
       this.write({ jsonrpc: '2.0', id, result: result ?? null })
     } catch (e) {
-      this.write({ jsonrpc: '2.0', id, error: { code: -32603, message: e instanceof Error ? e.message : String(e) } })
+      this.write({
+        jsonrpc: '2.0',
+        id,
+        error: { code: -32603, message: e instanceof Error ? e.message : String(e) }
+      })
     }
   }
 }

@@ -4,23 +4,34 @@ import type { AskAnswers, TranscriptItem } from '../../../shared/types'
 
 type AskItem = Extract<TranscriptItem, { type: 'ask' }>
 
-export function AskCard({ item, sessionId, api }: { item: AskItem; sessionId: string; api: AgyApi }): React.JSX.Element {
+export function AskCard({
+  item,
+  sessionId,
+  api
+}: {
+  item: AskItem
+  sessionId: string
+  api: AgyApi
+}): React.JSX.Element {
   const [draft, setDraft] = useState<AskAnswers>({})
   const uid = useId()
   const done = item.answers !== undefined
   const shown: AskAnswers = item.answers && item.answers !== 'cancelled' ? item.answers : draft
 
-  const answered = (q: AskItem['questions'][number]) => {
+  const answered = (q: AskItem['questions'][number]): boolean => {
     const a = draft[q.question]
     return Array.isArray(a) ? a.length > 0 : typeof a === 'string'
   }
   const complete = item.questions.every(answered)
 
-  const toggle = (question: string, label: string, multi: boolean) =>
+  const toggle = (question: string, label: string, multi: boolean): void =>
     setDraft((prev) => {
       if (!multi) return { ...prev, [question]: label }
       const cur = Array.isArray(prev[question]) ? (prev[question] as string[]) : []
-      return { ...prev, [question]: cur.includes(label) ? cur.filter((x) => x !== label) : [...cur, label] }
+      return {
+        ...prev,
+        [question]: cur.includes(label) ? cur.filter((x) => x !== label) : [...cur, label]
+      }
     })
 
   return (
@@ -36,7 +47,9 @@ export function AskCard({ item, sessionId, api }: { item: AskItem; sessionId: st
             </legend>
             {q.options.map((o, oi) => {
               const id = `${uid}-${qi}-${oi}`
-              const checked = multi ? Array.isArray(value) && value.includes(o.label) : value === o.label
+              const checked = multi
+                ? Array.isArray(value) && value.includes(o.label)
+                : value === o.label
               return (
                 <div className="ask-option" key={o.label}>
                   <input
@@ -58,7 +71,12 @@ export function AskCard({ item, sessionId, api }: { item: AskItem; sessionId: st
         <div className="card-result">{item.answers === 'cancelled' ? 'Cancelled' : 'Answered'}</div>
       ) : (
         <div className="card-actions">
-          <button type="button" className="primary" disabled={!complete} onClick={() => void api.answerAsk(sessionId, item.id, draft)}>
+          <button
+            type="button"
+            className="primary"
+            disabled={!complete}
+            onClick={() => void api.answerAsk(sessionId, item.id, draft)}
+          >
             Submit
           </button>
         </div>

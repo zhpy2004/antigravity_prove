@@ -1,4 +1,9 @@
-import { parseAgyVersion, isVersionAtLeast, locateAgy, defaultAgyPath } from '../../src/main/agy/locate'
+import {
+  parseAgyVersion,
+  isVersionAtLeast,
+  locateAgy,
+  defaultAgyPath
+} from '../../src/main/agy/locate'
 
 test('parseAgyVersion takes x.y.z from the first line', () => {
   expect(parseAgyVersion('1.5.9\r\n')).toBe('1.5.9')
@@ -14,8 +19,12 @@ test('isVersionAtLeast compares numerically', () => {
 })
 
 test('locateAgy rejects an old version, naming path and both versions', async () => {
-  await expect(locateAgy({ path: 'C:\\x\\agy.exe', exec: async () => '1.4.2' })).rejects.toThrow(/C:\\x\\agy\.exe[\s\S]*1\.4\.2[\s\S]*1\.5\.9|1\.4\.2[\s\S]*1\.5\.9/)
-  await expect(locateAgy({ path: 'C:\\x\\agy.exe', exec: async () => '1.4.2' })).rejects.toThrow('C:\\x\\agy.exe')
+  await expect(locateAgy({ path: 'C:\\x\\agy.exe', exec: async () => '1.4.2' })).rejects.toThrow(
+    /C:\\x\\agy\.exe[\s\S]*1\.4\.2[\s\S]*1\.5\.9|1\.4\.2[\s\S]*1\.5\.9/
+  )
+  await expect(locateAgy({ path: 'C:\\x\\agy.exe', exec: async () => '1.4.2' })).rejects.toThrow(
+    'C:\\x\\agy.exe'
+  )
 })
 
 test('locateAgy rejects when the binary cannot run', async () => {
@@ -30,9 +39,13 @@ test('locateAgy rejects when the binary cannot run', async () => {
 })
 
 test('locateAgy resolves path and version when new enough', async () => {
-  await expect(locateAgy({ path: 'C:\\y\\agy.exe', exec: async () => '1.5.9\n' })).resolves.toEqual({ path: 'C:\\y\\agy.exe', version: '1.5.9' })
+  await expect(locateAgy({ path: 'C:\\y\\agy.exe', exec: async () => '1.5.9\n' })).resolves.toEqual(
+    { path: 'C:\\y\\agy.exe', version: '1.5.9' }
+  )
 })
 
 test('defaultAgyPath uses USERPROFILE, never PATH', () => {
-  expect(defaultAgyPath({ USERPROFILE: 'C:\\Users\\u' })).toBe('C:\\Users\\u\\.gemini\\bin\\agy.exe')
+  expect(defaultAgyPath({ USERPROFILE: 'C:\\Users\\u' })).toBe(
+    'C:\\Users\\u\\.gemini\\bin\\agy.exe'
+  )
 })

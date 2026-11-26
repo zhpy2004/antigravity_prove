@@ -1,4 +1,11 @@
-import type { AskAnswers, ManagerEvent, QueueOp, QueuedPrompt, SessionInit, SessionSummary } from './types'
+import type {
+  AskAnswers,
+  ManagerEvent,
+  QueueOp,
+  QueuedPrompt,
+  SessionInit,
+  SessionSummary
+} from './types'
 
 export const IPC = { invoke: 'agy:invoke', event: 'agy:event' } as const
 
@@ -45,7 +52,12 @@ export interface AgyApi {
   send(id: string, text: string): Promise<'sent' | 'queued'>
   cancel(id: string): Promise<void>
   sendNow(id: string, queueId: string): Promise<void>
-  resolvePermission(id: string, requestKey: string, choice: 'allow' | 'deny', remember: boolean): Promise<void>
+  resolvePermission(
+    id: string,
+    requestKey: string,
+    choice: 'allow' | 'deny',
+    remember: boolean
+  ): Promise<void>
   answerAsk(id: string, askId: string, answers: AskAnswers): Promise<void>
   setConfig(id: string, configId: string, value: string): Promise<void>
   queueOp(op: QueueOp): Promise<void>

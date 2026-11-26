@@ -18,20 +18,31 @@ export function permissionKey(tc: AcpToolCall): string {
 
 export type PermissionDecision = { action: 'auto'; outcome: PermissionOutcome } | { action: 'ask' }
 
-export function routePermission(p: RequestPermissionParams, sessionAllow: ReadonlySet<string>): PermissionDecision {
+export function routePermission(
+  p: RequestPermissionParams,
+  sessionAllow: ReadonlySet<string>
+): PermissionDecision {
   const allow = p.options.find((o) => o.kind === 'allow_once')
   if (!allow) return { action: 'ask' }
   const name = p.toolCall.name ?? ''
   if (AUTO_ALLOW_TOOLS.has(name) || sessionAllow.has(permissionKey(p.toolCall))) {
-    return { action: 'auto', outcome: { outcome: { outcome: 'selected', optionId: allow.optionId } } }
+    return {
+      action: 'auto',
+      outcome: { outcome: { outcome: 'selected', optionId: allow.optionId } }
+    }
   }
   return { action: 'ask' }
 }
 
-export function outcomeFor(p: RequestPermissionParams, choice: 'allow' | 'deny' | 'cancelled'): PermissionOutcome {
+export function outcomeFor(
+  p: RequestPermissionParams,
+  choice: 'allow' | 'deny' | 'cancelled'
+): PermissionOutcome {
   if (choice === 'cancelled') return { outcome: { outcome: 'cancelled' } }
   const kind = choice === 'allow' ? 'allow_once' : 'reject_once'
   const opt = p.options.find((o) => o.kind === kind)
   // No matching option: fall back to cancelled, which agy treats as "not allowed".
-  return opt ? { outcome: { outcome: 'selected', optionId: opt.optionId } } : { outcome: { outcome: 'cancelled' } }
+  return opt
+    ? { outcome: { outcome: 'selected', optionId: opt.optionId } }
+    : { outcome: { outcome: 'cancelled' } }
 }

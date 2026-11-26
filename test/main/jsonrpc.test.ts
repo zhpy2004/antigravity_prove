@@ -24,7 +24,11 @@ test('request resolves on matching result', async () => {
   const { peer, sent, send, tick } = setup()
   const p = peer.request('initialize', { protocolVersion: 1 })
   await tick()
-  expect(sent[0]).toMatchObject({ jsonrpc: '2.0', method: 'initialize', params: { protocolVersion: 1 } })
+  expect(sent[0]).toMatchObject({
+    jsonrpc: '2.0',
+    method: 'initialize',
+    params: { protocolVersion: 1 }
+  })
   send({ jsonrpc: '2.0', id: sent[0].id, result: { ok: true } })
   await expect(p).resolves.toEqual({ ok: true })
 })
@@ -42,7 +46,11 @@ test('inbound request goes to onRequest and result is written back', async () =>
   peer.onRequest(async (method, params) => ({ echoed: method, params }))
   send({ jsonrpc: '2.0', id: 7, method: 'session/request_permission', params: { a: 1 } })
   await tick()
-  expect(sent[0]).toEqual({ jsonrpc: '2.0', id: 7, result: { echoed: 'session/request_permission', params: { a: 1 } } })
+  expect(sent[0]).toEqual({
+    jsonrpc: '2.0',
+    id: 7,
+    result: { echoed: 'session/request_permission', params: { a: 1 } }
+  })
 })
 
 test('handler error is written back as -32603', async () => {
@@ -59,7 +67,10 @@ test('message split across chunks inside a UTF-8 char decodes cleanly', async ()
   const { peer, toPeer, tick } = setup()
   const got: any[] = []
   peer.onNotification((method, params) => got.push({ method, params }))
-  const bytes = Buffer.from(JSON.stringify({ jsonrpc: '2.0', method: 'session/update', params: { text: '计划框' } }) + '\n', 'utf8')
+  const bytes = Buffer.from(
+    JSON.stringify({ jsonrpc: '2.0', method: 'session/update', params: { text: '计划框' } }) + '\n',
+    'utf8'
+  )
   const ji = bytes.indexOf(Buffer.from('计', 'utf8'))
   const cut1 = ji + 1 // in the middle of 计's 3 bytes
   const cut2 = ji + 5

@@ -24,9 +24,17 @@ export function Sidebar({
     }
   }, [api])
 
+  // Initial load: subscribe-style effect with a cancel flag (state is only set after the await).
   useEffect(() => {
-    void refresh()
-  }, [refresh])
+    let live = true
+    api.listSessions().then(
+      (list) => live && setSessions(list),
+      (e: unknown) => live && setError(e instanceof Error ? e.message : String(e))
+    )
+    return () => {
+      live = false
+    }
+  }, [api])
 
   const createNew = useCallback(async () => {
     if (busy) return
@@ -44,7 +52,7 @@ export function Sidebar({
     }
   }, [api, busy, onOpen, refresh])
 
-  const open = async (s: SessionSummary) => {
+  const open = async (s: SessionSummary): Promise<void> => {
     const cwd = s.cwd ?? ''
     try {
       const init = await api.loadSession(s.sessionId, cwd)
@@ -55,7 +63,7 @@ export function Sidebar({
   }
 
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
+    const onKey = (e: KeyboardEvent): void => {
       if (e.ctrlKey && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'n') {
         e.preventDefault()
         void createNew()
@@ -74,11 +82,21 @@ export function Sidebar({
   return (
     <nav className="sidebar" aria-label="Sessions">
       <div className="sidebar-head">
-        <button type="button" className="primary" onClick={() => void createNew()} disabled={busy} title="New session (Ctrl+N)">
+        <button
+          type="button"
+          className="primary"
+          onClick={() => void createNew()}
+          disabled={busy}
+          title="New session (Ctrl+N)"
+        >
           + New
         </button>
       </div>
-      {error && <div className="sidebar-error" role="alert">{error}</div>}
+      {error && (
+        <div className="sidebar-error" role="alert">
+          {error}
+        </div>
+      )}
       <div className="sidebar-list">
         {[...groups].map(([cwd, list]) => (
           <div className="sidebar-group" key={cwd}>

@@ -31,7 +31,11 @@ export class PromptQueue {
       const list = Array.isArray(parsed?.items) ? parsed.items : null
       if (!list) throw new Error('bad shape')
       this.items = list.filter(
-        (x: any) => x && typeof x.id === 'string' && typeof x.sessionId === 'string' && typeof x.text === 'string'
+        (x: Partial<QueuedPrompt> | null) =>
+          x &&
+          typeof x.id === 'string' &&
+          typeof x.sessionId === 'string' &&
+          typeof x.text === 'string'
       )
     } catch {
       try {

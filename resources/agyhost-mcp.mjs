@@ -103,7 +103,8 @@ function clean(name, a) {
     if (!isArr(a.items, 1, 12)) throw new Error('items must be an array of 1-12 steps')
     return {
       items: a.items.map((it) => {
-        if (!it || !isStr(it.content) || !STATUS.includes(it.status)) throw new Error('each item needs content and a valid status')
+        if (!it || !isStr(it.content) || !STATUS.includes(it.status))
+          throw new Error('each item needs content and a valid status')
         return { content: it.content, status: it.status }
       })
     }
@@ -123,12 +124,15 @@ function clean(name, a) {
     if (!isArr(a.questions, 1, 4)) throw new Error('questions must be an array of 1-4 questions')
     return {
       questions: a.questions.map((q) => {
-        if (!q || !isStr(q.question) || !isArr(q.options, 2, 4)) throw new Error('each question needs text and 2-4 options')
+        if (!q || !isStr(q.question) || !isArr(q.options, 2, 4))
+          throw new Error('each question needs text and 2-4 options')
         const out = {
           question: q.question,
           options: q.options.map((o) => {
             if (!o || !isStr(o.label)) throw new Error('each option needs a label')
-            return isStr(o.description) ? { label: o.label, description: o.description } : { label: o.label }
+            return isStr(o.description)
+              ? { label: o.label, description: o.description }
+              : { label: o.label }
           })
         }
         if (isStr(q.header)) out.header = q.header
@@ -174,7 +178,12 @@ function callHost(tool, args) {
             /* ignore */
           }
           if (res.statusCode === 200) resolve(json ? json.result : null)
-          else reject(new Error(`host bridge returned ${res.statusCode}${json && json.error ? `: ${json.error}` : ''}`))
+          else
+            reject(
+              new Error(
+                `host bridge returned ${res.statusCode}${json && json.error ? `: ${json.error}` : ''}`
+              )
+            )
         })
         res.on('error', reject)
       }
@@ -185,7 +194,12 @@ function callHost(tool, args) {
 }
 
 const send = (obj) => process.stdout.write(JSON.stringify(obj) + '\n')
-const toolText = (id, text, isError = false) => send({ jsonrpc: '2.0', id, result: { content: [{ type: 'text', text }], ...(isError ? { isError: true } : {}) } })
+const toolText = (id, text, isError = false) =>
+  send({
+    jsonrpc: '2.0',
+    id,
+    result: { content: [{ type: 'text', text }], ...(isError ? { isError: true } : {}) }
+  })
 
 async function onToolCall(id, params) {
   const name = params && params.name

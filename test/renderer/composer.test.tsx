@@ -31,7 +31,14 @@ test('Esc cancels only while running', async () => {
   const { rerender } = render(<Composer view={idle} sessionId="s1" api={api} queue={[]} />)
   await userEvent.type(input(), '{Escape}')
   expect(api.cancel).not.toHaveBeenCalled()
-  rerender(<Composer view={applyHostEvent(idle, { kind: 'turn_start', text: 'x' })} sessionId="s1" api={api} queue={[]} />)
+  rerender(
+    <Composer
+      view={applyHostEvent(idle, { kind: 'turn_start', text: 'x' })}
+      sessionId="s1"
+      api={api}
+      queue={[]}
+    />
+  )
   await userEvent.type(input(), '{Escape}')
   expect(api.cancel).toHaveBeenCalledWith('s1')
 })
@@ -39,7 +46,14 @@ test('Esc cancels only while running', async () => {
 test('while running, Enter still goes through api.send (which queues)', async () => {
   const api = fakeApi()
   api.send.mockResolvedValue('queued')
-  render(<Composer view={applyHostEvent(turn1View(), { kind: 'turn_start', text: 'x' })} sessionId="s1" api={api} queue={[]} />)
+  render(
+    <Composer
+      view={applyHostEvent(turn1View(), { kind: 'turn_start', text: 'x' })}
+      sessionId="s1"
+      api={api}
+      queue={[]}
+    />
+  )
   await userEvent.type(input(), 'later{Enter}')
   expect(api.send).toHaveBeenCalledWith('s1', 'later')
 })
@@ -49,7 +63,10 @@ test('mode dropdown → setConfig; controls in order; tier badge shown', async (
   render(<Composer view={turn1View()} sessionId="s1" api={api} queue={[]} />)
   await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Permission mode' }), 'Plan')
   expect(api.setConfig).toHaveBeenCalledWith('s1', 'mode', 'plan')
-  await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Model' }), 'Gemini 4 Hydrogen')
+  await userEvent.selectOptions(
+    screen.getByRole('combobox', { name: 'Model' }),
+    'Gemini 4 Hydrogen'
+  )
   expect(api.setConfig).toHaveBeenCalledWith('s1', 'model', 'gemini-4-hydrogen')
   expect(screen.getByText('Antigravity Starter Quota')).toBeInTheDocument()
   const bar = screen.getByTestId('composer-controls')

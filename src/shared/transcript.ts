@@ -29,7 +29,7 @@ export function emptyView(sessionId: string, init: Partial<SessionView> = {}): S
   }
 }
 
-const nextId = (v: SessionView, prefix: string) => `${prefix}-${v.items.length}`
+const nextId = (v: SessionView, prefix: string): string => `${prefix}-${v.items.length}`
 
 function appendText(v: SessionView, type: 'agent' | 'thought', text: string): SessionView {
   const last = v.items.at(-1)
@@ -58,7 +58,16 @@ function mergeTool(v: SessionView, tc: AcpToolCall): SessionView {
   const prev: ToolItem =
     idx >= 0
       ? (v.items[idx] as ToolItem)
-      : { type: 'tool', id: tc.toolCallId, name: 'tool', kind: 'other', status: 'pending', title: '', paths: [], diffs: [] }
+      : {
+          type: 'tool',
+          id: tc.toolCallId,
+          name: 'tool',
+          kind: 'other',
+          status: 'pending',
+          title: '',
+          paths: [],
+          diffs: []
+        }
 
   const next: ToolItem = { ...prev }
   if (tc.name) next.name = tc.name
@@ -77,7 +86,11 @@ function mergeTool(v: SessionView, tc: AcpToolCall): SessionView {
   if (tc.content?.length) {
     const diffs = tc.content
       .filter((c): c is Extract<typeof c, { type: 'diff' }> => c.type === 'diff')
-      .map((d) => ({ path: normalizeAgyPath(d.path), ...(d.oldText !== undefined ? { oldText: d.oldText } : {}), newText: d.newText }))
+      .map((d) => ({
+        path: normalizeAgyPath(d.path),
+        ...(d.oldText !== undefined ? { oldText: d.oldText } : {}),
+        newText: d.newText
+      }))
     if (diffs.length) next.diffs = diffs
     const text = tc.content
       .filter((c): c is Extract<typeof c, { type: 'content' }> => c.type === 'content')
@@ -116,23 +129,44 @@ export function applyUpdate(v: SessionView, u: AcpSessionUpdate): SessionView {
       return typeof title === 'string' ? { ...v, title } : v
     }
     case 'available_commands_update':
-      return { ...v, commands: [...((u as { availableCommands?: SessionView['commands'] }).availableCommands ?? [])] }
+      return {
+        ...v,
+        commands: [
+          ...((u as { availableCommands?: SessionView['commands'] }).availableCommands ?? [])
+        ]
+      }
     case 'config_option_update':
-      return { ...v, configOptions: [...((u as { configOptions?: ConfigOption[] }).configOptions ?? [])] }
+      return {
+        ...v,
+        configOptions: [...((u as { configOptions?: ConfigOption[] }).configOptions ?? [])]
+      }
     case 'current_mode_update': {
       const mode = (u as { currentModeId?: string }).currentModeId
       if (!mode) return v
-      return { ...v, configOptions: v.configOptions.map((o) => (o.id === 'mode' ? { ...o, currentValue: mode } : o)) }
+      return {
+        ...v,
+        configOptions: v.configOptions.map((o) =>
+          o.id === 'mode' ? { ...o, currentValue: mode } : o
+        )
+      }
     }
     default:
       return v // includes native ACP `plan`
   }
 }
 
-function patchItem(v: SessionView, id: string, type: TranscriptItem['type'], patch: Record<string, unknown>): SessionView {
+function patchItem(
+  v: SessionView,
+  id: string,
+  type: TranscriptItem['type'],
+  patch: Record<string, unknown>
+): SessionView {
   const idx = v.items.findIndex((i) => i.type === type && i.id === id)
   if (idx < 0) return v
-  return { ...v, items: v.items.map((it, i) => (i === idx ? ({ ...it, ...patch } as TranscriptItem) : it)) }
+  return {
+    ...v,
+    items: v.items.map((it, i) => (i === idx ? ({ ...it, ...patch } as TranscriptItem) : it))
+  }
 }
 
 export function applyHostEvent(v: SessionView, e: HostEvent): SessionView {
@@ -147,7 +181,10 @@ export function applyHostEvent(v: SessionView, e: HostEvent): SessionView {
     case 'turn_end': {
       const ended = { ...v, running: false }
       if (e.result.stopReason !== 'cancelled') return ended
-      return { ...ended, items: [...v.items, { type: 'notice', id: nextId(v, 'notice'), text: 'Interrupted' }] }
+      return {
+        ...ended,
+        items: [...v.items, { type: 'notice', id: nextId(v, 'notice'), text: 'Interrupted' }]
+      }
     }
     case 'plan':
       return { ...v, plan: e.steps.map((s) => ({ ...s })) }
@@ -158,12 +195,22 @@ export function applyHostEvent(v: SessionView, e: HostEvent): SessionView {
     case 'ask_resolved':
       return patchItem(v, e.askId, 'ask', { answers: e.answers })
     case 'permission':
-      return { ...v, items: [...v.items, { type: 'permission', id: e.requestKey, params: e.params }] }
+      return {
+        ...v,
+        items: [...v.items, { type: 'permission', id: e.requestKey, params: e.params }]
+      }
     case 'permission_resolved':
       return patchItem(v, e.requestKey, 'permission', { resolution: e.resolution })
     case 'agent_exit':
       return { ...v, exited: true, running: false }
     case 'turn_error':
-      return { ...v, running: false, items: [...v.items, { type: 'notice', id: nextId(v, 'notice'), text: `Error: ${e.message}` }] }
+      return {
+        ...v,
+        running: false,
+        items: [
+          ...v.items,
+          { type: 'notice', id: nextId(v, 'notice'), text: `Error: ${e.message}` }
+        ]
+      }
   }
 }

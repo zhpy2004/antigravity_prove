@@ -19,14 +19,19 @@ test('Normal shows one-line tool summaries, Verbose expands output and diffs', (
     expect(row.textContent).not.toContain('phase1-ok')
   }
   rerender(<Chat view={view} mode="verbose" api={api} />)
-  const text = toolRows().map((r) => r.textContent).join('\n')
+  const text = toolRows()
+    .map((r) => r.textContent)
+    .join('\n')
   expect(text).toContain('SHELL_OK')
   expect(text).toContain('phase1-ok')
 })
 
 test('thought items are visible only in thinking and verbose modes', () => {
   const api = fakeApi()
-  const view = applyUpdate(turn1View(), { sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: 'pondering deeply' } })
+  const view = applyUpdate(turn1View(), {
+    sessionUpdate: 'agent_thought_chunk',
+    content: { type: 'text', text: 'pondering deeply' }
+  })
   const { rerender } = render(<Chat view={view} mode="normal" api={api} />)
   expect(screen.queryByText('pondering deeply')).toBeNull()
   rerender(<Chat view={view} mode="thinking" api={api} />)
@@ -43,7 +48,11 @@ test('file:/// links in agent text show as local paths', () => {
 
 test('PermissionCard: Allow for this session resolves with remember=true; card shows diff', async () => {
   const api = fakeApi()
-  const view = applyHostEvent(turn1View(), { kind: 'permission', requestKey: 'rk', params: fx('permission-write.json') })
+  const view = applyHostEvent(turn1View(), {
+    kind: 'permission',
+    requestKey: 'rk',
+    params: fx('permission-write.json')
+  })
   render(<Chat view={view} mode="normal" api={api} />)
   const card = screen.getByTestId('permission-card')
   expect(within(card).getByText('phase1-ok')).toBeInTheDocument()
@@ -53,13 +62,21 @@ test('PermissionCard: Allow for this session resolves with remember=true; card s
 
 test('PermissionCard: Allow once / Deny, and buttons disappear once resolved', async () => {
   const api = fakeApi()
-  let view = applyHostEvent(turn1View(), { kind: 'permission', requestKey: 'rk', params: fx('permission-write.json') })
+  let view = applyHostEvent(turn1View(), {
+    kind: 'permission',
+    requestKey: 'rk',
+    params: fx('permission-write.json')
+  })
   const { rerender } = render(<Chat view={view} mode="normal" api={api} />)
   await userEvent.click(screen.getByRole('button', { name: 'Allow once' }))
   expect(api.resolvePermission).toHaveBeenCalledWith('s1', 'rk', 'allow', false)
   await userEvent.click(screen.getByRole('button', { name: 'Deny' }))
   expect(api.resolvePermission).toHaveBeenCalledWith('s1', 'rk', 'deny', false)
-  view = applyHostEvent(view, { kind: 'permission_resolved', requestKey: 'rk', resolution: 'denied' })
+  view = applyHostEvent(view, {
+    kind: 'permission_resolved',
+    requestKey: 'rk',
+    resolution: 'denied'
+  })
   rerender(<Chat view={view} mode="normal" api={api} />)
   expect(screen.queryByRole('button', { name: 'Deny' })).toBeNull()
   expect(screen.getByTestId('permission-card')).toHaveTextContent('Denied')
@@ -72,7 +89,11 @@ test('AskCard: Submit stays disabled until every question is answered', async ()
     askId: 'a1',
     questions: [
       { question: 'Q1', options: [{ label: 'A' }, { label: 'B' }] },
-      { question: 'Q2', multiSelect: true, options: [{ label: 'x' }, { label: 'y' }, { label: 'z' }] }
+      {
+        question: 'Q2',
+        multiSelect: true,
+        options: [{ label: 'x' }, { label: 'y' }, { label: 'z' }]
+      }
     ]
   })
   render(<Chat view={view} mode="normal" api={api} />)
@@ -88,7 +109,11 @@ test('AskCard: Submit stays disabled until every question is answered', async ()
 })
 
 test('AskCard is read-only once answered or cancelled', () => {
-  let view = applyHostEvent(turn1View(), { kind: 'ask', askId: 'a1', questions: [{ question: 'Q1', options: [{ label: 'A' }, { label: 'B' }] }] })
+  let view = applyHostEvent(turn1View(), {
+    kind: 'ask',
+    askId: 'a1',
+    questions: [{ question: 'Q1', options: [{ label: 'A' }, { label: 'B' }] }]
+  })
   view = applyHostEvent(view, { kind: 'ask_resolved', askId: 'a1', answers: 'cancelled' })
   render(<Chat view={view} mode="normal" api={fakeApi()} />)
   expect(screen.queryByRole('button', { name: 'Submit' })).toBeNull()
@@ -108,7 +133,11 @@ test('PlanBox shows steps while running, and recap with action buttons', async (
   const { rerender } = render(<PlanBox view={view} sessionId="s1" api={api} />)
   expect(screen.getByText('Write summary').closest('li')).toHaveClass('current')
   view = applyHostEvent(view, { kind: 'turn_end', result: { stopReason: 'end_turn' } })
-  view = applyHostEvent(view, { kind: 'wrapup', recap: 'All done here.', actions: [{ label: 'Ship it', prompt: 'please ship' }] })
+  view = applyHostEvent(view, {
+    kind: 'wrapup',
+    recap: 'All done here.',
+    actions: [{ label: 'Ship it', prompt: 'please ship' }]
+  })
   rerender(<PlanBox view={view} sessionId="s1" api={api} />)
   expect(screen.getByText('All done here.')).toBeInTheDocument()
   await userEvent.click(screen.getByRole('button', { name: 'Ship it' }))

@@ -21,7 +21,8 @@ const sessions = new Map() // sessionId -> { mcpServers, cancel?: () => void }
 const outPending = new Map() // our request id -> resolve
 
 const send = (msg) => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...msg }) + '\n')
-const notifyUpdate = (sessionId, update) => send({ method: 'session/update', params: { sessionId, update } })
+const notifyUpdate = (sessionId, update) =>
+  send({ method: 'session/update', params: { sessionId, update } })
 const requestClient = (method, params) =>
   new Promise((resolve) => {
     const id = `fake-${nextOutId++}`
@@ -40,7 +41,11 @@ function waitCancel(sessionId) {
 function startMcp(spec) {
   const env = { ...process.env }
   for (const { name, value } of spec.env) env[name] = value
-  const child = spawn(spec.command, spec.args, { env, stdio: ['pipe', 'pipe', 'inherit'], windowsHide: true })
+  const child = spawn(spec.command, spec.args, {
+    env,
+    stdio: ['pipe', 'pipe', 'inherit'],
+    windowsHide: true
+  })
   const pending = new Map()
   let id = 1
   createInterface({ input: child.stdout }).on('line', (line) => {
@@ -64,8 +69,14 @@ function startMcp(spec) {
     })
   return {
     async init() {
-      await call('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'fake-agy', version: '0' } })
-      child.stdin.write(JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }) + '\n')
+      await call('initialize', {
+        protocolVersion: '2025-06-18',
+        capabilities: {},
+        clientInfo: { name: 'fake-agy', version: '0' }
+      })
+      child.stdin.write(
+        JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }) + '\n'
+      )
     },
     callTool: (name, args) => call('tools/call', { name, arguments: args }),
     kill: () => child.kill()
@@ -134,10 +145,15 @@ const scripts = {
     const mcp = startMcp(sessions.get(sessionId).mcpServers[0])
     await mcp.init()
     const questions = [{ question: 'A or B?', options: [{ label: 'A' }, { label: 'B' }] }]
-    if (!(await permissionFor(sessionId, 'mcp_agyhost_ask_choices', { questions }))) return 'end_turn'
+    if (!(await permissionFor(sessionId, 'mcp_agyhost_ask_choices', { questions })))
+      return 'end_turn'
     const cancelled = waitCancel(sessionId)
     const answer = await mcp.callTool('ask_choices', { questions })
-    if (LOG) appendFileSync(LOG, JSON.stringify({ method: 'fake/ask_result', params: answer.result }) + '\n')
+    if (LOG)
+      appendFileSync(
+        LOG,
+        JSON.stringify({ method: 'fake/ask_result', params: answer.result }) + '\n'
+      )
     await cancelled
     mcp.kill()
     return 'cancelled'
@@ -147,12 +163,20 @@ const scripts = {
 async function handleRequest(id, method, params) {
   switch (method) {
     case 'initialize':
-      return { protocolVersion: 1, agentCapabilities: { loadSession: true }, agentInfo: { name: 'fake-agy', version: '1.5.9' } }
+      return {
+        protocolVersion: 1,
+        agentCapabilities: { loadSession: true },
+        agentInfo: { name: 'fake-agy', version: '1.5.9' }
+      }
     case 'session/new':
     case 'session/load': {
       sessionCount++
       const sessionId =
-        method === 'session/load' ? params.sessionId : sessionCount === 1 ? SESSION_NEW.sessionId : `${SESSION_NEW.sessionId}-${sessionCount}`
+        method === 'session/load'
+          ? params.sessionId
+          : sessionCount === 1
+            ? SESSION_NEW.sessionId
+            : `${SESSION_NEW.sessionId}-${sessionCount}`
       sessions.set(sessionId, { mcpServers: params.mcpServers ?? [] })
       return { ...SESSION_NEW, sessionId }
     }
@@ -181,7 +205,8 @@ createInterface({ input: process.stdin }).on('line', (line) => {
   } catch {
     return
   }
-  if (LOG && msg.method) appendFileSync(LOG, JSON.stringify({ method: msg.method, params: msg.params }) + '\n')
+  if (LOG && msg.method)
+    appendFileSync(LOG, JSON.stringify({ method: msg.method, params: msg.params }) + '\n')
   if (msg.method === 'session/cancel') {
     const s = sessions.get(msg.params?.sessionId)
     s?.cancel?.()

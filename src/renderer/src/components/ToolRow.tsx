@@ -28,7 +28,9 @@ export function ToolRow({ item, mode }: { item: ToolItem; mode: ViewMode }): Rea
               ))}
             </ul>
           )}
-          {item.rawInput !== undefined && <pre className="tool-args">{JSON.stringify(item.rawInput, null, 2)}</pre>}
+          {item.rawInput !== undefined && (
+            <pre className="tool-args">{JSON.stringify(item.rawInput, null, 2)}</pre>
+          )}
           {item.diffs.map((d, i) => (
             <div className="diff" key={`${d.path}-${i}`}>
               <div className="diff-path">{d.path}</div>

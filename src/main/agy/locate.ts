@@ -33,7 +33,9 @@ const defaultExec = (file: string, args: string[]): Promise<string> =>
     })
   })
 
-export async function locateAgy(opts: { path?: string; exec?: (file: string, args: string[]) => Promise<string> } = {}): Promise<{
+export async function locateAgy(
+  opts: { path?: string; exec?: (file: string, args: string[]) => Promise<string> } = {}
+): Promise<{
   path: string
   version: string
 }> {
@@ -43,11 +45,19 @@ export async function locateAgy(opts: { path?: string; exec?: (file: string, arg
   try {
     out = await exec(path, ['--version'])
   } catch (e) {
-    throw new Error(`Cannot run agy at ${path} (need version >= ${MIN_AGY_VERSION}): ${e instanceof Error ? e.message : String(e)}`)
+    throw new Error(
+      `Cannot run agy at ${path} (need version >= ${MIN_AGY_VERSION}): ${e instanceof Error ? e.message : String(e)}`,
+      { cause: e }
+    )
   }
   const version = parseAgyVersion(out)
-  if (!version) throw new Error(`Cannot read agy version from ${path} (need >= ${MIN_AGY_VERSION}); got: ${out.trim().slice(0, 200)}`)
+  if (!version)
+    throw new Error(
+      `Cannot read agy version from ${path} (need >= ${MIN_AGY_VERSION}); got: ${out.trim().slice(0, 200)}`
+    )
   if (!isVersionAtLeast(version, MIN_AGY_VERSION))
-    throw new Error(`agy at ${path} is version ${version}; Antigravity Desktop needs >= ${MIN_AGY_VERSION}`)
+    throw new Error(
+      `agy at ${path} is version ${version}; Antigravity Desktop needs >= ${MIN_AGY_VERSION}`
+    )
   return { path, version }
 }

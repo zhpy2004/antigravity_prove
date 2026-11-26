@@ -28,7 +28,7 @@ export class AcpClient extends EventEmitter {
     client.child = child
     child.stderr?.resume() // drain; agy logs there
     child.stdin?.on('error', () => {}) // EPIPE after exit is handled by the exit path
-    const onGone = (code: number | null) => {
+    const onGone = (code: number | null): void => {
       client.peer.closeWithError(new Error('agent exited'))
       client.emit('exit', code)
     }
@@ -77,19 +77,37 @@ export class AcpClient extends EventEmitter {
     })
   }
 
-  async newSession(cwd: string, mcpServers: McpServerSpec[], systemPromptAppend: string): Promise<SessionInit> {
-    const r = await this.peer.request<any>('session/new', { cwd, mcpServers, _meta: metaFor(systemPromptAppend) })
+  async newSession(
+    cwd: string,
+    mcpServers: McpServerSpec[],
+    systemPromptAppend: string
+  ): Promise<SessionInit> {
+    const r = await this.peer.request<WireInit>('session/new', {
+      cwd,
+      mcpServers,
+      _meta: metaFor(systemPromptAppend)
+    })
     return toInit(r)
   }
 
-  async loadSession(sessionId: string, cwd: string, mcpServers: McpServerSpec[], systemPromptAppend: string): Promise<SessionInit> {
-    const r = await this.peer.request<any>('session/load', { sessionId, cwd, mcpServers, _meta: metaFor(systemPromptAppend) })
+  async loadSession(
+    sessionId: string,
+    cwd: string,
+    mcpServers: McpServerSpec[],
+    systemPromptAppend: string
+  ): Promise<SessionInit> {
+    const r = await this.peer.request<WireInit>('session/load', {
+      sessionId,
+      cwd,
+      mcpServers,
+      _meta: metaFor(systemPromptAppend)
+    })
     return toInit({ ...r, sessionId: r?.sessionId ?? sessionId })
   }
 
   async listSessions(): Promise<SessionSummary[]> {
-    const r = await this.peer.request<any>('session/list', {})
-    return (r?.sessions ?? []).map((s: any) => ({
+    const r = await this.peer.request<{ sessions?: SessionSummary[] }>('session/list', {})
+    return (r?.sessions ?? []).map((s) => ({
       sessionId: s.sessionId,
       ...(s.title !== undefined ? { title: s.title } : {}),
       ...(s.cwd !== undefined ? { cwd: s.cwd } : {}),
@@ -98,7 +116,10 @@ export class AcpClient extends EventEmitter {
   }
 
   prompt(sessionId: string, text: string): Promise<PromptResult> {
-    return this.peer.request<PromptResult>('session/prompt', { sessionId, prompt: [{ type: 'text', text }] })
+    return this.peer.request<PromptResult>('session/prompt', {
+      sessionId,
+      prompt: [{ type: 'text', text }]
+    })
   }
 
   cancel(sessionId: string): void {
@@ -119,11 +140,17 @@ export class AcpClient extends EventEmitter {
   }
 }
 
-function metaFor(append: string) {
+function metaFor(append: string): { antigravity: { systemPrompt: { append: string } } } {
   return { antigravity: { systemPrompt: { append } } }
 }
 
-function toInit(r: any): SessionInit {
+interface WireInit {
+  sessionId: string
+  configOptions?: ConfigOption[]
+  _meta?: { antigravity?: { tier?: { name?: unknown } } }
+}
+
+function toInit(r: WireInit): SessionInit {
   const tierName = r?._meta?.antigravity?.tier?.name
   return {
     sessionId: r.sessionId,

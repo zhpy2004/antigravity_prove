@@ -5,11 +5,16 @@ import { emptyView, applyUpdate } from '../../src/shared/transcript'
 import type { AgyApi } from '../../src/shared/ipc-contract'
 import type { AcpSessionUpdate, SessionView } from '../../src/shared/types'
 
-export const fx = (n: string) => JSON.parse(readFileSync(resolve(__dirname, '../fixtures', n), 'utf8'))
+export const fx = (n: string) =>
+  JSON.parse(readFileSync(resolve(__dirname, '../fixtures', n), 'utf8'))
 
 export function turn1View(): SessionView {
   const init = fx('session-new.json')
-  const base = emptyView('s1', { configOptions: init.configOptions, tierName: 'Antigravity Starter Quota', cwd: 'C:\\work\\proj' })
+  const base = emptyView('s1', {
+    configOptions: init.configOptions,
+    tierName: 'Antigravity Starter Quota',
+    cwd: 'C:\\work\\proj'
+  })
   return (fx('turn1-updates.json') as AcpSessionUpdate[]).reduce(applyUpdate, base)
 }
 

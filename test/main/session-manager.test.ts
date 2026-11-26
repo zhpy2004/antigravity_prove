@@ -29,7 +29,13 @@ beforeEach(async () => {
   // The manager installs the bridge handler; construct the bridge through it.
   bridge = new HostBridgeServer((k, t, a) => manager.handleBridgeCall(k, t, a))
   await bridge.start()
-  manager = new SessionManager({ acp, bridge, queue, nodeExecPath: process.execPath, mcpScriptPath: MCP_SCRIPT })
+  manager = new SessionManager({
+    acp,
+    bridge,
+    queue,
+    nodeExecPath: process.execPath,
+    mcpScriptPath: MCP_SCRIPT
+  })
   manager.on('event', (e: ManagerEvent) => events.push(e))
 })
 afterEach(async () => {
@@ -71,8 +77,13 @@ test('call-agyhost: plan and wrapup arrive, host tools are auto-approved without
       ]
     }
   ])
-  expect(hostEvents('wrapup')).toEqual([{ kind: 'wrapup', recap: 'Did the thing.', actions: [{ label: 'Ship it', prompt: 'ship it' }] }])
-  const resolved = hostEvents('permission_resolved') as Extract<HostEvent, { kind: 'permission_resolved' }>[]
+  expect(hostEvents('wrapup')).toEqual([
+    { kind: 'wrapup', recap: 'Did the thing.', actions: [{ label: 'Ship it', prompt: 'ship it' }] }
+  ])
+  const resolved = hostEvents('permission_resolved') as Extract<
+    HostEvent,
+    { kind: 'permission_resolved' }
+  >[]
   expect(resolved.map((r) => r.resolution)).toEqual(['auto', 'auto'])
   expect(hostEvents('permission')).toEqual([])
   expect(turnEnds()[0].result.stopReason).toBe('end_turn')
@@ -89,11 +100,17 @@ test('session/new carries the agyhost server and the system prompt append', asyn
 test('needs-permission: card, allow for session, second time auto', async () => {
   const { sessionId } = await manager.newSession('C:\\w')
   manager.send(sessionId, 'needs-permission')
-  const card = await waitFor(() => hostEvents('permission')[0] as Extract<HostEvent, { kind: 'permission' }>)
+  const card = await waitFor(
+    () => hostEvents('permission')[0] as Extract<HostEvent, { kind: 'permission' }>
+  )
   manager.resolvePermission(sessionId, card.requestKey, 'allow', true)
   await waitFor(() => turnEnds().length === 1)
   expect(turnEnds()[0].result.stopReason).toBe('end_turn')
-  expect(hostEvents('permission_resolved')).toContainEqual({ kind: 'permission_resolved', requestKey: card.requestKey, resolution: 'allowed' })
+  expect(hostEvents('permission_resolved')).toContainEqual({
+    kind: 'permission_resolved',
+    requestKey: card.requestKey,
+    resolution: 'allowed'
+  })
 
   manager.send(sessionId, 'needs-permission')
   await waitFor(() => turnEnds().length === 2)
@@ -104,10 +121,16 @@ test('needs-permission: card, allow for session, second time auto', async () => 
 test('deny resolves the card as denied', async () => {
   const { sessionId } = await manager.newSession('C:\\w')
   manager.send(sessionId, 'needs-permission')
-  const card = await waitFor(() => hostEvents('permission')[0] as Extract<HostEvent, { kind: 'permission' }>)
+  const card = await waitFor(
+    () => hostEvents('permission')[0] as Extract<HostEvent, { kind: 'permission' }>
+  )
   manager.resolvePermission(sessionId, card.requestKey, 'deny', false)
   await waitFor(() => turnEnds().length === 1)
-  expect(hostEvents('permission_resolved')).toContainEqual({ kind: 'permission_resolved', requestKey: card.requestKey, resolution: 'denied' })
+  expect(hostEvents('permission_resolved')).toContainEqual({
+    kind: 'permission_resolved',
+    requestKey: card.requestKey,
+    resolution: 'denied'
+  })
 })
 
 test('running: second message is queued, never sent to agy; cancel keeps it; sendNow sends it', async () => {
@@ -166,7 +189,9 @@ test('cancel while an ask is pending resolves it as cancelled and ends the turn'
   expect(ask.questions[0].question).toBe('A or B?')
   manager.cancel(sessionId)
   await waitFor(() => turnEnds().length === 1, 10000)
-  expect(hostEvents('ask_resolved')).toEqual([{ kind: 'ask_resolved', askId: ask.askId, answers: 'cancelled' }])
+  expect(hostEvents('ask_resolved')).toEqual([
+    { kind: 'ask_resolved', askId: ask.askId, answers: 'cancelled' }
+  ])
   expect(turnEnds()[0].result.stopReason).toBe('cancelled')
   const askResult = await waitFor(() => logged().find((m) => m.method === 'fake/ask_result'))
   expect(JSON.parse(askResult.params.content[0].text)).toEqual({ cancelled: true })
@@ -186,10 +211,16 @@ test('answerAsk returns the answers to the model', async () => {
 test('cancel while a permission card is pending resolves it as cancelled', async () => {
   const { sessionId } = await manager.newSession('C:\\w')
   manager.send(sessionId, 'needs-permission')
-  const card = await waitFor(() => hostEvents('permission')[0] as Extract<HostEvent, { kind: 'permission' }>)
+  const card = await waitFor(
+    () => hostEvents('permission')[0] as Extract<HostEvent, { kind: 'permission' }>
+  )
   manager.cancel(sessionId)
   await waitFor(() => turnEnds().length === 1)
-  expect(hostEvents('permission_resolved')).toContainEqual({ kind: 'permission_resolved', requestKey: card.requestKey, resolution: 'cancelled' })
+  expect(hostEvents('permission_resolved')).toContainEqual({
+    kind: 'permission_resolved',
+    requestKey: card.requestKey,
+    resolution: 'cancelled'
+  })
   expect(turnEnds()[0].result.stopReason).toBe('cancelled')
 })
 
@@ -211,23 +242,36 @@ test('crash script: prompt rejects, agent_exit is emitted once per session', asy
   const a = await manager.newSession('C:\\w')
   const b = await manager.newSession('C:\\w')
   manager.send(a.sessionId, 'crash')
-  await waitFor(() => events.filter((e) => e.type === 'host' && e.event.kind === 'agent_exit').length === 2)
-  expect(events.filter((e) => e.type === 'host' && e.event.kind === 'agent_exit').map((e) => e.sessionId).sort()).toEqual(
-    [a.sessionId, b.sessionId].sort()
+  await waitFor(
+    () => events.filter((e) => e.type === 'host' && e.event.kind === 'agent_exit').length === 2
   )
+  expect(
+    events
+      .filter((e) => e.type === 'host' && e.event.kind === 'agent_exit')
+      .map((e) => e.sessionId)
+      .sort()
+  ).toEqual([a.sessionId, b.sessionId].sort())
 })
 
 test('updates are forwarded with their session id', async () => {
   const { sessionId } = await manager.newSession('C:\\w')
   manager.send(sessionId, 'replay')
   await waitFor(() => turnEnds().length === 1)
-  expect(events.filter((e) => e.type === 'update' && e.sessionId === sessionId).length).toBeGreaterThan(10)
+  expect(
+    events.filter((e) => e.type === 'update' && e.sessionId === sessionId).length
+  ).toBeGreaterThan(10)
 })
 
 test('loadSession emits the restored queue for that session', async () => {
   queue.enqueue('s-old', 'left over')
   await manager.loadSession('s-old', 'C:\\w')
-  expect(events).toContainEqual(expect.objectContaining({ type: 'queue', sessionId: 's-old', items: [expect.objectContaining({ text: 'left over' })] }))
+  expect(events).toContainEqual(
+    expect.objectContaining({
+      type: 'queue',
+      sessionId: 's-old',
+      items: [expect.objectContaining({ text: 'left over' })]
+    })
+  )
 })
 
 test('queueOp edit / move / remove emit queue events', async () => {
@@ -241,7 +285,9 @@ test('queueOp edit / move / remove emit queue events', async () => {
   manager.queueOp({ kind: 'edit', id: a.id, text: 'A' })
   expect(manager.queueList(sessionId).map((q) => q.text)).toEqual(['b', 'A'])
   manager.queueOp({ kind: 'remove', id: b.id })
-  expect(events.filter((e) => e.type === 'queue').at(-1)).toMatchObject({ items: [expect.objectContaining({ text: 'A' })] })
+  expect(events.filter((e) => e.type === 'queue').at(-1)).toMatchObject({
+    items: [expect.objectContaining({ text: 'A' })]
+  })
   manager.cancel(sessionId)
   await waitFor(() => turnEnds().length === 1)
 })

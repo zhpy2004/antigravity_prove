@@ -9,7 +9,12 @@ export function SessionRail({ view, api }: { view: SessionView; api: AgyApi }): 
   if (!shown) {
     return (
       <aside className="rail rail-collapsed" style={{ width: 'auto' }}>
-        <button type="button" aria-label="Show session rail" title="Show session rail" onClick={() => setShown(true)}>
+        <button
+          type="button"
+          aria-label="Show session rail"
+          title="Show session rail"
+          onClick={() => setShown(true)}
+        >
           ⟨
         </button>
       </aside>
@@ -18,7 +23,12 @@ export function SessionRail({ view, api }: { view: SessionView; api: AgyApi }): 
   return (
     <aside className="rail" aria-label="Session rail">
       <div className="card-actions" style={{ marginTop: 0, justifyContent: 'flex-end' }}>
-        <button type="button" aria-label="Hide session rail" title="Hide session rail" onClick={() => setShown(false)}>
+        <button
+          type="button"
+          aria-label="Hide session rail"
+          title="Hide session rail"
+          onClick={() => setShown(false)}
+        >
           ⟩
         </button>
       </div>

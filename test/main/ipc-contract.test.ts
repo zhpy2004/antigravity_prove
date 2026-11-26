@@ -1,12 +1,40 @@
 import { IPC, isAgyMethod } from '../../src/shared/ipc-contract'
 
 test('whitelisted methods pass', () => {
-  for (const m of ['newSession', 'loadSession', 'listSessions', 'send', 'cancel', 'sendNow', 'resolvePermission', 'answerAsk', 'setConfig', 'queueOp', 'queueList', 'pickFolder', 'restartAgent'])
+  for (const m of [
+    'newSession',
+    'loadSession',
+    'listSessions',
+    'send',
+    'cancel',
+    'sendNow',
+    'resolvePermission',
+    'answerAsk',
+    'setConfig',
+    'queueOp',
+    'queueList',
+    'pickFolder',
+    'restartAgent'
+  ])
     expect(isAgyMethod(m)).toBe(true)
 })
 
 test('prototype and arbitrary properties are rejected', () => {
-  for (const m of ['__proto__', 'constructor', 'toString', 'hasOwnProperty', 'emit', 'on', 'handleBridgeCall', '', 'send ', 42, null, undefined, {}])
+  for (const m of [
+    '__proto__',
+    'constructor',
+    'toString',
+    'hasOwnProperty',
+    'emit',
+    'on',
+    'handleBridgeCall',
+    '',
+    'send ',
+    42,
+    null,
+    undefined,
+    {}
+  ])
     expect(isAgyMethod(m)).toBe(false)
 })
 

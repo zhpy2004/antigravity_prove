@@ -1,6 +1,6 @@
 import type { AgyApi } from '../../../shared/ipc-contract'
 
-const fmt = (n: number) => n.toLocaleString('en-US')
+const fmt = (n: number): string => n.toLocaleString('en-US')
 
 /** Only agy's usage_update used/size — no invented breakdown or auto-compact threshold. */
 export function ContextCard({

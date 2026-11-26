@@ -4,6 +4,7 @@ import type { ManagerEvent } from '../shared/types'
 
 const call =
   (method: string) =>
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- each AgyApi method narrows the result
   (...args: unknown[]): Promise<any> =>
     ipcRenderer.invoke(IPC.invoke, method, ...args)
 
@@ -22,7 +23,7 @@ const api: AgyApi = {
   pickFolder: call('pickFolder'),
   restartAgent: call('restartAgent'),
   onEvent(cb) {
-    const listener = (_e: IpcRendererEvent, ev: ManagerEvent) => cb(ev)
+    const listener = (_e: IpcRendererEvent, ev: ManagerEvent): void => cb(ev)
     ipcRenderer.on(IPC.event, listener)
     return () => {
       ipcRenderer.removeListener(IPC.event, listener)

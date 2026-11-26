@@ -1,7 +1,17 @@
 // ACP payload subset (field names match the Phase 1 agy 1.5.9 captures),
 // host events and view types. Shared by main, preload and renderer.
 
-export type ToolKind = 'read' | 'edit' | 'delete' | 'move' | 'search' | 'execute' | 'think' | 'fetch' | 'switch_mode' | 'other'
+export type ToolKind =
+  | 'read'
+  | 'edit'
+  | 'delete'
+  | 'move'
+  | 'search'
+  | 'execute'
+  | 'think'
+  | 'fetch'
+  | 'switch_mode'
+  | 'other'
 export type ToolStatus = 'pending' | 'in_progress' | 'completed' | 'failed'
 
 export interface AcpToolCall {
@@ -21,11 +31,17 @@ export interface AcpToolCall {
 }
 
 export type AcpSessionUpdate =
-  | { sessionUpdate: 'user_message_chunk' | 'agent_message_chunk' | 'agent_thought_chunk'; content: { type: 'text'; text: string } }
+  | {
+      sessionUpdate: 'user_message_chunk' | 'agent_message_chunk' | 'agent_thought_chunk'
+      content: { type: 'text'; text: string }
+    }
   | ({ sessionUpdate: 'tool_call' | 'tool_call_update' } & AcpToolCall)
   | { sessionUpdate: 'usage_update'; used: number; size: number }
   | { sessionUpdate: 'session_info_update'; title?: string }
-  | { sessionUpdate: 'available_commands_update'; availableCommands: { name: string; description: string }[] }
+  | {
+      sessionUpdate: 'available_commands_update'
+      availableCommands: { name: string; description: string }[]
+    }
   | { sessionUpdate: 'config_option_update'; configOptions: ConfigOption[] }
   | { sessionUpdate: 'current_mode_update'; currentModeId: string }
   | { sessionUpdate: string; [k: string]: unknown } // everything else (incl. plan) passes through; the reducer ignores it
@@ -46,7 +62,8 @@ export interface RequestPermissionParams {
   toolCall: AcpToolCall
   options: PermissionOption[]
 }
-export type PermissionOutcome = { outcome: { outcome: 'selected'; optionId: string } } | { outcome: { outcome: 'cancelled' } }
+export type PermissionOutcome =
+  { outcome: { outcome: 'selected'; optionId: string } } | { outcome: { outcome: 'cancelled' } }
 export interface PromptResult {
   stopReason: 'end_turn' | 'max_tokens' | 'max_turn_requests' | 'refusal' | 'cancelled'
   usage?: Record<string, number>
@@ -117,7 +134,12 @@ export type TranscriptItem =
   // `echo` (user items only): live echo of a host-sent prompt seen so far, so it is not shown twice.
   | { type: 'user' | 'agent' | 'thought'; id: string; text: string; echo?: string }
   | ToolItem
-  | { type: 'permission'; id: string; params: RequestPermissionParams; resolution?: PermissionResolution }
+  | {
+      type: 'permission'
+      id: string
+      params: RequestPermissionParams
+      resolution?: PermissionResolution
+    }
   | { type: 'ask'; id: string; questions: AskQuestion[]; answers?: AskAnswers | 'cancelled' }
   | { type: 'notice'; id: string; text: string }
 export interface SessionView {
@@ -143,7 +165,10 @@ export interface QueuedPrompt {
   text: string
   createdAt: number
 }
-export type QueueOp = { kind: 'edit'; id: string; text: string } | { kind: 'remove'; id: string } | { kind: 'move'; id: string; toIndex: number }
+export type QueueOp =
+  | { kind: 'edit'; id: string; text: string }
+  | { kind: 'remove'; id: string }
+  | { kind: 'move'; id: string; toIndex: number }
 export type ManagerEvent = { sessionId: string } & (
   | { type: 'update'; update: AcpSessionUpdate }
   | { type: 'host'; event: HostEvent }

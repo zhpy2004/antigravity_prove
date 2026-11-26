@@ -16,7 +16,7 @@ export default function App({ api = window.agy }: { api?: AgyApi }): React.JSX.E
 
   const { open, activeId, setActive } = s
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
+    const onKey = (e: KeyboardEvent): void => {
       if (!e.ctrlKey || e.altKey || e.metaKey) return
       if (!e.shiftKey && e.key.toLowerCase() === 'o') {
         e.preventDefault()
@@ -46,7 +46,13 @@ export default function App({ api = window.agy }: { api?: AgyApi }): React.JSX.E
             </header>
             <Chat view={view} mode={mode} api={api} />
             <PlanBox view={view} sessionId={view.sessionId} api={api} />
-            <Composer key={view.sessionId} view={view} sessionId={view.sessionId} api={api} queue={s.queues[view.sessionId] ?? NO_QUEUE} />
+            <Composer
+              key={view.sessionId}
+              view={view}
+              sessionId={view.sessionId}
+              api={api}
+              queue={s.queues[view.sessionId] ?? NO_QUEUE}
+            />
           </>
         ) : (
           <div className="empty">

@@ -3,7 +3,13 @@ import type { AgyApi } from '../../../shared/ipc-contract'
 import type { ConfigOption, QueuedPrompt, SessionView } from '../../../shared/types'
 import { QueueList } from './QueueList'
 
-const baseName = (p?: string) => (p ? (p.replace(/[\\/]+$/, '').split(/[\\/]/).pop() ?? p) : '')
+const baseName = (p?: string): string =>
+  p
+    ? (p
+        .replace(/[\\/]+$/, '')
+        .split(/[\\/]/)
+        .pop() ?? p)
+    : ''
 
 function ConfigSelect({
   option,
@@ -17,10 +23,16 @@ function ConfigSelect({
   control: string
   selectRef: React.RefObject<HTMLSelectElement | null>
   onChange: (value: string) => void
-}) {
+}): React.JSX.Element {
   return (
     <span data-control={control}>
-      <select ref={selectRef} aria-label={label} value={option?.currentValue ?? ''} disabled={!option} onChange={(e) => onChange(e.target.value)}>
+      <select
+        ref={selectRef}
+        aria-label={label}
+        value={option?.currentValue ?? ''}
+        disabled={!option}
+        onChange={(e) => onChange(e.target.value)}
+      >
         {(option?.options ?? []).map((o) => (
           <option key={o.value} value={o.value} title={o.description}>
             {o.name}
@@ -48,12 +60,15 @@ export function Composer({
   const thoughtRef = useRef<HTMLSelectElement>(null)
   const inputRef = useRef<HTMLTextAreaElement>(null)
 
-  const opt = (id: string) => view.configOptions.find((o) => o.id === id)
-  const setConfig = (id: string) => (value: string) => void api.setConfig(sessionId, id, value)
+  const opt = (id: string): ConfigOption | undefined => view.configOptions.find((o) => o.id === id)
+  const setConfig =
+    (id: string) =>
+    (value: string): void =>
+      void api.setConfig(sessionId, id, value)
 
   // Ctrl+Shift+M / I / E jump to the mode, model and thinking dropdowns.
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
+    const onKey = (e: KeyboardEvent): void => {
       if (!e.ctrlKey || !e.shiftKey || e.altKey || e.metaKey) return
       const target = { m: modeRef, i: modelRef, e: thoughtRef }[e.key.toLowerCase()]
       if (!target?.current) return
@@ -69,7 +84,7 @@ export function Composer({
     return () => window.removeEventListener('keydown', onKey)
   }, [])
 
-  const submit = () => {
+  const submit = (): void => {
     const t = text.trim()
     if (!t) return
     void api.send(sessionId, text)
@@ -108,9 +123,27 @@ export function Composer({
         <span data-control="folder" className="folder" title={view.cwd}>
           {baseName(view.cwd)}
         </span>
-        <ConfigSelect option={opt('mode')} label="Permission mode" control="mode" selectRef={modeRef} onChange={setConfig('mode')} />
-        <ConfigSelect option={opt('model')} label="Model" control="model" selectRef={modelRef} onChange={setConfig('model')} />
-        <ConfigSelect option={opt('thought_level')} label="Thinking level" control="thought_level" selectRef={thoughtRef} onChange={setConfig('thought_level')} />
+        <ConfigSelect
+          option={opt('mode')}
+          label="Permission mode"
+          control="mode"
+          selectRef={modeRef}
+          onChange={setConfig('mode')}
+        />
+        <ConfigSelect
+          option={opt('model')}
+          label="Model"
+          control="model"
+          selectRef={modelRef}
+          onChange={setConfig('model')}
+        />
+        <ConfigSelect
+          option={opt('thought_level')}
+          label="Thinking level"
+          control="thought_level"
+          selectRef={thoughtRef}
+          onChange={setConfig('thought_level')}
+        />
         <span data-control="tier" className="tier-badge">
           {view.tierName ?? ''}
         </span>

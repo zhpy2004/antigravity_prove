@@ -12,7 +12,10 @@ const calls: [string, Record<string, unknown>][] = []
 let rpc: (method: string, params?: unknown) => Promise<any>
 
 function startScript(env: Record<string, string>) {
-  child = spawn(process.execPath, [SCRIPT], { env: { ...process.env, ...env }, stdio: ['pipe', 'pipe', 'inherit'] })
+  child = spawn(process.execPath, [SCRIPT], {
+    env: { ...process.env, ...env },
+    stdio: ['pipe', 'pipe', 'inherit']
+  })
   const pending = new Map<number, (m: any) => void>()
   createInterface({ input: child.stdout! }).on('line', (l) => {
     const m = JSON.parse(l)
@@ -37,8 +40,16 @@ beforeEach(async () => {
   })
   const { url } = await server.start()
   const s = server.registerSession()
-  startScript({ AGY_HOST_BRIDGE_URL: url, AGY_HOST_BRIDGE_TOKEN: s.token, AGY_HOST_SESSION_KEY: s.hostKey })
-  const init = await rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 't', version: '0' } })
+  startScript({
+    AGY_HOST_BRIDGE_URL: url,
+    AGY_HOST_BRIDGE_TOKEN: s.token,
+    AGY_HOST_SESSION_KEY: s.hostKey
+  })
+  const init = await rpc('initialize', {
+    protocolVersion: '2025-06-18',
+    capabilities: {},
+    clientInfo: { name: 't', version: '0' }
+  })
   expect(init.result.serverInfo.name).toBe('agyhost')
   child.stdin!.write(JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }) + '\n')
 })
@@ -51,7 +62,11 @@ const text = (m: any) => m.result.content[0].text as string
 
 test('tools/list exposes exactly the three host tools', async () => {
   const r = await rpc('tools/list', {})
-  expect(r.result.tools.map((t: any) => t.name).sort()).toEqual(['ask_choices', 'update_plan', 'wrap_up'])
+  expect(r.result.tools.map((t: any) => t.name).sort()).toEqual([
+    'ask_choices',
+    'update_plan',
+    'wrap_up'
+  ])
 })
 
 test('update_plan forwards args without toolSummary', async () => {
@@ -62,7 +77,10 @@ test('update_plan forwards args without toolSummary', async () => {
 })
 
 test('wrap_up returns a short confirmation', async () => {
-  const r = await rpc('tools/call', { name: 'wrap_up', arguments: { recap: 'done', toolSummary: 'y' } })
+  const r = await rpc('tools/call', {
+    name: 'wrap_up',
+    arguments: { recap: 'done', toolSummary: 'y' }
+  })
   expect(text(r)).toBe('Wrap-up shown.')
   expect(calls).toEqual([['wrap_up', { recap: 'done' }]])
 })
@@ -88,7 +106,11 @@ test('invalid update_plan args → isError result, host not called', async () =>
 
 test('bridge unreachable → isError result instead of crashing', async () => {
   child.kill()
-  startScript({ AGY_HOST_BRIDGE_URL: 'http://127.0.0.1:1', AGY_HOST_BRIDGE_TOKEN: 't', AGY_HOST_SESSION_KEY: 'k' })
+  startScript({
+    AGY_HOST_BRIDGE_URL: 'http://127.0.0.1:1',
+    AGY_HOST_BRIDGE_TOKEN: 't',
+    AGY_HOST_SESSION_KEY: 'k'
+  })
   const r = await rpc('tools/call', { name: 'wrap_up', arguments: { recap: 'x' } })
   expect(r.result.isError).toBe(true)
 })

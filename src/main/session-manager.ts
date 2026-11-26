@@ -11,6 +11,7 @@ import type {
   AskQuestion,
   HostEvent,
   ManagerEvent,
+  McpServerSpec,
   PermissionOutcome,
   PlanStep,
   PromptResult,
@@ -40,7 +41,10 @@ interface SessionState {
   hostKey: string
   running: boolean
   allow: Set<string>
-  pendingPerms: Map<string, { params: RequestPermissionParams; resolve: (o: PermissionOutcome) => void }>
+  pendingPerms: Map<
+    string,
+    { params: RequestPermissionParams; resolve: (o: PermissionOutcome) => void }
+  >
   pendingAsks: Map<string, (r: AskResult) => void>
   sendNowId: string | null
 }
@@ -60,7 +64,9 @@ export class SessionManager extends EventEmitter {
 
   constructor(private deps: SessionManagerDeps) {
     super()
-    deps.acp.on('update', (sessionId: string, update: AcpSessionUpdate) => this.emitEvent({ sessionId, type: 'update', update }))
+    deps.acp.on('update', (sessionId: string, update: AcpSessionUpdate) =>
+      this.emitEvent({ sessionId, type: 'update', update })
+    )
     deps.acp.on('exit', (code: number | null) => this.onAgentExit(code))
     deps.acp.onPermissionRequest((p) => this.onPermissionRequest(p))
   }
@@ -123,7 +129,7 @@ export class SessionManager extends EventEmitter {
     const s = this.sessions.get(sessionId)
     if (!s) return
     if (s.running) this.deps.acp.cancel(sessionId)
-    this.settlePending(s, 'cancelled')
+    this.settlePending(s)
   }
 
   sendNow(sessionId: string, queueId: string): void {
@@ -151,14 +157,24 @@ export class SessionManager extends EventEmitter {
 
   // ---- user answers ----
 
-  resolvePermission(sessionId: string, requestKey: string, choice: 'allow' | 'deny', rememberForSession: boolean): void {
+  resolvePermission(
+    sessionId: string,
+    requestKey: string,
+    choice: 'allow' | 'deny',
+    rememberForSession: boolean
+  ): void {
     const s = this.sessions.get(sessionId)
     const pending = s?.pendingPerms.get(requestKey)
     if (!s || !pending) return
     s.pendingPerms.delete(requestKey)
-    if (choice === 'allow' && rememberForSession) s.allow.add(permissionKey(pending.params.toolCall))
+    if (choice === 'allow' && rememberForSession)
+      s.allow.add(permissionKey(pending.params.toolCall))
     pending.resolve(outcomeFor(pending.params, choice))
-    this.emitHost(sessionId, { kind: 'permission_resolved', requestKey, resolution: choice === 'allow' ? 'allowed' : 'denied' })
+    this.emitHost(sessionId, {
+      kind: 'permission_resolved',
+      requestKey,
+      resolution: choice === 'allow' ? 'allowed' : 'denied'
+    })
   }
 
   answerAsk(sessionId: string, askId: string, answers: AskAnswers): void {
@@ -172,14 +188,21 @@ export class SessionManager extends EventEmitter {
 
   // ---- bridge (agyhost MCP → host) ----
 
-  async handleBridgeCall(hostKey: string, tool: string, args: Record<string, unknown>): Promise<unknown> {
+  async handleBridgeCall(
+    hostKey: string,
+    tool: string,
+    args: Record<string, unknown>
+  ): Promise<unknown> {
     const sessionId = this.byHostKey.get(hostKey)
     const s = sessionId ? this.sessions.get(sessionId) : undefined
     if (!s) throw new Error('unknown session')
     switch (tool) {
       case 'update_plan': {
         const steps = (Array.isArray(args.items) ? args.items : []) as PlanStep[]
-        this.emitHost(s.sessionId, { kind: 'plan', steps: steps.map((x) => ({ content: String(x.content), status: x.status })) })
+        this.emitHost(s.sessionId, {
+          kind: 'plan',
+          steps: steps.map((x) => ({ content: String(x.content), status: x.status }))
+        })
         return { ok: true }
       }
       case 'wrap_up': {
@@ -204,7 +227,7 @@ export class SessionManager extends EventEmitter {
 
   // ---- internals ----
 
-  private prepareHost() {
+  private prepareHost(): { hostKey: string; spec: McpServerSpec } {
     const { hostKey, token } = this.deps.bridge.registerSession()
     const spec = buildAgyhostServer({
       nodeExecPath: this.deps.nodeExecPath,
@@ -248,16 +271,17 @@ export class SessionManager extends EventEmitter {
       (err: Error) => {
         s.running = false
         s.sendNowId = null
-        this.settlePending(s, 'cancelled')
+        this.settlePending(s)
         // Agent exit is reported once via 'exit' → agent_exit; anything else is a turn error.
-        if (err?.message !== 'agent exited') this.emitHost(s.sessionId, { kind: 'turn_error', message: err?.message ?? String(err) })
+        if (err?.message !== 'agent exited')
+          this.emitHost(s.sessionId, { kind: 'turn_error', message: err?.message ?? String(err) })
       }
     )
   }
 
   private endTurn(s: SessionState, result: PromptResult): void {
     s.running = false
-    this.settlePending(s, 'cancelled')
+    this.settlePending(s)
     this.emitHost(s.sessionId, { kind: 'turn_end', result })
     if (this.sessions.get(s.sessionId) !== s) return // reloaded meanwhile
     const nowId = s.sendNowId
@@ -286,21 +310,31 @@ export class SessionManager extends EventEmitter {
     const s = this.sessions.get(p.sessionId)
     const decision = routePermission(p, s?.allow ?? new Set())
     if (decision.action === 'auto') {
-      this.emitHost(p.sessionId, { kind: 'permission_resolved', requestKey: randomUUID(), resolution: 'auto' })
+      this.emitHost(p.sessionId, {
+        kind: 'permission_resolved',
+        requestKey: randomUUID(),
+        resolution: 'auto'
+      })
       return decision.outcome
     }
     if (!s) return outcomeFor(p, 'cancelled')
     const requestKey = randomUUID()
-    const outcome = new Promise<PermissionOutcome>((resolve) => s.pendingPerms.set(requestKey, { params: p, resolve }))
+    const outcome = new Promise<PermissionOutcome>((resolve) =>
+      s.pendingPerms.set(requestKey, { params: p, resolve })
+    )
     this.emitHost(p.sessionId, { kind: 'permission', requestKey, params: p })
     return outcome
   }
 
   /** Answer every open approval / ask so agy can finish the turn (Esc, turn end, crash). */
-  private settlePending(s: SessionState, _why: 'cancelled'): void {
+  private settlePending(s: SessionState): void {
     for (const [requestKey, p] of s.pendingPerms) {
       p.resolve(outcomeFor(p.params, 'cancelled'))
-      this.emitHost(s.sessionId, { kind: 'permission_resolved', requestKey, resolution: 'cancelled' })
+      this.emitHost(s.sessionId, {
+        kind: 'permission_resolved',
+        requestKey,
+        resolution: 'cancelled'
+      })
     }
     s.pendingPerms.clear()
     for (const [askId, resolve] of s.pendingAsks) {
@@ -314,13 +348,14 @@ export class SessionManager extends EventEmitter {
     for (const s of this.sessions.values()) {
       s.running = false
       s.sendNowId = null
-      this.settlePending(s, 'cancelled')
+      this.settlePending(s)
       this.emitHost(s.sessionId, { kind: 'agent_exit', code })
     }
   }
 
   private sessionOfQueued(id: string): string | undefined {
-    for (const sid of this.sessions.keys()) if (this.deps.queue.list(sid).some((q) => q.id === id)) return sid
+    for (const sid of this.sessions.keys())
+      if (this.deps.queue.list(sid).some((q) => q.id === id)) return sid
     return undefined
   }
 

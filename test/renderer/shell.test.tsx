@@ -11,7 +11,8 @@ test('ContextCard shows percent and totals only, no invented breakdown', async (
   render(<ContextCard usage={{ used: 10676, size: 1048576 }} sessionId="s1" api={api} />)
   expect(screen.getByText('Context · 1%')).toBeInTheDocument()
   expect(screen.getByText('10,676 / 1,048,576 tokens')).toBeInTheDocument()
-  for (const bogus of ['System prompt', 'Messages', 'Tools', 'Autocompact', 'Free space']) expect(screen.queryByText(new RegExp(bogus, 'i'))).toBeNull()
+  for (const bogus of ['System prompt', 'Messages', 'Tools', 'Autocompact', 'Free space'])
+    expect(screen.queryByText(new RegExp(bogus, 'i'))).toBeNull()
   await userEvent.click(screen.getByRole('button', { name: '/compact' }))
   expect(api.send).toHaveBeenCalledWith('s1', '/compact')
 })
@@ -31,7 +32,9 @@ test('Sidebar lists sessions grouped by cwd and loads on click', async () => {
   render(<Sidebar api={api} activeId={null} onOpen={onOpen} />)
   await userEvent.click(await screen.findByRole('button', { name: 'Old one' }))
   expect(api.loadSession).toHaveBeenCalledWith('s-old', 'C:\\w')
-  await waitFor(() => expect(onOpen).toHaveBeenCalledWith(expect.objectContaining({ sessionId: 's-old' }), 'C:\\w'))
+  await waitFor(() =>
+    expect(onOpen).toHaveBeenCalledWith(expect.objectContaining({ sessionId: 's-old' }), 'C:\\w')
+  )
   expect(screen.getByRole('heading', { name: 'C:\\w' })).toBeInTheDocument()
   expect(screen.getByRole('heading', { name: 'D:\\x' })).toBeInTheDocument()
 })
@@ -51,7 +54,9 @@ test('+ New creates a session in the picked folder (also via Ctrl+N)', async () 
   render(<Sidebar api={api} activeId={null} onOpen={onOpen} />)
   await userEvent.keyboard('{Control>}n{/Control}')
   await waitFor(() => expect(api.newSession).toHaveBeenCalledWith('C:\\proj'))
-  await waitFor(() => expect(onOpen).toHaveBeenCalledWith(expect.objectContaining({ sessionId: 'new' }), 'C:\\proj'))
+  await waitFor(() =>
+    expect(onOpen).toHaveBeenCalledWith(expect.objectContaining({ sessionId: 'new' }), 'C:\\proj')
+  )
 })
 
 test('SessionRail toggle hides and shows the Context card', async () => {
@@ -66,7 +71,11 @@ test('SessionRail toggle hides and shows the Context card', async () => {
 test('App opens a new session and sends from the composer', async () => {
   const api = fakeApi()
   api.pickFolder.mockResolvedValue('C:\\proj')
-  api.newSession.mockResolvedValue({ sessionId: 'n1', configOptions: [], tierName: 'Antigravity Starter Quota' })
+  api.newSession.mockResolvedValue({
+    sessionId: 'n1',
+    configOptions: [],
+    tierName: 'Antigravity Starter Quota'
+  })
   render(<App api={api} />)
   await userEvent.click(screen.getByRole('button', { name: '+ New' }))
   const input = await screen.findByRole('textbox', { name: 'Message' })

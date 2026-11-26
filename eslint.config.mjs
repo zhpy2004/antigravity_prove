@@ -28,5 +28,13 @@ export default defineConfig(
       ...eslintPluginReactRefresh.configs.vite.rules
     }
   },
+  {
+    // Tests, fixtures and the plain-JS agyhost script: untyped JSON wire data is the norm here.
+    files: ['test/**/*.{ts,tsx,mjs}', '**/*.mjs'],
+    rules: {
+      '@typescript-eslint/explicit-function-return-type': 'off',
+      '@typescript-eslint/no-explicit-any': 'off'
+    }
+  },
   eslintConfigPrettier
 )

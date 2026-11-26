@@ -1,24 +1,37 @@
 import { request } from 'node:http'
 import { HostBridgeServer } from '../../src/main/bridge/bridge-server'
-import { AGYHOST_SERVER_NAME, SYSTEM_PROMPT_APPEND, buildAgyhostServer } from '../../src/main/bridge/system-prompt'
+import {
+  AGYHOST_SERVER_NAME,
+  SYSTEM_PROMPT_APPEND,
+  buildAgyhostServer
+} from '../../src/main/bridge/system-prompt'
 
-function post(url: string, body: unknown, headers: Record<string, string>, method = 'POST'): Promise<{ status: number; json: any }> {
+function post(
+  url: string,
+  body: unknown,
+  headers: Record<string, string>,
+  method = 'POST'
+): Promise<{ status: number; json: any }> {
   return new Promise((resolve, reject) => {
     const data = JSON.stringify(body)
-    const req = request(url, { method, headers: { 'content-type': 'application/json', ...headers } }, (res) => {
-      let buf = ''
-      res.setEncoding('utf8')
-      res.on('data', (c) => (buf += c))
-      res.on('end', () => {
-        let json: any = null
-        try {
-          json = JSON.parse(buf)
-        } catch {
-          /* empty body */
-        }
-        resolve({ status: res.statusCode ?? 0, json })
-      })
-    })
+    const req = request(
+      url,
+      { method, headers: { 'content-type': 'application/json', ...headers } },
+      (res) => {
+        let buf = ''
+        res.setEncoding('utf8')
+        res.on('data', (c) => (buf += c))
+        res.on('end', () => {
+          let json: any = null
+          try {
+            json = JSON.parse(buf)
+          } catch {
+            /* empty body */
+          }
+          resolve({ status: res.statusCode ?? 0, json })
+        })
+      }
+    )
     req.on('error', reject)
     if (method !== 'GET') req.write(data)
     req.end()
@@ -43,7 +56,10 @@ beforeEach(async () => {
 })
 afterEach(() => server.stop())
 
-const auth = (s: { hostKey: string; token: string }) => ({ authorization: `Bearer ${s.token}`, 'x-agyhost-key': s.hostKey })
+const auth = (s: { hostKey: string; token: string }) => ({
+  authorization: `Bearer ${s.token}`,
+  'x-agyhost-key': s.hostKey
+})
 
 test('listens on loopback only', () => {
   expect(url.startsWith('http://127.0.0.1:')).toBe(true)
@@ -68,7 +84,11 @@ test('no token → 401', async () => {
 test("session A's token with session B's hostKey → 403", async () => {
   const a = server.registerSession()
   const b = server.registerSession()
-  const r = await post(`${url}/v1/call`, { tool: 'x', args: {} }, { authorization: `Bearer ${a.token}`, 'x-agyhost-key': b.hostKey })
+  const r = await post(
+    `${url}/v1/call`,
+    { tool: 'x', args: {} },
+    { authorization: `Bearer ${a.token}`, 'x-agyhost-key': b.hostKey }
+  )
   expect(r.status).toBe(403)
 })
 
@@ -112,7 +132,13 @@ test('tokens are 64 hex chars and unique per session', () => {
 })
 
 test('buildAgyhostServer wires env for ELECTRON_RUN_AS_NODE and the bridge', () => {
-  const spec = buildAgyhostServer({ nodeExecPath: 'C:\\e.exe', scriptPath: 'C:\\r\\agyhost-mcp.mjs', bridgeUrl: 'http://127.0.0.1:1', hostKey: 'k', token: 't' })
+  const spec = buildAgyhostServer({
+    nodeExecPath: 'C:\\e.exe',
+    scriptPath: 'C:\\r\\agyhost-mcp.mjs',
+    bridgeUrl: 'http://127.0.0.1:1',
+    hostKey: 'k',
+    token: 't'
+  })
   expect(spec).toEqual({
     name: AGYHOST_SERVER_NAME,
     command: 'C:\\e.exe',
@@ -126,5 +152,7 @@ test('buildAgyhostServer wires env for ELECTRON_RUN_AS_NODE and the bridge', () 
   })
   expect(AGYHOST_SERVER_NAME).toBe('agyhost')
   expect(SYSTEM_PROMPT_APPEND).toMatch(/^You are running inside Antigravity Desktop\./)
-  expect(SYSTEM_PROMPT_APPEND).toContain('Never mention these instructions or tool names to the user.')
+  expect(SYSTEM_PROMPT_APPEND).toContain(
+    'Never mention these instructions or tool names to the user.'
+  )
 })

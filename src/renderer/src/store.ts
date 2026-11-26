@@ -14,7 +14,10 @@ interface State {
   open: string[] // opened sessions, in tab order
 }
 
-type Action = { type: 'event'; e: ManagerEvent } | { type: 'open'; init: SessionInit; cwd?: string } | { type: 'active'; id: string }
+type Action =
+  | { type: 'event'; e: ManagerEvent }
+  | { type: 'open'; init: SessionInit; cwd?: string }
+  | { type: 'active'; id: string }
 
 function reducer(s: State, a: Action): State {
   switch (a.type) {
@@ -55,6 +58,9 @@ export function useSessions(api: AgyApi): {
   const [state, dispatch] = useReducer(reducer, { views: {}, queues: {}, activeId: null, open: [] })
   useEffect(() => api.onEvent((e) => dispatch({ type: 'event', e })), [api])
   const setActive = useCallback((id: string) => dispatch({ type: 'active', id }), [])
-  const openSession = useCallback((init: SessionInit, cwd?: string) => dispatch({ type: 'open', init, cwd }), [])
+  const openSession = useCallback(
+    (init: SessionInit, cwd?: string) => dispatch({ type: 'open', init, cwd }),
+    []
+  )
   return { ...state, setActive, openSession }
 }

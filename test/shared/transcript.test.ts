@@ -1,7 +1,12 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { emptyView, applyUpdate, applyHostEvent } from '../../src/shared/transcript'
-import type { AcpSessionUpdate, RequestPermissionParams, SessionView, ToolItem } from '../../src/shared/types'
+import type {
+  AcpSessionUpdate,
+  RequestPermissionParams,
+  SessionView,
+  ToolItem
+} from '../../src/shared/types'
 
 const fx = (n: string) => JSON.parse(readFileSync(resolve(__dirname, '../fixtures', n), 'utf8'))
 const TURN1: AcpSessionUpdate[] = fx('turn1-updates.json')
@@ -9,13 +14,21 @@ const PERM: RequestPermissionParams = fx('permission-write.json')
 
 const fold = (v: SessionView, us: AcpSessionUpdate[]) => us.reduce(applyUpdate, v)
 const tools = (v: SessionView) => v.items.filter((i): i is ToolItem => i.type === 'tool')
-const chunk = (text: string): AcpSessionUpdate => ({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text } })
+const chunk = (text: string): AcpSessionUpdate => ({
+  sessionUpdate: 'agent_message_chunk',
+  content: { type: 'text', text }
+})
 
 describe('folding the real turn1 stream', () => {
   const v = fold(emptyView('s1'), TURN1)
 
   test('exactly four completed tool items in order', () => {
-    expect(tools(v).map((t) => t.name)).toEqual(['read_file', 'write_file', 'run_command', 'mcp_probe_mcp_ping'])
+    expect(tools(v).map((t) => t.name)).toEqual([
+      'read_file',
+      'write_file',
+      'run_command',
+      'mcp_probe_mcp_ping'
+    ])
     expect(tools(v).every((t) => t.status === 'completed')).toBe(true)
   })
 
@@ -53,7 +66,14 @@ test('agent text interrupted by a tool call splits into two agent items', () => 
   const v = fold(emptyView('s'), [
     chunk('Reading '),
     chunk('the file.'),
-    { sessionUpdate: 'tool_call', toolCallId: 't1', name: 'read_file', kind: 'read', status: 'in_progress', title: 'x' },
+    {
+      sessionUpdate: 'tool_call',
+      toolCallId: 't1',
+      name: 'read_file',
+      kind: 'read',
+      status: 'in_progress',
+      title: 'x'
+    },
     chunk('Done.')
   ])
   expect(v.items.map((i) => i.type)).toEqual(['agent', 'tool', 'agent'])
@@ -69,24 +89,39 @@ test('thought chunks merge into one thought item', () => {
 })
 
 test('native ACP plan updates are ignored (update_plan is the only source)', () => {
-  const v = applyUpdate(emptyView('s'), { sessionUpdate: 'plan', entries: [{ content: 'x', status: 'pending' }] })
+  const v = applyUpdate(emptyView('s'), {
+    sessionUpdate: 'plan',
+    entries: [{ content: 'x', status: 'pending' }]
+  })
   expect(v.plan).toEqual([])
   expect(v.items).toEqual([])
 })
 
 test('the live echo of the prompt does not duplicate the user item', () => {
   let v = applyHostEvent(emptyView('s'), { kind: 'turn_start', text: 'hello world' })
-  v = applyUpdate(v, { sessionUpdate: 'user_message_chunk', content: { type: 'text', text: 'hello ' } })
-  v = applyUpdate(v, { sessionUpdate: 'user_message_chunk', content: { type: 'text', text: 'world' } })
+  v = applyUpdate(v, {
+    sessionUpdate: 'user_message_chunk',
+    content: { type: 'text', text: 'hello ' }
+  })
+  v = applyUpdate(v, {
+    sessionUpdate: 'user_message_chunk',
+    content: { type: 'text', text: 'world' }
+  })
   v = applyUpdate(v, chunk('hi'))
   expect(v.items.filter((i) => i.type === 'user')).toHaveLength(1)
 })
 
 test('config, mode and commands updates', () => {
   const init = fx('session-new.json')
-  let v = applyUpdate(emptyView('s'), { sessionUpdate: 'config_option_update', configOptions: init.configOptions })
+  let v = applyUpdate(emptyView('s'), {
+    sessionUpdate: 'config_option_update',
+    configOptions: init.configOptions
+  })
   v = applyUpdate(v, { sessionUpdate: 'current_mode_update', currentModeId: 'plan' })
-  v = applyUpdate(v, { sessionUpdate: 'available_commands_update', availableCommands: [{ name: 'compact', description: 'c' }] })
+  v = applyUpdate(v, {
+    sessionUpdate: 'available_commands_update',
+    availableCommands: [{ name: 'compact', description: 'c' }]
+  })
   expect(v.configOptions.find((o) => o.id === 'mode')?.currentValue).toBe('plan')
   expect(v.commands).toEqual([{ name: 'compact', description: 'c' }])
 })
@@ -110,7 +145,10 @@ describe('host events', () => {
   })
 
   test('plan replaces steps wholesale; wrapup sets recap', () => {
-    let v = applyHostEvent(emptyView('s'), { kind: 'plan', steps: [{ content: 'a', status: 'in_progress' }] })
+    let v = applyHostEvent(emptyView('s'), {
+      kind: 'plan',
+      steps: [{ content: 'a', status: 'in_progress' }]
+    })
     v = applyHostEvent(v, { kind: 'plan', steps: [{ content: 'b', status: 'completed' }] })
     expect(v.plan).toEqual([{ content: 'b', status: 'completed' }])
     v = applyHostEvent(v, { kind: 'wrapup', recap: 'r', actions: [{ label: 'L', prompt: 'p' }] })
@@ -155,7 +193,9 @@ test('reducers never mutate their input', () => {
   for (const u of TURN1) v = deepFreeze(applyUpdate(v, u))
   v = deepFreeze(applyHostEvent(v, { kind: 'turn_start', text: 'x' }))
   v = deepFreeze(applyHostEvent(v, { kind: 'permission', requestKey: 'r', params: PERM }))
-  v = deepFreeze(applyHostEvent(v, { kind: 'permission_resolved', requestKey: 'r', resolution: 'denied' }))
+  v = deepFreeze(
+    applyHostEvent(v, { kind: 'permission_resolved', requestKey: 'r', resolution: 'denied' })
+  )
   v = deepFreeze(applyHostEvent(v, { kind: 'turn_end', result: { stopReason: 'cancelled' } }))
   expect(v.running).toBe(false)
 })
