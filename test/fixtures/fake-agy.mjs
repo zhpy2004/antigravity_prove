@@ -123,6 +123,11 @@ const scripts = {
     await waitCancel(sessionId)
     return 'cancelled'
   },
+  // The turn finishes normally even though the user pressed Esc (race at turn end).
+  async 'ignore-cancel'(sessionId) {
+    await waitCancel(sessionId)
+    return 'end_turn'
+  },
   async crash() {
     process.exit(3)
   },

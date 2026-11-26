@@ -1,5 +1,5 @@
 import { EventEmitter } from 'node:events'
-import { spawn, type ChildProcess } from 'node:child_process'
+import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
 import { JsonRpcPeer } from './jsonrpc'
 import type {
   AcpSessionUpdate,
@@ -136,7 +136,17 @@ export class AcpClient extends EventEmitter {
 
   dispose(): void {
     this.peer.closeWithError(new Error('agent exited'))
-    if (this.child && this.child.exitCode === null) this.child.kill()
+    const child = this.child
+    if (!child || child.exitCode !== null || child.signalCode !== null) return
+    if (process.platform === 'win32' && child.pid) {
+      // child.kill() only ends agy.exe itself; its per-session `--worker` processes would
+      // survive. taskkill /T ends the whole tree (sync so it also completes during quit).
+      const r = spawnSync('taskkill', ['/pid', String(child.pid), '/T', '/F'], {
+        windowsHide: true
+      })
+      if (r.status === 0) return
+    }
+    child.kill()
   }
 }
 

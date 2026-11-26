@@ -1,4 +1,4 @@
-import ReactMarkdown from 'react-markdown'
+import ReactMarkdown, { defaultUrlTransform } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { fileUrlToPath } from '../../../shared/paths'
 
@@ -8,7 +8,8 @@ export function Markdown({ text }: { text: string }): React.JSX.Element {
     <div className="markdown">
       <ReactMarkdown
         remarkPlugins={[remarkGfm]}
-        urlTransform={(url) => url}
+        // Keep react-markdown's sanitizer (drops javascript: etc.); additionally allow file:.
+        urlTransform={(url) => (/^file:/i.test(url) ? url : defaultUrlTransform(url))}
         components={{
           a({ href, children }) {
             const local = href ? fileUrlToPath(href) : null

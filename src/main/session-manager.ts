@@ -47,6 +47,11 @@ interface SessionState {
   >
   pendingAsks: Map<string, (r: AskResult) => void>
   sendNowId: string | null
+  /** Esc was pressed this turn: never auto-continue the queue, whatever stopReason agy reports. */
+  cancelRequested: boolean
+  /** The queue item this turn came from, and whether agy has said anything for it yet. */
+  fromQueue: QueuedPrompt | null
+  sawUpdate: boolean
 }
 
 const RECAP_MAX = 300
@@ -63,8 +68,11 @@ export class SessionManager extends EventEmitter {
   private byHostKey = new Map<string, string>() // hostKey → sessionId
   private agentGone = false
   private disposed = false
-  private readonly onUpdate = (sessionId: string, update: AcpSessionUpdate): void =>
+  private readonly onUpdate = (sessionId: string, update: AcpSessionUpdate): void => {
+    const s = this.sessions.get(sessionId)
+    if (s) s.sawUpdate = true
     this.emitEvent({ sessionId, type: 'update', update })
+  }
   private readonly onExit = (code: number | null): void => this.onAgentExit(code)
 
   constructor(private deps: SessionManagerDeps) {
@@ -153,7 +161,10 @@ export class SessionManager extends EventEmitter {
   cancel(sessionId: string): void {
     const s = this.sessions.get(sessionId)
     if (!s) return
-    if (s.running) this.deps.acp.cancel(sessionId)
+    if (s.running) {
+      s.cancelRequested = true
+      this.deps.acp.cancel(sessionId)
+    }
     this.settlePending(s)
   }
 
@@ -240,7 +251,9 @@ export class SessionManager extends EventEmitter {
         return { ok: true }
       }
       case 'ask_choices': {
-        const questions = (Array.isArray(args.questions) ? args.questions : []) as AskQuestion[]
+        const questions = uniqueQuestions(
+          (Array.isArray(args.questions) ? args.questions : []) as AskQuestion[]
+        )
         const askId = randomUUID()
         const result = new Promise<AskResult>((resolve) => s.pendingAsks.set(askId, resolve))
         this.emitHost(s.sessionId, { kind: 'ask', askId, questions })
@@ -274,7 +287,10 @@ export class SessionManager extends EventEmitter {
       allow: prev?.allow ?? new Set(),
       pendingPerms: new Map(),
       pendingAsks: new Map(),
-      sendNowId: null
+      sendNowId: null,
+      cancelRequested: false,
+      fromQueue: null,
+      sawUpdate: false
     })
     this.byHostKey.set(hostKey, sessionId)
   }
@@ -285,8 +301,11 @@ export class SessionManager extends EventEmitter {
     return s
   }
 
-  private startTurn(s: SessionState, text: string): void {
+  private startTurn(s: SessionState, text: string, fromQueue: QueuedPrompt | null = null): void {
     s.running = true
+    s.cancelRequested = false
+    s.fromQueue = fromQueue
+    s.sawUpdate = false
     this.emitHost(s.sessionId, { kind: 'turn_start', text })
     this.deps.acp.prompt(s.sessionId, text).then(
       (result) => this.endTurn(s, result),
@@ -294,11 +313,29 @@ export class SessionManager extends EventEmitter {
         s.running = false
         s.sendNowId = null
         this.settlePending(s)
-        // Agent exit is reported once via 'exit' → agent_exit; anything else is a turn error.
-        if (err?.message !== 'agent exited')
-          this.emitHost(s.sessionId, { kind: 'turn_error', message: err?.message ?? String(err) })
+        if (err?.message === 'agent exited') {
+          // agy died before saying anything about a queued message: it never ran, so keep it.
+          if (s.fromQueue && !s.sawUpdate) {
+            this.safeQueue(s.sessionId, () => this.deps.queue.unshift(s.fromQueue!))
+          }
+          return // reported once via 'exit' → agent_exit
+        }
+        this.emitHost(s.sessionId, { kind: 'turn_error', message: err?.message ?? String(err) })
       }
     )
+  }
+
+  /** Queue writes can fail (file locked); report it instead of an unhandled rejection. */
+  private safeQueue<T>(sessionId: string, op: () => T): T | undefined {
+    try {
+      const r = op()
+      this.emitQueue(sessionId)
+      return r
+    } catch (e) {
+      const message = `Queue not saved: ${e instanceof Error ? e.message : String(e)}`
+      this.emitHost(sessionId, { kind: 'turn_error', message })
+      return undefined
+    }
   }
 
   private endTurn(s: SessionState, result: PromptResult): void {
@@ -312,20 +349,20 @@ export class SessionManager extends EventEmitter {
       this.sendQueued(s, nowId)
       return
     }
-    // After an interrupt the user is in control: don't auto-continue the queue.
-    if (result.stopReason !== 'end_turn') return
-    const next = this.deps.queue.shift(s.sessionId)
+    // After an interrupt the user is in control: don't auto-continue the queue. That also
+    // holds when Esc raced a turn that agy finished normally anyway.
+    if (result.stopReason !== 'end_turn' || s.cancelRequested) return
+    if (this.deps.queue.list(s.sessionId).length === 0) return
+    const next = this.safeQueue(s.sessionId, () => this.deps.queue.shift(s.sessionId))
     if (!next) return
-    this.emitQueue(s.sessionId)
-    this.startTurn(s, next.text)
+    this.startTurn(s, next.text, next)
   }
 
   private sendQueued(s: SessionState, queueId: string): void {
     const item = this.deps.queue.list(s.sessionId).find((q) => q.id === queueId)
     if (!item) return
-    this.deps.queue.remove(queueId)
-    this.emitQueue(s.sessionId)
-    this.startTurn(s, item.text)
+    if (!this.safeQueue(s.sessionId, () => (this.deps.queue.remove(queueId), true))) return
+    this.startTurn(s, item.text, item)
   }
 
   private async onPermissionRequest(p: RequestPermissionParams): Promise<PermissionOutcome> {
@@ -394,4 +431,14 @@ export class SessionManager extends EventEmitter {
     if (this.disposed) return
     this.emit('event', e)
   }
+}
+
+/** Answers are keyed by question text, so identical texts would collide: suffix repeats. */
+export function uniqueQuestions(questions: AskQuestion[]): AskQuestion[] {
+  const seen = new Map<string, number>()
+  return questions.map((q) => {
+    const n = (seen.get(q.question) ?? 0) + 1
+    seen.set(q.question, n)
+    return n === 1 ? q : { ...q, question: `${q.question} (${n})` }
+  })
 }

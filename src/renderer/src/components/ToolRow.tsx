@@ -9,7 +9,7 @@ const STATUS_ICON: Record<ToolItem['status'], string> = {
 }
 
 export function ToolRow({ item, mode }: { item: ToolItem; mode: ViewMode }): React.JSX.Element {
-  const line = item.summary ?? item.title ?? item.name
+  const line = item.summary || item.title || item.name
   return (
     <div className={`tool-row status-${item.status}`} data-testid="tool-row">
       <div className="tool-line">

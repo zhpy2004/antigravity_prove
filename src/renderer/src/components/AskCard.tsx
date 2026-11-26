@@ -40,7 +40,7 @@ export function AskCard({
         const multi = !!q.multiSelect
         const value = shown[q.question]
         return (
-          <fieldset key={q.question} className="ask-question" disabled={done}>
+          <fieldset key={qi} className="ask-question" disabled={done}>
             <legend>
               {q.header && <span className="ask-header">{q.header}</span>}
               {q.question}

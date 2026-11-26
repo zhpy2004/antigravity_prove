@@ -120,13 +120,22 @@ function createWindow(): void {
     ...(process.platform === 'linux' ? { icon } : {}),
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
-      sandbox: false,
+      sandbox: true, // preload only needs contextBridge + ipcRenderer
       contextIsolation: true,
       nodeIntegration: false
     }
   })
 
   mainWindow.on('ready-to-show', () => mainWindow?.show())
+  if (is.dev) {
+    // Dev diagnostic: confirms the sandboxed preload exposed the API to the page.
+    mainWindow.webContents.on('did-finish-load', () => {
+      mainWindow?.webContents
+        .executeJavaScript('typeof window.agy + ":" + Object.keys(window.agy || {}).length')
+        .then((r) => console.log(`[dev] window.agy = ${r}`))
+        .catch(() => {})
+    })
+  }
   mainWindow.on('closed', () => (mainWindow = null))
 
   // The app window never navigates away (e.g. a link click in agent text).
