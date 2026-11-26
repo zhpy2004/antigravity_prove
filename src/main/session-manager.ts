@@ -4,27 +4,25 @@ import type { AcpClient } from './agy/acp-client'
 import type { HostBridgeServer } from './bridge/bridge-server'
 import { SYSTEM_PROMPT_APPEND, buildAgyhostServer } from './bridge/system-prompt'
 import { outcomeFor, permissionKey, routePermission } from './permissions'
-import type { PromptQueue, QueuedPrompt } from './queue'
+import type { PromptQueue } from './queue'
 import type {
   AcpSessionUpdate,
   AskAnswers,
   AskQuestion,
   HostEvent,
+  ManagerEvent,
   PermissionOutcome,
   PlanStep,
   PromptResult,
+  QueueOp,
+  QueuedPrompt,
   RequestPermissionParams,
   SessionInit,
   SessionSummary,
   WrapUpAction
 } from '../shared/types'
 
-export type QueueOp = { kind: 'edit'; id: string; text: string } | { kind: 'remove'; id: string } | { kind: 'move'; id: string; toIndex: number }
-export type ManagerEvent = { sessionId: string } & (
-  | { type: 'update'; update: AcpSessionUpdate }
-  | { type: 'host'; event: HostEvent }
-  | { type: 'queue'; items: QueuedPrompt[] }
-)
+export type { QueueOp, ManagerEvent }
 
 export interface SessionManagerDeps {
   acp: AcpClient

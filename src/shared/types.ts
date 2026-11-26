@@ -134,3 +134,18 @@ export interface SessionView {
   commands: { name: string; description: string }[]
   exited: boolean
 }
+
+// ---- main ↔ renderer (Task 8/9); defined here so the renderer never imports main code ----
+
+export interface QueuedPrompt {
+  id: string
+  sessionId: string
+  text: string
+  createdAt: number
+}
+export type QueueOp = { kind: 'edit'; id: string; text: string } | { kind: 'remove'; id: string } | { kind: 'move'; id: string; toIndex: number }
+export type ManagerEvent = { sessionId: string } & (
+  | { type: 'update'; update: AcpSessionUpdate }
+  | { type: 'host'; event: HostEvent }
+  | { type: 'queue'; items: QueuedPrompt[] }
+)

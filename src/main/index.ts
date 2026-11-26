@@ -1,33 +1,110 @@
-import { app, shell, BrowserWindow, ipcMain } from 'electron'
+import { app, shell, BrowserWindow, ipcMain, dialog } from 'electron'
 import { join } from 'path'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import icon from '../../resources/icon.png?asset'
+import { locateAgy, MIN_AGY_VERSION, defaultAgyPath } from './agy/locate'
+import { AcpClient } from './agy/acp-client'
+import { HostBridgeServer } from './bridge/bridge-server'
+import { PromptQueue } from './queue'
+import { SessionManager } from './session-manager'
+import { IPC, isAgyMethod } from '../shared/ipc-contract'
+import type { ManagerEvent } from '../shared/types'
+
+let mainWindow: BrowserWindow | null = null
+let agyPath: string | null = null
+let acp: AcpClient | null = null
+let manager: SessionManager | null = null
+let bridge: HostBridgeServer | null = null
+let queue: PromptQueue | null = null
+
+/** agyhost-mcp.mjs must live outside app.asar: agy is an external process and can't read inside it. */
+function mcpScriptPath(): string {
+  if (!app.isPackaged) return join(app.getAppPath(), 'resources', 'agyhost-mcp.mjs')
+  return join(process.resourcesPath, 'app.asar.unpacked', 'resources', 'agyhost-mcp.mjs')
+}
+
+function forward(e: ManagerEvent): void {
+  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(IPC.event, e)
+}
+
+async function startAgent(): Promise<void> {
+  if (!agyPath || !bridge || !queue) throw new Error('not initialized')
+  const client = AcpClient.spawn(agyPath, ['acp', '--process-per-session'])
+  await client.initialize()
+  const m = new SessionManager({ acp: client, bridge, queue, nodeExecPath: process.execPath, mcpScriptPath: mcpScriptPath() })
+  m.on('event', forward)
+  acp = client
+  manager = m
+}
+
+async function restartAgent(): Promise<void> {
+  const old = acp
+  const oldManager = manager
+  acp = null
+  manager = null
+  oldManager?.removeAllListeners('event')
+  old?.dispose()
+  await startAgent()
+}
+
+async function boot(): Promise<void> {
+  const found = await locateAgy() // never PATH; throws with path + versions
+  agyPath = found.path
+  queue = new PromptQueue(join(app.getPath('userData'), 'queue.json'))
+  queue.load()
+  bridge = new HostBridgeServer((hostKey, tool, args) => {
+    if (!manager) return Promise.reject(new Error('agent not running'))
+    return manager.handleBridgeCall(hostKey, tool, args)
+  })
+  await bridge.start()
+  await startAgent()
+}
+
+function errorPage(message: string): string {
+  const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!)
+  return `<!doctype html><meta charset="utf-8"><title>Antigravity Desktop</title>
+<body style="font:14px system-ui;padding:32px;background:#1e1e1e;color:#ddd">
+<h2>Cannot start agy</h2><p>${esc(message)}</p>
+<p>Expected: <code>${esc(defaultAgyPath())}</code>, version &ge; ${MIN_AGY_VERSION}. PATH is not searched.</p></body>`
+}
+
+async function dispatch(method: string, args: unknown[]): Promise<unknown> {
+  if (method === 'restartAgent') return restartAgent()
+  if (method === 'pickFolder') {
+    const r = mainWindow ? await dialog.showOpenDialog(mainWindow, { properties: ['openDirectory'] }) : await dialog.showOpenDialog({ properties: ['openDirectory'] })
+    return r.canceled || r.filePaths.length === 0 ? null : r.filePaths[0]
+  }
+  if (!manager) throw new Error('Agent is not running')
+  const m = manager as unknown as Record<string, (...a: unknown[]) => unknown>
+  return m[method](...args)
+}
 
 function createWindow(): void {
-  // Create the browser window.
-  const mainWindow = new BrowserWindow({
-    width: 900,
-    height: 670,
+  mainWindow = new BrowserWindow({
+    width: 1280,
+    height: 820,
+    minWidth: 900,
+    minHeight: 560,
+    title: 'Antigravity Desktop',
     show: false,
     autoHideMenuBar: true,
     ...(process.platform === 'linux' ? { icon } : {}),
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
-      sandbox: false
+      sandbox: false,
+      contextIsolation: true,
+      nodeIntegration: false
     }
   })
 
-  mainWindow.on('ready-to-show', () => {
-    mainWindow.show()
-  })
+  mainWindow.on('ready-to-show', () => mainWindow?.show())
+  mainWindow.on('closed', () => (mainWindow = null))
 
   mainWindow.webContents.setWindowOpenHandler((details) => {
-    shell.openExternal(details.url)
+    if (/^https?:/i.test(details.url)) shell.openExternal(details.url)
     return { action: 'deny' }
   })
 
-  // HMR for renderer base on electron-vite cli.
-  // Load the remote URL for development or the local html file for production.
   if (is.dev && process.env['ELECTRON_RENDERER_URL']) {
     mainWindow.loadURL(process.env['ELECTRON_RENDERER_URL'])
   } else {
@@ -35,40 +112,34 @@ function createWindow(): void {
   }
 }
 
-// This method will be called when Electron has finished
-// initialization and is ready to create browser windows.
-// Some APIs can only be used after this event occurs.
-app.whenReady().then(() => {
-  // Set app user model id for windows
-  electronApp.setAppUserModelId('com.electron')
+app.whenReady().then(async () => {
+  electronApp.setAppUserModelId('org.example.antigravity-desktop')
+  app.on('browser-window-created', (_, window) => optimizer.watchWindowShortcuts(window))
 
-  // Default open or close DevTools by F12 in development
-  // and ignore CommandOrControl + R in production.
-  // see https://github.com/alex8088/electron-toolkit/tree/master/packages/utils
-  app.on('browser-window-created', (_, window) => {
-    optimizer.watchWindowShortcuts(window)
+  ipcMain.handle(IPC.invoke, async (event, method: unknown, ...args: unknown[]) => {
+    if (!mainWindow || event.sender !== mainWindow.webContents) throw new Error('unknown sender')
+    if (!isAgyMethod(method)) throw new Error('unknown method')
+    return dispatch(method, args)
   })
 
-  // IPC test
-  ipcMain.on('ping', () => console.log('pong'))
-
   createWindow()
+  try {
+    await boot()
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : String(e)
+    mainWindow?.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(errorPage(msg)))
+  }
 
-  app.on('activate', function () {
-    // On macOS it's common to re-create a window in the app when the
-    // dock icon is clicked and there are no other windows open.
+  app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow()
   })
 })
 
-// Quit when all windows are closed, except on macOS. There, it's common
-// for applications and their menu bar to stay active until the user quits
-// explicitly with Cmd + Q.
-app.on('window-all-closed', () => {
-  if (process.platform !== 'darwin') {
-    app.quit()
-  }
+app.on('before-quit', () => {
+  acp?.dispose()
+  void bridge?.stop()
 })
 
-// In this file you can include the rest of your app's specific main process
-// code. You can also put them in separate files and require them here.
+app.on('window-all-closed', () => {
+  if (process.platform !== 'darwin') app.quit()
+})

@@ -1,8 +1,7 @@
-import { ElectronAPI } from '@electron-toolkit/preload'
+import type { AgyApi } from '../shared/ipc-contract'
 
 declare global {
   interface Window {
-    electron: ElectronAPI
-    api: unknown
+    agy: AgyApi
   }
 }

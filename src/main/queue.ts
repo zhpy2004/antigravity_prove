@@ -2,12 +2,9 @@ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from '
 import { dirname } from 'node:path'
 import { randomUUID } from 'node:crypto'
 
-export interface QueuedPrompt {
-  id: string
-  sessionId: string
-  text: string
-  createdAt: number
-}
+import type { QueuedPrompt } from '../shared/types'
+
+export type { QueuedPrompt }
 
 /**
  * Pending prompts typed while a turn is running. Persisted as JSON with an atomic
