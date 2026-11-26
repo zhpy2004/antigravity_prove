@@ -16,6 +16,8 @@ let acp: AcpClient | null = null
 let manager: SessionManager | null = null
 let bridge: HostBridgeServer | null = null
 let queue: PromptQueue | null = null
+/** Settles when agy is up (boot or restart); IPC calls wait on it instead of racing it. */
+let agentReady: Promise<void> = new Promise(() => {})
 
 /** agyhost-mcp.mjs must live outside app.asar: agy is an external process and can't read inside it. */
 function mcpScriptPath(): string {
@@ -43,7 +45,12 @@ async function startAgent(): Promise<void> {
   manager = m
 }
 
-async function restartAgent(): Promise<void> {
+function restartAgent(): Promise<void> {
+  agentReady = doRestart()
+  return agentReady
+}
+
+async function doRestart(): Promise<void> {
   const old = acp
   const oldManager = manager
   acp = null
@@ -83,6 +90,7 @@ async function dispatch(method: string, args: unknown[]): Promise<unknown> {
       : await dialog.showOpenDialog({ properties: ['openDirectory'] })
     return r.canceled || r.filePaths.length === 0 ? null : r.filePaths[0]
   }
+  await agentReady
   if (!manager) throw new Error('Agent is not running')
   const m = manager as unknown as Record<string, (...a: unknown[]) => unknown>
   return m[method](...args)
@@ -138,8 +146,9 @@ app.whenReady().then(async () => {
   })
 
   createWindow()
+  agentReady = boot()
   try {
-    await boot()
+    await agentReady
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e)
     mainWindow?.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(errorPage(msg)))
