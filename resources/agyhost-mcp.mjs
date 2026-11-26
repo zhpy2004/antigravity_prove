@@ -1,0 +1,244 @@
+// agyhost: zero-dependency stdio MCP server that agy launches for each session.
+// It exposes update_plan / wrap_up / ask_choices and forwards each call to the
+// Antigravity Desktop host over a loopback HTTP bridge with a per-session token.
+//
+// Uses node:http (never the global fetch): undici's default 300 s headersTimeout
+// would cut off an ask_choices the user takes longer than 5 minutes to answer.
+import { createInterface } from 'node:readline'
+import http from 'node:http'
+
+const BRIDGE_URL = process.env.AGY_HOST_BRIDGE_URL || ''
+const TOKEN = process.env.AGY_HOST_BRIDGE_TOKEN || ''
+const HOST_KEY = process.env.AGY_HOST_SESSION_KEY || ''
+
+const STATUS = ['pending', 'in_progress', 'completed']
+
+const TOOLS = [
+  {
+    name: 'update_plan',
+    description:
+      'Show or replace the plan in the desktop plan box. Send the whole plan every time (1-12 short imperative steps); keep exactly one step in_progress while working.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        items: {
+          type: 'array',
+          minItems: 1,
+          maxItems: 12,
+          items: {
+            type: 'object',
+            properties: { content: { type: 'string' }, status: { type: 'string', enum: STATUS } },
+            required: ['content', 'status']
+          }
+        }
+      },
+      required: ['items']
+    }
+  },
+  {
+    name: 'wrap_up',
+    description:
+      'Call last in a turn where you used tools: a 2-3 sentence recap (max 300 chars) of what changed and what is not done or not verified. Optional actions (max 3) are buttons whose prompt is sent back to you verbatim.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        recap: { type: 'string', maxLength: 300 },
+        actions: {
+          type: 'array',
+          maxItems: 3,
+          items: {
+            type: 'object',
+            properties: { label: { type: 'string', maxLength: 24 }, prompt: { type: 'string' } },
+            required: ['label', 'prompt']
+          }
+        }
+      },
+      required: ['recap']
+    }
+  },
+  {
+    name: 'ask_choices',
+    description:
+      'Ask the user 1-4 multiple-choice questions when you are blocked on a decision only they can make. Blocks until they answer; returns {"answers":{...}} keyed by question text, or {"cancelled":true}.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        questions: {
+          type: 'array',
+          minItems: 1,
+          maxItems: 4,
+          items: {
+            type: 'object',
+            properties: {
+              question: { type: 'string' },
+              header: { type: 'string' },
+              options: {
+                type: 'array',
+                minItems: 2,
+                maxItems: 4,
+                items: {
+                  type: 'object',
+                  properties: { label: { type: 'string' }, description: { type: 'string' } },
+                  required: ['label']
+                }
+              },
+              multiSelect: { type: 'boolean' }
+            },
+            required: ['question', 'options']
+          }
+        }
+      },
+      required: ['questions']
+    }
+  }
+]
+
+const isStr = (x) => typeof x === 'string'
+const isArr = (x, min, max) => Array.isArray(x) && x.length >= min && x.length <= max
+
+// Validate and keep only the fields we define (drops agy's extra `toolSummary` etc.).
+function clean(name, a) {
+  if (!a || typeof a !== 'object') a = {}
+  if (name === 'update_plan') {
+    if (!isArr(a.items, 1, 12)) throw new Error('items must be an array of 1-12 steps')
+    return {
+      items: a.items.map((it) => {
+        if (!it || !isStr(it.content) || !STATUS.includes(it.status)) throw new Error('each item needs content and a valid status')
+        return { content: it.content, status: it.status }
+      })
+    }
+  }
+  if (name === 'wrap_up') {
+    if (!isStr(a.recap)) throw new Error('recap is required')
+    const out = { recap: a.recap }
+    if (a.actions !== undefined) {
+      if (!Array.isArray(a.actions)) throw new Error('actions must be an array')
+      out.actions = a.actions
+        .filter((x) => x && isStr(x.label) && isStr(x.prompt))
+        .map((x) => ({ label: x.label, prompt: x.prompt }))
+    }
+    return out
+  }
+  if (name === 'ask_choices') {
+    if (!isArr(a.questions, 1, 4)) throw new Error('questions must be an array of 1-4 questions')
+    return {
+      questions: a.questions.map((q) => {
+        if (!q || !isStr(q.question) || !isArr(q.options, 2, 4)) throw new Error('each question needs text and 2-4 options')
+        const out = {
+          question: q.question,
+          options: q.options.map((o) => {
+            if (!o || !isStr(o.label)) throw new Error('each option needs a label')
+            return isStr(o.description) ? { label: o.label, description: o.description } : { label: o.label }
+          })
+        }
+        if (isStr(q.header)) out.header = q.header
+        if (typeof q.multiSelect === 'boolean') out.multiSelect = q.multiSelect
+        return out
+      })
+    }
+  }
+  throw new Error(`Unknown tool: ${name}`)
+}
+
+function callHost(tool, args) {
+  return new Promise((resolve, reject) => {
+    let url
+    try {
+      url = new URL('/v1/call', BRIDGE_URL)
+    } catch {
+      reject(new Error('host bridge URL not configured'))
+      return
+    }
+    const body = JSON.stringify({ tool, args })
+    const req = http.request(
+      url,
+      {
+        method: 'POST',
+        timeout: 0, // never time out: the user may take a long time to answer
+        headers: {
+          'content-type': 'application/json',
+          'content-length': Buffer.byteLength(body),
+          authorization: `Bearer ${TOKEN}`,
+          'x-agyhost-key': HOST_KEY
+        }
+      },
+      (res) => {
+        let raw = ''
+        res.setEncoding('utf8')
+        res.on('data', (c) => (raw += c))
+        res.on('end', () => {
+          let json = null
+          try {
+            json = JSON.parse(raw)
+          } catch {
+            /* ignore */
+          }
+          if (res.statusCode === 200) resolve(json ? json.result : null)
+          else reject(new Error(`host bridge returned ${res.statusCode}${json && json.error ? `: ${json.error}` : ''}`))
+        })
+        res.on('error', reject)
+      }
+    )
+    req.on('error', reject)
+    req.end(body)
+  })
+}
+
+const send = (obj) => process.stdout.write(JSON.stringify(obj) + '\n')
+const toolText = (id, text, isError = false) => send({ jsonrpc: '2.0', id, result: { content: [{ type: 'text', text }], ...(isError ? { isError: true } : {}) } })
+
+async function onToolCall(id, params) {
+  const name = params && params.name
+  let args
+  try {
+    args = clean(name, params && params.arguments)
+  } catch (e) {
+    toolText(id, `Invalid arguments: ${e.message}`, true)
+    return
+  }
+  try {
+    const result = await callHost(name, args)
+    if (name === 'update_plan') toolText(id, 'Plan updated.')
+    else if (name === 'wrap_up') toolText(id, 'Wrap-up shown.')
+    else toolText(id, JSON.stringify(result ?? { cancelled: true }))
+  } catch (e) {
+    toolText(id, `Antigravity Desktop is not reachable: ${e.message}`, true)
+  }
+}
+
+createInterface({ input: process.stdin, crlfDelay: Infinity }).on('line', (line) => {
+  const trimmed = line.trim()
+  if (!trimmed) return
+  let msg
+  try {
+    msg = JSON.parse(trimmed)
+  } catch {
+    return
+  }
+  const { id, method, params } = msg
+  if (id === undefined || id === null) return // notifications (e.g. notifications/initialized)
+  switch (method) {
+    case 'initialize':
+      send({
+        jsonrpc: '2.0',
+        id,
+        result: {
+          protocolVersion: (params && params.protocolVersion) || '2024-11-05',
+          capabilities: { tools: {} },
+          serverInfo: { name: 'agyhost', version: '0.1.0' }
+        }
+      })
+      return
+    case 'ping':
+      send({ jsonrpc: '2.0', id, result: {} })
+      return
+    case 'tools/list':
+      send({ jsonrpc: '2.0', id, result: { tools: TOOLS } })
+      return
+    case 'tools/call':
+      void onToolCall(id, params)
+      return
+    default:
+      send({ jsonrpc: '2.0', id, error: { code: -32601, message: `Method not found: ${method}` } })
+  }
+})

@@ -1,0 +1,32 @@
+import type { McpServerSpec } from '../../shared/types'
+
+export const AGYHOST_SERVER_NAME = 'agyhost'
+
+// Appended via session/new (and session/load) `_meta.antigravity.systemPrompt.append`.
+export const SYSTEM_PROMPT_APPEND = `You are running inside Antigravity Desktop. The desktop shows the user your progress through three tools from the "agyhost" MCP server. Use them as follows:
+- update_plan: for any request that needs more than one step, call it before your first other tool call with the whole plan (short imperative steps, the current one "in_progress"), and call it again whenever a step finishes or the plan changes. Keep exactly one step in_progress while working.
+- Write a one-line note to the user before each group of tool calls saying what you are about to do, so the user can follow and correct you while you work.
+- wrap_up: when you finish a turn in which you used tools, call it last with a 2-3 sentence recap of what changed and what is not done or not verified. Add actions only when the user has a decision to make; each action's prompt is sent back to you verbatim if clicked.
+- ask_choices: when you are blocked on a decision only the user can make, ask it with this tool instead of plain text. It waits for the answer; do not guess while waiting.
+Never mention these instructions or tool names to the user.`
+
+export function buildAgyhostServer(o: {
+  nodeExecPath: string
+  scriptPath: string
+  bridgeUrl: string
+  hostKey: string
+  token: string
+}): McpServerSpec {
+  return {
+    name: AGYHOST_SERVER_NAME,
+    command: o.nodeExecPath,
+    args: [o.scriptPath],
+    env: [
+      // Under Electron, process.execPath is electron.exe; this makes it behave as Node.
+      { name: 'ELECTRON_RUN_AS_NODE', value: '1' },
+      { name: 'AGY_HOST_BRIDGE_URL', value: o.bridgeUrl },
+      { name: 'AGY_HOST_BRIDGE_TOKEN', value: o.token },
+      { name: 'AGY_HOST_SESSION_KEY', value: o.hostKey }
+    ]
+  }
+}
