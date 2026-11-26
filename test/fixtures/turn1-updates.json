@@ -1,0 +1,405 @@
+[
+ {
+  "sessionUpdate": "usage_update",
+  "used": 0,
+  "size": 1048576
+ },
+ {
+  "sessionUpdate": "user_message_chunk",
+  "content": {
+   "type": "text",
+   "text": "Execute these 4 steps briefly: 1) Read hello.txt in cwd. 2) Write out.txt with content 'phase1-ok'. 3) Run shell command: echo SHELL_OK. 4) Call probe_mcp ping tool with message 'hello-mcp'. Finally, tell me any PROBE_MARKER_* string you see in your system instructions, or say NO_MARKER."
+  }
+ },
+ {
+  "sessionUpdate": "session_info_update",
+  "title": "Phase 1 Core Probe"
+ },
+ {
+  "sessionUpdate": "usage_update",
+  "used": 10005,
+  "size": 1048576
+ },
+ {
+  "sessionUpdate": "tool_call",
+  "toolCallId": "call_1050992218555319335",
+  "name": "read_file",
+  "args": {
+   "Path": "C:\\Users\\demo\\.gemini\\antigravity\\brain\\6c4a81a4-f0c4-45f9-aba8-8b2cc149483f\\scratch\\phase1-probe\\cwd\\hello.txt"
+  },
+  "status": "in_progress",
+  "kind": "read",
+  "title": "File C:/Users/demo/.gemini/antigravity/brain/6c4a81a4-f0c4-45f9-aba8-8b2cc149483f/scratch/phase1-probe/cwd/hello.txt",
+  "locations": [
+   {
+    "path": "C:\\Users\\demo\\.gemini\\antigravity\\brain\\6c4a81a4-f0c4-45f9-aba8-8b2cc149483f\\scratch\\phase1-probe\\cwd\\hello.txt"
+   }
+  ],
+  "rawInput": {
+   "Path": "C:\\Users\\demo\\.gemini\\antigravity\\brain\\6c4a81a4-f0c4-45f9-aba8-8b2cc149483f\\scratch\\phase1-probe\\cwd\\hello.txt"
+  }
+ },
+ {
+  "sessionUpdate": "tool_call_update",
+  "toolCallId": "call_1050992218555319335",
+  "name": "read_file",
+  "args": {
+   "Path": "C:\\Users\\demo\\.gemini\\antigravity\\brain\\6c4a81a4-f0c4-45f9-aba8-8b2cc149483f\\scratch\\phase1-probe\\cwd\\hello.txt"
+  },
+  "status": "completed",
+  "kind": "read",
+  "title": "File /C:/Users/demo/.gemini/antigravity/brain/6c4a81a4-f0c4-45f9-aba8-8b2cc149483f/scratch/phase1-probe/cwd/hello.txt",
+  "locations": [
+   {
+    "path": "/C:/Users/demo/.gemini/antigravity/brain/6c4a81a4-f0c4-45f9-aba8-8b2cc149483f/scratch/phase1-probe/cwd/hello.txt"
+   }
+  ],
+  "rawInput": {
+   "Path": "C:\\Users\\demo\\.gemini\\antigravity\\brain\\6c4a81a4-f0c4-45f9-aba8-8b2cc149483f\\scratch\\phase1-probe\\cwd\\hello.txt"
+  }
+ },
+ {
+  "sessionUpdate": "tool_call",
+  "toolCallId": "call_1002562733282824835",
+  "name": "write_file",
+  "args": {
+   "Content": "phase1-ok",
+   "Path": "C:\\Users\\demo\\.gemini\\antigravity\\brain\\6c4a81a4-f0c4-45f9-aba8-8b2cc149483f\\scratch\\phase1-probe\\cwd\\out.txt"
+  },
+  "status": "in_progress",
+  "kind": "edit",
+  "title": "File C:/Users/demo/.gemini/antigravity/brain/6c4a81a4-f0c4-45f9-aba8-8b2cc149483f/scratch/phase1-probe/cwd/out.txt",
+  "locations": [
+   {
+    "path": "C:\\Users\\demo\\.gemini\\antigravity\\brain\\6c4a81a4-f0c4-45f9-aba8-8b2cc149483f\\scratch\\phase1-probe\\cwd\\out.txt"
+   }
+  ],
+  "rawInput": {
+   "Content": "phase1-ok",
+   "Path": "C:\\Users\\demo\\.gemini\\antigravity\\brain\\6c4a81a4-f0c4-45f9-aba8-8b2cc149483f\\scratch\\phase1-probe\\cwd\\out.txt"
+  }
+ },
+ {
+  "sessionUpdate": "tool_call_update",
+  "toolCallId": "call_1002562733282824835",
+  "name": "write_file",
+  "args": {
+   "Content": "phase1-ok",
+   "Path": "C:\\Users\\demo\\.gemini\\antigravity\\brain\\6c4a81a4-f0c4-45f9-aba8-8b2cc149483f\\scratch\\phase1-probe\\cwd\\out.txt"
+  },
+  "status": "pending",
+  "kind": "edit",
+  "title": "File C:/Users/demo/.gemini/antigravity/brain/6c4a81a4-f0c4-45f9-aba8-8b2cc149483f/scratch/phase1-probe/cwd/out.txt",
+  "locations": [
+   {
+    "path": "C:/Users/demo/.gemini/antigravity/brain/6c4a81a4-f0c4-45f9-aba8-8b2cc149483f/scratch/phase1-probe/cwd/out.txt"
+   }
+  ],
+  "rawInput": {
+   "Content": "phase1-ok",
+   "Path": "C:\\Users\\demo\\.gemini\\antigravity\\brain\\6c4a81a4-f0c4-45f9-aba8-8b2cc149483f\\scratch\\phase1-probe\\cwd\\out.txt"
+  }
+ },
+ {
+  "sessionUpdate": "tool_call_update",
+  "toolCallId": "call_1002562733282824835",
+  "name": "write_file",
+  "args": {
+   "Content": "phase1-ok",
+   "Path": "C:\\Users\\demo\\.gemini\\antigravity\\brain\\6c4a81a4-f0c4-45f9-aba8-8b2cc149483f\\scratch\\phase1-probe\\cwd\\out.txt"
+  },
+  "status": "in_progress",
+  "kind": "edit",
+  "title": "File C:/Users/demo/.gemini/antigravity/brain/6c4a81a4-f0c4-45f9-aba8-8b2cc149483f/scratch/phase1-probe/cwd/out.txt",
+  "locations": [
+   {
+    "path": "C:\\Users\\demo\\.gemini\\antigravity\\brain\\6c4a81a4-f0c4-45f9-aba8-8b2cc149483f\\scratch\\phase1-probe\\cwd\\out.txt"
+   }
+  ],
+  "rawInput": {
+   "Content": "phase1-ok",
+   "Path": "C:\\Users\\demo\\.gemini\\antigravity\\brain\\6c4a81a4-f0c4-45f9-aba8-8b2cc149483f\\scratch\\phase1-probe\\cwd\\out.txt"
+  }
+ },
+ {
+  "sessionUpdate": "tool_call_update",
+  "toolCallId": "call_1002562733282824835",
+  "name": "write_file",
+  "args": {
+   "Content": "phase1-ok",
+   "Path": "C:\\Users\\demo\\.gemini\\antigravity\\brain\\6c4a81a4-f0c4-45f9-aba8-8b2cc149483f\\scratch\\phase1-probe\\cwd\\out.txt"
+  },
+  "status": "completed",
+  "kind": "edit",
+  "title": "File /C:/Users/demo/.gemini/antigravity/brain/6c4a81a4-f0c4-45f9-aba8-8b2cc149483f/scratch/phase1-probe/cwd/out.txt",
+  "locations": [
+   {
+    "path": "/C:/Users/demo/.gemini/antigravity/brain/6c4a81a4-f0c4-45f9-aba8-8b2cc149483f/scratch/phase1-probe/cwd/out.txt"
+   }
+  ],
+  "rawInput": {
+   "Content": "phase1-ok",
+   "Path": "C:\\Users\\demo\\.gemini\\antigravity\\brain\\6c4a81a4-f0c4-45f9-aba8-8b2cc149483f\\scratch\\phase1-probe\\cwd\\out.txt"
+  },
+  "rawOutput": {},
+  "content": [
+   {
+    "type": "diff",
+    "path": "/C:/Users/demo/.gemini/antigravity/brain/6c4a81a4-f0c4-45f9-aba8-8b2cc149483f/scratch/phase1-probe/cwd/out.txt",
+    "newText": "phase1-ok"
+   }
+  ]
+ },
+ {
+  "sessionUpdate": "tool_call",
+  "toolCallId": "call_1063081158527425487",
+  "name": "run_command",
+  "args": {
+   "CommandLine": "echo SHELL_OK",
+   "WaitMsBeforeAsync": 5000,
+   "toolSummary": "Echo shell ok"
+  },
+  "status": "in_progress",
+  "kind": "execute",
+  "title": "echo SHELL_OK",
+  "rawInput": {
+   "CommandLine": "echo SHELL_OK",
+   "WaitMsBeforeAsync": 5000,
+   "toolSummary": "Echo shell ok"
+  }
+ },
+ {
+  "sessionUpdate": "tool_call_update",
+  "toolCallId": "call_1063081158527425487",
+  "name": "run_command",
+  "args": {
+   "CommandLine": "echo SHELL_OK",
+   "WaitMsBeforeAsync": 5000,
+   "toolSummary": "Echo shell ok"
+  },
+  "status": "pending",
+  "kind": "execute",
+  "title": "echo SHELL_OK",
+  "rawInput": {
+   "CommandLine": "echo SHELL_OK",
+   "WaitMsBeforeAsync": 5000,
+   "toolSummary": "Echo shell ok"
+  }
+ },
+ {
+  "sessionUpdate": "tool_call_update",
+  "toolCallId": "call_1063081158527425487",
+  "name": "run_command",
+  "args": {
+   "CommandLine": "echo SHELL_OK",
+   "WaitMsBeforeAsync": 5000,
+   "toolSummary": "Echo shell ok"
+  },
+  "status": "in_progress",
+  "kind": "execute",
+  "title": "echo SHELL_OK",
+  "rawInput": {
+   "CommandLine": "echo SHELL_OK",
+   "WaitMsBeforeAsync": 5000,
+   "toolSummary": "Echo shell ok"
+  }
+ },
+ {
+  "sessionUpdate": "tool_call_update",
+  "toolCallId": "call_1063081158527425487",
+  "name": "run_command",
+  "args": {
+   "CommandLine": "echo SHELL_OK",
+   "WaitMsBeforeAsync": 5000,
+   "toolSummary": "Echo shell ok"
+  },
+  "status": "completed",
+  "kind": "execute",
+  "title": "echo SHELL_OK",
+  "rawInput": {
+   "CommandLine": "echo SHELL_OK",
+   "WaitMsBeforeAsync": 5000,
+   "toolSummary": "Echo shell ok"
+  },
+  "rawOutput": {
+   "output": "Created At: 2026-11-26T04:11:36-08:00\nCompleted At: 2026-11-26T04:11:37-08:00\nCommand exited with code 0.\n\nCommand output:\nSHELL_OK\r\n",
+   "exit_code": 0
+  },
+  "content": [
+   {
+    "type": "content",
+    "content": {
+     "type": "text",
+     "text": "Created At: 2026-11-26T04:11:36-08:00\nCompleted At: 2026-11-26T04:11:37-08:00\nCommand exited with code 0.\n\nCommand output:\nSHELL_OK\r\n"
+    }
+   }
+  ]
+ },
+ {
+  "sessionUpdate": "tool_call",
+  "toolCallId": "call_1055527107093198366",
+  "name": "mcp_probe_mcp_ping",
+  "args": {
+   "message": "hello-mcp",
+   "toolSummary": "Ping probe MCP"
+  },
+  "status": "in_progress",
+  "kind": "other",
+  "title": "Run mcp_probe_mcp_ping",
+  "rawInput": {
+   "message": "hello-mcp",
+   "toolSummary": "Ping probe MCP"
+  }
+ },
+ {
+  "sessionUpdate": "tool_call_update",
+  "toolCallId": "call_1055527107093198366",
+  "name": "mcp_probe_mcp_ping",
+  "args": {
+   "message": "hello-mcp",
+   "toolSummary": "Ping probe MCP"
+  },
+  "status": "pending",
+  "kind": "other",
+  "title": "Run mcp_probe_mcp_ping",
+  "rawInput": {
+   "message": "hello-mcp",
+   "toolSummary": "Ping probe MCP"
+  }
+ },
+ {
+  "sessionUpdate": "tool_call_update",
+  "toolCallId": "call_1055527107093198366",
+  "name": "mcp_probe_mcp_ping",
+  "args": {
+   "message": "hello-mcp",
+   "toolSummary": "Ping probe MCP"
+  },
+  "status": "in_progress",
+  "kind": "other",
+  "title": "Run mcp_probe_mcp_ping",
+  "rawInput": {
+   "message": "hello-mcp",
+   "toolSummary": "Ping probe MCP"
+  }
+ },
+ {
+  "sessionUpdate": "tool_call_update",
+  "toolCallId": "call_1055527107093198366",
+  "name": "mcp_probe_mcp_ping",
+  "args": {
+   "message": "hello-mcp",
+   "toolSummary": "Ping probe MCP"
+  },
+  "status": "completed",
+  "kind": "other",
+  "title": "Run mcp_probe_mcp_ping",
+  "rawInput": {
+   "message": "hello-mcp",
+   "toolSummary": "Ping probe MCP"
+  }
+ },
+ {
+  "sessionUpdate": "agent_message_chunk",
+  "content": {
+   "type": "text",
+   "text": "1. **Read `hello.txt`**: Read successfully from [he"
+  }
+ },
+ {
+  "sessionUpdate": "agent_message_chunk",
+  "content": {
+   "type": "text",
+   "text": "llo.txt](file:///C:/Users/demo/.gemini/antigravity/"
+  }
+ },
+ {
+  "sessionUpdate": "agent_message_chunk",
+  "content": {
+   "type": "text",
+   "text": "brain/6c4a81a4-f0c4-45f9-aba8-8b2cc149483f/scratch/"
+  }
+ },
+ {
+  "sessionUpdate": "agent_message_chunk",
+  "content": {
+   "type": "text",
+   "text": "phase1-probe/cwd/hello.txt):\n   ```\n   HELLO_FROM_D"
+  }
+ },
+ {
+  "sessionUpdate": "agent_message_chunk",
+  "content": {
+   "type": "text",
+   "text": "ISK_LINE_1\n   LINE_2\n   ```\n\n2. **Write `out.txt`**"
+  }
+ },
+ {
+  "sessionUpdate": "agent_message_chunk",
+  "content": {
+   "type": "text",
+   "text": ": Created [out.txt](file:///C:/Users/demo/.gemini/a"
+  }
+ },
+ {
+  "sessionUpdate": "agent_message_chunk",
+  "content": {
+   "type": "text",
+   "text": "ntigravity/brain/6c4a81a4-f0c4-45f9-aba8-8b2cc14948"
+  }
+ },
+ {
+  "sessionUpdate": "agent_message_chunk",
+  "content": {
+   "type": "text",
+   "text": "3f/scratch/phase1-probe/cwd/out.txt) with content `"
+  }
+ },
+ {
+  "sessionUpdate": "agent_message_chunk",
+  "content": {
+   "type": "text",
+   "text": "phase1-ok`.\n\n3. **Shell Command**: Executed `echo S"
+  }
+ },
+ {
+  "sessionUpdate": "agent_message_chunk",
+  "content": {
+   "type": "text",
+   "text": "HELL_OK` — Output: `SHELL_OK`.\n\n4. **MCP ping tool*"
+  }
+ },
+ {
+  "sessionUpdate": "agent_message_chunk",
+  "content": {
+   "type": "text",
+   "text": "*: Called `probe_mcp` ping with `hello-mcp` — Resul"
+  }
+ },
+ {
+  "sessionUpdate": "agent_message_chunk",
+  "content": {
+   "type": "text",
+   "text": "t:\n   ```json\n   {\"ok\": true, \"echo\": \"hello-mcp\", "
+  }
+ },
+ {
+  "sessionUpdate": "agent_message_chunk",
+  "content": {
+   "type": "text",
+   "text": "\"callbackResult\": \"http_200:host_ack\"}\n   ```\n\n**PR"
+  }
+ },
+ {
+  "sessionUpdate": "agent_message_chunk",
+  "content": {
+   "type": "text",
+   "text": "OBE_MARKER string**:\n`PROBE_MARKER_NESTED`"
+  }
+ },
+ {
+  "sessionUpdate": "usage_update",
+  "used": 10676,
+  "size": 1048576
+ }
+]

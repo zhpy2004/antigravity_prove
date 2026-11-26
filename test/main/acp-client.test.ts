@@ -1,0 +1,99 @@
+import { mkdtempSync, readFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+import { AcpClient } from '../../src/main/agy/acp-client'
+import type { McpServerSpec } from '../../src/shared/types'
+
+const FAKE = resolve(__dirname, '../fixtures/fake-agy.mjs')
+const TURN1: unknown[] = JSON.parse(readFileSync(resolve(__dirname, '../fixtures/turn1-updates.json'), 'utf8'))
+const MCP: McpServerSpec = { name: 'agyhost', command: 'node', args: ['x.mjs'], env: [] }
+
+let client: AcpClient
+let logFile: string
+
+beforeEach(async () => {
+  logFile = join(mkdtempSync(join(tmpdir(), 'fake-agy-')), 'log.jsonl')
+  process.env.FAKE_AGY_LOG = logFile
+  client = AcpClient.spawn(process.execPath, [FAKE])
+  await client.initialize()
+})
+afterEach(() => client.dispose())
+
+const logged = () =>
+  readFileSync(logFile, 'utf8')
+    .trim()
+    .split('\n')
+    .map((l) => JSON.parse(l))
+
+test('newSession returns config options and tier, sends prompt append + mcpServers', async () => {
+  const init = await client.newSession('C:\\w', [MCP], 'X')
+  expect(init.configOptions.some((o) => o.id === 'mode')).toBe(true)
+  expect(init.tierName).toBe('Antigravity Starter Quota')
+  const req = logged().find((m) => m.method === 'session/new')
+  expect(req.params._meta.antigravity.systemPrompt.append).toBe('X')
+  expect(req.params.mcpServers[0].name).toBe('agyhost')
+  expect(req.params.cwd).toBe('C:\\w')
+})
+
+test('initialize does not declare fs/terminal capabilities', () => {
+  const req = logged().find((m) => m.method === 'initialize')
+  expect(req.params.protocolVersion).toBe(1)
+  expect(req.params.clientCapabilities?.fs).toBeUndefined()
+  expect(req.params.clientCapabilities?.terminal).toBeUndefined()
+})
+
+test('prompt(replay) emits every update then end_turn', async () => {
+  const { sessionId } = await client.newSession('C:\\w', [MCP], 'X')
+  const seen: unknown[] = []
+  client.on('update', (sid: string, u: unknown) => {
+    expect(sid).toBe(sessionId)
+    seen.push(u)
+  })
+  const r = await client.prompt(sessionId, 'replay')
+  expect(r.stopReason).toBe('end_turn')
+  expect(seen.length).toBe(TURN1.length)
+})
+
+test('prompt(needs-permission) routes request_permission to the handler', async () => {
+  const { sessionId } = await client.newSession('C:\\w', [MCP], 'X')
+  const kinds: string[][] = []
+  client.onPermissionRequest(async (p) => {
+    kinds.push(p.options.map((o) => o.kind))
+    return { outcome: { outcome: 'selected', optionId: 'allow' } }
+  })
+  const r = await client.prompt(sessionId, 'needs-permission')
+  expect(kinds).toEqual([['allow_once', 'reject_once']])
+  expect(r.stopReason).toBe('end_turn')
+})
+
+test('cancel ends a hanging prompt with cancelled', async () => {
+  const { sessionId } = await client.newSession('C:\\w', [MCP], 'X')
+  const p = client.prompt(sessionId, 'hang')
+  await new Promise((r) => setTimeout(r, 50))
+  client.cancel(sessionId)
+  expect((await p).stopReason).toBe('cancelled')
+})
+
+test('crash rejects the prompt and emits exit with the code', async () => {
+  const { sessionId } = await client.newSession('C:\\w', [MCP], 'X')
+  const exited = new Promise<number | null>((r) => client.on('exit', r))
+  await expect(client.prompt(sessionId, 'crash')).rejects.toThrow('agent exited')
+  expect(await exited).toBe(3)
+})
+
+test('listSessions maps session/list', async () => {
+  expect(await client.listSessions()).toEqual([{ sessionId: 's-old', title: 'Old one', cwd: 'C:\\w' }])
+})
+
+test('loadSession sends sessionId, cwd and the same _meta', async () => {
+  const init = await client.loadSession('s-old', 'C:\\w', [MCP], 'X')
+  expect(init.sessionId).toBe('s-old')
+  const req = logged().find((m) => m.method === 'session/load')
+  expect(req.params).toMatchObject({ sessionId: 's-old', cwd: 'C:\\w', _meta: { antigravity: { systemPrompt: { append: 'X' } } } })
+})
+
+test('setConfigOption sends session/set_config_option', async () => {
+  const { sessionId } = await client.newSession('C:\\w', [MCP], 'X')
+  await client.setConfigOption(sessionId, 'mode', 'plan')
+  expect(logged().find((m) => m.method === 'session/set_config_option').params).toEqual({ sessionId, configId: 'mode', value: 'plan' })
+})

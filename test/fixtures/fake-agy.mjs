@@ -1,0 +1,202 @@
+// Zero-dependency stand-in for `agy acp` used by tests.
+// Speaks newline-delimited JSON-RPC 2.0 over stdio, replays real Phase 1 payloads.
+// The script for a prompt is chosen by the prompt text (see `scripts` below).
+// If FAKE_AGY_LOG is set, every inbound message is appended there as a JSON line.
+import { readFileSync, appendFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
+import { dirname, join } from 'node:path'
+import { createInterface } from 'node:readline'
+import { spawn } from 'node:child_process'
+
+const here = dirname(fileURLToPath(import.meta.url))
+const fixture = (name) => JSON.parse(readFileSync(join(here, name), 'utf8'))
+const SESSION_NEW = fixture('session-new.json')
+const TURN1 = fixture('turn1-updates.json')
+const PERM_WRITE = fixture('permission-write.json')
+const LOG = process.env.FAKE_AGY_LOG
+
+let nextOutId = 1
+let sessionCount = 0
+const sessions = new Map() // sessionId -> { mcpServers, cancel?: () => void }
+const outPending = new Map() // our request id -> resolve
+
+const send = (msg) => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...msg }) + '\n')
+const notifyUpdate = (sessionId, update) => send({ method: 'session/update', params: { sessionId, update } })
+const requestClient = (method, params) =>
+  new Promise((resolve) => {
+    const id = `fake-${nextOutId++}`
+    outPending.set(id, resolve)
+    send({ id, method, params })
+  })
+const tick = () => new Promise((r) => setTimeout(r, 1))
+
+function waitCancel(sessionId) {
+  return new Promise((resolve) => {
+    sessions.get(sessionId).cancel = resolve
+  })
+}
+
+// ---- minimal MCP client, used by scripts that drive the injected agyhost server ----
+function startMcp(spec) {
+  const env = { ...process.env }
+  for (const { name, value } of spec.env) env[name] = value
+  const child = spawn(spec.command, spec.args, { env, stdio: ['pipe', 'pipe', 'inherit'], windowsHide: true })
+  const pending = new Map()
+  let id = 1
+  createInterface({ input: child.stdout }).on('line', (line) => {
+    let m
+    try {
+      m = JSON.parse(line)
+    } catch {
+      return
+    }
+    const p = pending.get(m.id)
+    if (p) {
+      pending.delete(m.id)
+      p(m)
+    }
+  })
+  const call = (method, params) =>
+    new Promise((resolve) => {
+      const myId = id++
+      pending.set(myId, resolve)
+      child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: myId, method, params }) + '\n')
+    })
+  return {
+    async init() {
+      await call('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'fake-agy', version: '0' } })
+      child.stdin.write(JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }) + '\n')
+    },
+    callTool: (name, args) => call('tools/call', { name, arguments: args }),
+    kill: () => child.kill()
+  }
+}
+
+async function permissionFor(sessionId, name, args) {
+  const toolCall = {
+    sessionUpdate: 'tool_call',
+    toolCallId: `call_${name}_${nextOutId}`,
+    name,
+    args,
+    status: 'pending',
+    kind: 'other',
+    title: `Run ${name}`,
+    rawInput: args
+  }
+  notifyUpdate(sessionId, { ...toolCall, status: 'in_progress' })
+  const res = await requestClient('session/request_permission', {
+    sessionId,
+    toolCall,
+    options: [
+      { optionId: 'allow', name: 'Allow', kind: 'allow_once' },
+      { optionId: 'deny', name: 'Deny', kind: 'reject_once' }
+    ]
+  })
+  return res?.outcome?.outcome === 'selected' && res.outcome.optionId === 'allow'
+}
+
+const scripts = {
+  async replay(sessionId) {
+    for (const u of TURN1) {
+      notifyUpdate(sessionId, u)
+      await tick()
+    }
+    return 'end_turn'
+  },
+  async 'needs-permission'(sessionId) {
+    const res = await requestClient('session/request_permission', { ...PERM_WRITE, sessionId })
+    if (res?.outcome?.outcome === 'cancelled') return 'cancelled'
+    return 'end_turn'
+  },
+  async hang(sessionId) {
+    await waitCancel(sessionId)
+    return 'cancelled'
+  },
+  async crash() {
+    process.exit(3)
+  },
+  async 'call-agyhost'(sessionId) {
+    const mcp = startMcp(sessions.get(sessionId).mcpServers[0])
+    await mcp.init()
+    const items = [
+      { content: 'Read files', status: 'completed' },
+      { content: 'Write summary', status: 'in_progress' }
+    ]
+    if (await permissionFor(sessionId, 'mcp_agyhost_update_plan', { items, toolSummary: 'plan' }))
+      await mcp.callTool('update_plan', { items, toolSummary: 'plan' })
+    const wrap = { recap: 'Did the thing.', actions: [{ label: 'Ship it', prompt: 'ship it' }] }
+    if (await permissionFor(sessionId, 'mcp_agyhost_wrap_up', { ...wrap, toolSummary: 'wrap' }))
+      await mcp.callTool('wrap_up', { ...wrap, toolSummary: 'wrap' })
+    mcp.kill()
+    return 'end_turn'
+  },
+  async 'ask-then-hang'(sessionId) {
+    const mcp = startMcp(sessions.get(sessionId).mcpServers[0])
+    await mcp.init()
+    const questions = [{ question: 'A or B?', options: [{ label: 'A' }, { label: 'B' }] }]
+    if (!(await permissionFor(sessionId, 'mcp_agyhost_ask_choices', { questions }))) return 'end_turn'
+    const cancelled = waitCancel(sessionId)
+    const answer = await mcp.callTool('ask_choices', { questions })
+    if (LOG) appendFileSync(LOG, JSON.stringify({ method: 'fake/ask_result', params: answer.result }) + '\n')
+    await cancelled
+    mcp.kill()
+    return 'cancelled'
+  }
+}
+
+async function handleRequest(id, method, params) {
+  switch (method) {
+    case 'initialize':
+      return { protocolVersion: 1, agentCapabilities: { loadSession: true }, agentInfo: { name: 'fake-agy', version: '1.5.9' } }
+    case 'session/new':
+    case 'session/load': {
+      sessionCount++
+      const sessionId =
+        method === 'session/load' ? params.sessionId : sessionCount === 1 ? SESSION_NEW.sessionId : `${SESSION_NEW.sessionId}-${sessionCount}`
+      sessions.set(sessionId, { mcpServers: params.mcpServers ?? [] })
+      return { ...SESSION_NEW, sessionId }
+    }
+    case 'session/list':
+      return { sessions: [{ sessionId: 's-old', title: 'Old one', cwd: 'C:\\w' }] }
+    case 'session/set_config_option':
+      return { configOptions: SESSION_NEW.configOptions }
+    case 'session/close':
+      sessions.delete(params.sessionId)
+      return {}
+    case 'session/prompt': {
+      const text = params.prompt?.map((p) => p.text ?? '').join('') ?? ''
+      const script = scripts[text] ?? scripts.replay
+      const stopReason = await script(params.sessionId)
+      return { stopReason }
+    }
+    default:
+      throw Object.assign(new Error(`Method not found: ${method}`), { code: -32601 })
+  }
+}
+
+createInterface({ input: process.stdin }).on('line', (line) => {
+  let msg
+  try {
+    msg = JSON.parse(line)
+  } catch {
+    return
+  }
+  if (LOG && msg.method) appendFileSync(LOG, JSON.stringify({ method: msg.method, params: msg.params }) + '\n')
+  if (msg.method === 'session/cancel') {
+    const s = sessions.get(msg.params?.sessionId)
+    s?.cancel?.()
+    return
+  }
+  if (msg.method && msg.id !== undefined) {
+    handleRequest(msg.id, msg.method, msg.params).then(
+      (result) => send({ id: msg.id, result }),
+      (e) => send({ id: msg.id, error: { code: e.code ?? -32603, message: e.message } })
+    )
+    return
+  }
+  if (msg.id !== undefined && outPending.has(msg.id)) {
+    const r = outPending.get(msg.id)
+    outPending.delete(msg.id)
+    r(msg.result)
+  }
+})

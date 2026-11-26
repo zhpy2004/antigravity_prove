@@ -1,0 +1,43 @@
+{
+ "sessionId": "41617cd7-787b-4c7e-8f51-bb8a6dc2657a",
+ "toolCall": {
+  "sessionUpdate": "tool_call",
+  "toolCallId": "call_1002562733282824835",
+  "name": "write_file",
+  "args": {
+   "Content": "phase1-ok",
+   "Path": "C:\\Users\\demo\\.gemini\\antigravity\\brain\\6c4a81a4-f0c4-45f9-aba8-8b2cc149483f\\scratch\\phase1-probe\\cwd\\out.txt"
+  },
+  "status": "pending",
+  "kind": "edit",
+  "title": "File C:/Users/demo/.gemini/antigravity/brain/6c4a81a4-f0c4-45f9-aba8-8b2cc149483f/scratch/phase1-probe/cwd/out.txt",
+  "locations": [
+   {
+    "path": "C:/Users/demo/.gemini/antigravity/brain/6c4a81a4-f0c4-45f9-aba8-8b2cc149483f/scratch/phase1-probe/cwd/out.txt"
+   }
+  ],
+  "rawInput": {
+   "Content": "phase1-ok",
+   "Path": "C:\\Users\\demo\\.gemini\\antigravity\\brain\\6c4a81a4-f0c4-45f9-aba8-8b2cc149483f\\scratch\\phase1-probe\\cwd\\out.txt"
+  },
+  "content": [
+   {
+    "type": "diff",
+    "path": "C:\\Users\\demo\\.gemini\\antigravity\\brain\\6c4a81a4-f0c4-45f9-aba8-8b2cc149483f\\scratch\\phase1-probe\\cwd\\out.txt",
+    "newText": "phase1-ok"
+   }
+  ]
+ },
+ "options": [
+  {
+   "optionId": "allow",
+   "name": "Allow",
+   "kind": "allow_once"
+  },
+  {
+   "optionId": "deny",
+   "name": "Deny",
+   "kind": "reject_once"
+  }
+ ]
+}
