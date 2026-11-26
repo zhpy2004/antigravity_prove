@@ -1,6 +1,6 @@
 # 进度记录：Antigravity Desktop
 
-> 最后更新：2026-11-26（Claude Code，第二个会话）。状态：M1 Task 1–11 已实现、最终审查已完成并修复，全部在分支 `m1`；Task 12 真机验收未做（需用户同意）。
+> 最后更新：2026-11-26（Claude Code，第二个会话）。状态：M1 Task 1–11 已实现，最终审查的全部发现（含 Minor）都已修复，全部在分支 `m1`；Task 12 真机验收未做（需用户同意）。
 > 每完成一个任务或会话结束前，更新本文件的 “Done so far / Current state / Next steps” 三节。
 
 ## Goal
@@ -31,7 +31,8 @@
    - 冒烟：`npm run dev` 能启动，主进程拉起 `C:\Users\demo\.gemini\bin\agy.exe acp --process-per-session`（只做了 `--version` / `initialize` / `session/list`，没发 prompt、没耗额度）。冒烟发现并修复了"渲染进程在 agy 启动完成前调 IPC，报 Agent is not running"的竞态。**界面还没人工目视检查过。**
    - 所有偏离计划的决定都记在 `.superpowers/sdd/2026-11-26-antigravity-desktop-m1/progress.md`（git 忽略的工作区）的 `Ruling:` 行里。
    - **最终审查**（opus 子代理，整分支）：1 个 Critical、5 个 Important、11 个 Minor。已修：C1（重复加载正在运行的会话会丢掉挂起的审批/提问，回合永远结束不了）、I1–I5（agy 退出后发消息会丢、Restart 后会话不可用、重复 Restart 会起两个 agy、Esc 只在输入框里有效、发送失败时输入被清空），另把 M4（上一回合的计划框残留）、M10（聊天不跟随流式文本滚动）、M11（Ctrl+Shift+I 打开 DevTools）上调为 Important 一起修了。每条修复都先写了失败测试。修复后：135 个测试通过，typecheck、lint 都干净，冒烟启动正常。
-   - 推迟的 Minor（M1 M2 M3 M5 M6 M7 M8 M9）写在下面 "Open questions / gotchas" 里。
+   - 应用户要求，审查推迟的 8 个 Minor 也都修了（每条先写失败测试）：Esc 与回合结束的竞态不再自动续发队列（M1）；`queue.json` 遇到 EBUSY/EPERM 会重试，读不出来的文件绝不覆盖，修改要么全成功要么不动（M2）；agy 还没回应就崩溃时，那条队列消息放回队列（M3）；Markdown 恢复默认 URL 过滤，只额外放行 `file:`（M5）；窗口改成 `sandbox: true`（M6）；Windows 上用 `taskkill /T /F` 结束 agy 整个进程树（M7）；工具标题为空时显示工具名（M8）；重复的提问文字自动加 "(2)" 后缀（M9）。之后：146 个测试通过，typecheck、lint 都干净。
+   - 修完后用 `npm run dev` 启动了应用给用户看：日志 `[dev] window.agy = object:14`，agy 主进程和 worker 都在运行，没有发 prompt。
 5. **关键取舍**（已写进计划）：
    - M1 只做"会话核心闭环"，界面用固定三栏，自由面板网格放到 M3。
    - 队列持久化用原子写 JSON 文件，不用 SQLite，避免在 Windows 上给 Electron 重编译原生模块。
@@ -48,7 +49,7 @@
 - **Task 12 真机验收没做**：会消耗 agy 额度，必须先征得用户同意。
 
 ## Next steps
-1. 用户决定要不要修推迟的 Minor（清单见 "Open questions / gotchas"）。
+1. 用户先自己看一下界面（`npm run dev`）。
 2. 征得用户同意后做 **Task 12 真机验收**（计划里 8 项，结果记到 `docs/m1-acceptance.md`），顺带确认：`session/load` 是否接受 `_meta.antigravity.systemPrompt.append`；ask_choices 挂 6 分钟后能否交回答案；界面目视效果。
 3. 验收通过后决定 `m1` 怎么并回 `main`（superpowers:finishing-a-development-branch）。
 4. 再按 Roadmap 写 M2（Git 层）计划。
@@ -66,15 +67,8 @@
 - `C:\Users\demo\.gemini\bin\agy.exe`：必须用这个 1.5.9 版本。PATH 默认解析到 `%LOCALAPPDATA%\agy\bin\agy.exe`，那是 1.4.2，没有 `acp` 子命令。
 
 ## Open questions / gotchas
-- **最终审查推迟的 Minor**（未修，等用户决定）：
-  - M1：按 Esc 时如果回合恰好以 end_turn 结束，队列里的下一条还是会自动发出。
-  - M2：`queue.json` 读到短暂的 EBUSY/EPERM 时会按空队列启动，下次保存把文件覆盖；`renameSync` 遇到 EPERM 没有重试。
-  - M3：队首消息刚取出、agy 正好崩溃时，这条消息会丢。
-  - M5：Markdown 的 `urlTransform` 设成了原样返回，关掉了 react-markdown 自带的 `javascript:` 过滤（点击已被拦截，所以目前无法利用）。
-  - M6：`BrowserWindow` 用的是 `sandbox: false`，preload 实际只需要 contextBridge / ipcRenderer。
-  - M7：Windows 上 `child.kill()` 可能杀不掉 agy 的 worker 子进程（冒烟里关掉 electron 后没有残留 agy.exe，但 Restart 路径没验证过）。
-  - M8：工具行在 `title` 为空字符串时会显示空白（应把 `??` 改成 `||`）。
-  - M9：AskCard 里两道题文字相同时，key 和答案会冲突。
+- **M3 的取舍**：只有在 agy 对这一回合一条 `session/update` 都没发过就退出时，才把这条队列消息放回队列（真 agy 接受 prompt 后会立刻回显用户消息）。如果 agy 默默接受了却什么都没发就崩溃，这条消息可能被放回队列一次；因为 agy 退出后不会自动续发，要你手动再发，不会被执行两遍。
+- **`npm run dev` 的日志里会有一行 `[dev] window.agy = object:14`**：这是开发模式下的自检，确认 sandbox 下 preload 正常；生产包里没有这行。
 - **审查子代理没能判断、要靠 Task 12 真机确认的**：agy 自己对 MCP 工具调用有没有超过 5 分钟的超时；对已加载的会话再发 `session/load` 时 agy 怎么处理；agy 回显用户消息时会不会改空白或 CRLF（会影响去重）；`set_config_option` 之后 agy 会不会推送 `config_option_update`（不推的话下拉框会跳回旧值）；agy 启动 MCP 子进程时会不会继承它自己的环境变量（决定 `ELECTRON_RUN_AS_NODE` 能否生效）。
 - **本机 Bash 工具的 heredoc 会吞反斜杠、并可能把中文弄乱**：写源文件或文档请用 Write / Edit 工具，不要用 `cat <<EOF`。
 - **`npm run dev` 冒烟后要手动结束 electron 进程**：`timeout` 只杀掉 npm，electron 会留着。
