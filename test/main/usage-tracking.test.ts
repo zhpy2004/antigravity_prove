@@ -108,3 +108,30 @@ test('a failing log write never breaks the turn', async () => {
   await waitFor(() => seen.some((x) => x.type === 'host' && x.event.kind === 'turn_end'))
   m2.dispose()
 })
+
+test('the tier agy reports on new and load is passed on', async () => {
+  const tiers: unknown[] = []
+  const m3 = new SessionManager({
+    acp,
+    bridge,
+    queue: new PromptQueue(join(mkdtempSync(join(tmpdir(), 'q-')), 'q.json')),
+    nodeExecPath: process.execPath,
+    mcpScriptPath: MCP_SCRIPT,
+    onTier: (t) => tiers.push(t)
+  })
+  await m3.newSession('C:\\w')
+  await m3.loadSession('s-old', 'C:\\w')
+  expect(tiers).toEqual([
+    {
+      name: 'Antigravity Starter Quota',
+      id: 'g1-plus-tier',
+      upgradeUri: 'https://antigravity.google/g1-upgrade'
+    },
+    {
+      name: 'Antigravity Starter Quota',
+      id: 'g1-plus-tier',
+      upgradeUri: 'https://antigravity.google/g1-upgrade'
+    }
+  ])
+  m3.dispose()
+})

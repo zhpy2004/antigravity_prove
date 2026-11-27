@@ -1,0 +1,147 @@
+import { useEffect, useState } from 'react'
+import { parseCredits } from '../../../shared/agy-cli-data'
+import type { AgyApi } from '../../../shared/ipc-contract'
+import type { HostState } from '../host-store'
+import { useI18n } from '../i18n'
+import { ConfirmDialog } from '../components/ConfirmDialog'
+
+type Pending = { kind: 'logout' } | { kind: 'switch'; id: string; name: string } | null
+
+/**
+ * Login method, plan and AI credits, all from agy's own interfaces. Log out / switch act on
+ * agy for the whole machine, so both go through a confirmation first.
+ */
+export function AccountSection({ api, host }: { api: AgyApi; host: HostState }): React.JSX.Element {
+  const { t } = useI18n()
+  const [selected, setSelected] = useState<string | null>(null)
+  const [pending, setPending] = useState<Pending>(null)
+  const [error, setError] = useState<string | null>(null)
+  const { refreshCli } = host
+
+  useEffect(() => {
+    let live = true
+    api.authSelected().then(
+      (v) => live && setSelected(v),
+      () => {}
+    )
+    void refreshCli('credits', false)
+    return () => {
+      live = false
+    }
+  }, [api, refreshCli])
+
+  const info = host.agent.info
+  const tier = host.settings.lastTier
+  const credits = host.cli.credits?.ok ? parseCredits(host.cli.credits.data) : null
+
+  const run = async (fn: () => Promise<void>): Promise<void> => {
+    setPending(null)
+    setError(null)
+    try {
+      await fn()
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e))
+    }
+  }
+
+  return (
+    <div className="settings-section">
+      <h2>{t('secAccount')}</h2>
+      {error && (
+        <p className="composer-error" role="alert">
+          {error}
+        </p>
+      )}
+
+      <h3>{t('loginMethods')}</h3>
+      <ul className="auth-list" aria-label={t('loginMethods')}>
+        {(info?.authMethods ?? []).map((m) => (
+          <li key={m.id} className="settings-row">
+            <span className="auth-text">
+              <span className="auth-name">{m.name}</span>
+              {m.description && <span className="settings-note">{m.description}</span>}
+            </span>
+            {m.id === selected && !host.agent.loggedOut ? (
+              <span className="badge">{t('current')}</span>
+            ) : (
+              <button
+                type="button"
+                className="btn"
+                aria-label={`${t('useThis')}: ${m.name}`}
+                onClick={() => setPending({ kind: 'switch', id: m.id, name: m.name })}
+              >
+                {t('useThis')}
+              </button>
+            )}
+          </li>
+        ))}
+      </ul>
+
+      <h3>{t('tier')}</h3>
+      {tier ? (
+        <div className="settings-row">
+          <span className="auth-text">
+            <span className="auth-name">{tier.name}</span>
+            <span className="settings-note">
+              {t('seenAt', { time: new Date(tier.seenAt).toLocaleString() })}
+            </span>
+          </span>
+          {tier.upgradeUri && (
+            <button
+              type="button"
+              className="btn"
+              onClick={() => void run(() => api.openExternal(tier.upgradeUri!))}
+            >
+              {t('upgrade')}
+            </button>
+          )}
+        </div>
+      ) : (
+        <p className="settings-note">{t('tierAfterSession')}</p>
+      )}
+
+      <div className="settings-row">
+        <span className="settings-label">{t('aiCredits')}</span>
+        <span aria-label={t('aiCredits')}>{credits ? String(credits.remaining) : '—'}</span>
+      </div>
+      <p className="settings-note">{t('noEmail')}</p>
+
+      {info?.canLogout && (
+        <div className="settings-actions">
+          <button
+            type="button"
+            className="btn danger"
+            onClick={() => setPending({ kind: 'logout' })}
+          >
+            {t('logOut')}
+          </button>
+        </div>
+      )}
+
+      {pending?.kind === 'logout' && (
+        <ConfirmDialog
+          title={t('logOut')}
+          message={t('logoutConfirm')}
+          confirmLabel={t('logOut')}
+          cancelLabel={t('cancel')}
+          danger
+          onCancel={() => setPending(null)}
+          onConfirm={() => void run(() => api.logout())}
+        />
+      )}
+      {pending?.kind === 'switch' && (
+        <ConfirmDialog
+          title={t('switchTitle')}
+          message={t('switchConfirm', { name: pending.name })}
+          confirmLabel={t('switch')}
+          cancelLabel={t('cancel')}
+          onCancel={() => setPending(null)}
+          onConfirm={() => {
+            const id = pending.id
+            void run(() => api.authenticate(id))
+          }}
+        />
+      )}
+    </div>
+  )
+}

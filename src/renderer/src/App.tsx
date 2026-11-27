@@ -187,6 +187,21 @@ function Shell({ api, host }: { api: AgyApi; host: HostState }): React.JSX.Eleme
           />
         )}
         <main className="main">
+          {host.agent.loggedOut && (
+            <div className="banner" role="alert" aria-label={t('loggedOutTitle')}>
+              <span>{t('loggedOutBody')}</span>
+              <button
+                type="button"
+                className="btn primary"
+                onClick={() => {
+                  setSection('account')
+                  setPage('settings')
+                }}
+              >
+                {t('logIn')}
+              </button>
+            </div>
+          )}
           {inSettings ? (
             <SettingsPage
               api={api}
@@ -214,6 +229,7 @@ function Shell({ api, host }: { api: AgyApi; host: HostState }): React.JSX.Eleme
                     sessionId={view.sessionId}
                     api={api}
                     queue={s.queues[view.sessionId] ?? NO_QUEUE}
+                    blockedReason={host.agent.loggedOut ? t('loggedOutBody') : undefined}
                   />
                 </div>
               </div>

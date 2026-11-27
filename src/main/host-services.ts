@@ -1,9 +1,10 @@
+import { readFileSync } from 'node:fs'
 import type { AgyCli } from './agy/agy-cli'
 import type { AppSettingsStore } from './app-settings'
 import type { AgyCliCommand, AgyCliResult } from '../shared/agy-cli-data'
 import type { AppSettings } from '../shared/app-settings'
 import type { HostBroadcast } from '../shared/ipc-contract'
-import type { AgentInfo } from '../shared/types'
+import type { AgentInfo, Tier } from '../shared/types'
 import type { UsageEntry } from '../shared/usage-summary'
 
 /** IPC methods served here rather than by the SessionManager (see index.ts dispatch). */
@@ -13,7 +14,11 @@ export const HOST_METHODS = [
   'agentInfo',
   'agyCli',
   'agyChangelog',
-  'usageLog'
+  'usageLog',
+  'logout',
+  'authenticate',
+  'openExternal',
+  'authSelected'
 ] as const
 export type HostMethod = (typeof HOST_METHODS)[number]
 export const isHostMethod = (m: string): m is HostMethod =>
@@ -34,6 +39,12 @@ export class HostServices {
       broadcast: (e: HostBroadcast) => void
       applyTheme: (theme: AppSettings['theme']) => void
       usageLog?: { read(sinceMs: number): UsageEntry[] }
+      /** The live ACP client (null while agy is restarting). */
+      acp?: () => { logout(): Promise<void>; authenticate(methodId: string): Promise<void> } | null
+      /** Opens a URL in the system browser (Electron shell.openExternal). */
+      openExternal?: (url: string) => Promise<void>
+      /** agy's own ~/.gemini/settings.json; only security.auth.selectedType is read. */
+      authSettingsFile?: string
     }
   ) {}
 
@@ -74,6 +85,47 @@ export class HostServices {
 
   agyChangelog(): Promise<string> {
     return this.d.cli.changelog()
+  }
+
+  /**
+   * Logs agy out on this whole machine. agy acts at once without checking anything, so the
+   * renderer only calls this after the user confirmed in a dialog.
+   */
+  async logout(): Promise<void> {
+    const acp = this.d.acp?.()
+    if (!acp) throw new Error('agy is not running')
+    await acp.logout()
+    this.setLoggedOut(true)
+  }
+
+  async authenticate(methodId: string): Promise<void> {
+    const acp = this.d.acp?.()
+    if (!acp) throw new Error('agy is not running')
+    await acp.authenticate(methodId)
+    this.setLoggedOut(false)
+  }
+
+  /** Only https links (e.g. agy's upgrade page) leave the app. */
+  async openExternal(url: string): Promise<void> {
+    if (!/^https:\/\//i.test(url)) throw new Error('Only https links can be opened')
+    await this.d.openExternal?.(url)
+  }
+
+  /** The login method agy is set to use (`security.auth.selectedType`), if readable. */
+  authSelected(): string | null {
+    if (!this.d.authSettingsFile) return null
+    try {
+      const v = JSON.parse(readFileSync(this.d.authSettingsFile, 'utf8'))?.security?.auth
+        ?.selectedType
+      return typeof v === 'string' ? v : null
+    } catch {
+      return null
+    }
+  }
+
+  /** Remember the tier agy last reported, for the account page before a session is open. */
+  recordTier(tier: Tier): void {
+    this.updateSettings({ lastTier: { ...tier, seenAt: Date.now() } })
   }
 
   /** The app's own turn log for the last `days` days (usage page). */

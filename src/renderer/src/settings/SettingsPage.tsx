@@ -4,6 +4,7 @@ import type { HostState } from '../host-store'
 import { useI18n, type MessageKey } from '../i18n'
 import { Icon } from '../components/Icon'
 import { GeneralSection } from './GeneralSection'
+import { AccountSection } from './AccountSection'
 
 export type SettingsSection = 'general' | 'account' | 'usage' | 'agy' | 'about'
 
@@ -33,7 +34,6 @@ export function SettingsPage({
   configOptions: ConfigOption[]
 }): React.JSX.Element {
   const { t } = useI18n()
-  void api
   return (
     <div className="settings">
       <div className="settings-head">
@@ -77,6 +77,7 @@ export function SettingsPage({
           aria-labelledby={`settings-tab-${section}`}
         >
           {section === 'general' && <GeneralSection host={host} configOptions={configOptions} />}
+          {section === 'account' && <AccountSection api={api} host={host} />}
         </div>
       </div>
     </div>

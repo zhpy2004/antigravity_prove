@@ -198,6 +198,12 @@ const api: AgyApi = {
   async usageLog() {
     return []
   },
+  logout: ok,
+  authenticate: ok,
+  openExternal: ok,
+  async authSelected() {
+    return 'oauth-personal'
+  },
   onHost() {
     return () => {}
   },

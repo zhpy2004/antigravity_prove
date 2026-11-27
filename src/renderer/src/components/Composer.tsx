@@ -40,12 +40,15 @@ export function Composer({
   view,
   sessionId,
   api,
-  queue
+  queue,
+  blockedReason
 }: {
   view: SessionView
   sessionId: string
   api: AgyApi
   queue: QueuedPrompt[]
+  /** Set when nothing can be sent (e.g. agy is logged out); shown as the send tooltip. */
+  blockedReason?: string
 }): React.JSX.Element {
   // Unsent text is kept per session, so switching sessions (or restarting) doesn't lose it.
   const [text, setText] = useState(() => readDraft(sessionId))
@@ -106,7 +109,7 @@ export function Composer({
 
   const submit = (): void => {
     const sent = text
-    if (!sent.trim()) return
+    if (!sent.trim() || blockedReason) return
     setText('')
     setError(null)
     api.send(sessionId, sent).catch((e: unknown) => {
@@ -246,8 +249,8 @@ export function Composer({
             type="button"
             className="send-button"
             aria-label={t('send')}
-            title={running ? t('queueTip') : t('sendTip')}
-            disabled={empty}
+            title={blockedReason ?? (running ? t('queueTip') : t('sendTip'))}
+            disabled={empty || !!blockedReason}
             onClick={submit}
           >
             <Icon name="arrowUp" size={16} />

@@ -42,6 +42,10 @@ export type AgyMethod =
   | 'agyCli'
   | 'agyChangelog'
   | 'usageLog'
+  | 'logout'
+  | 'authenticate'
+  | 'openExternal'
+  | 'authSelected'
 
 const METHODS: ReadonlySet<string> = new Set<AgyMethod>([
   'newSession',
@@ -62,7 +66,11 @@ const METHODS: ReadonlySet<string> = new Set<AgyMethod>([
   'agentInfo',
   'agyCli',
   'agyChangelog',
-  'usageLog'
+  'usageLog',
+  'logout',
+  'authenticate',
+  'openExternal',
+  'authSelected'
 ])
 
 /** The main process dispatches only these names, so the renderer can't reach arbitrary properties. */
@@ -99,5 +107,12 @@ export interface AgyApi {
   agyChangelog(): Promise<string>
   /** The app's own turn log for the last `days` days. */
   usageLog(days: number): Promise<UsageEntry[]>
+  /** Logs agy out on this machine — call only after the user confirmed. */
+  logout(): Promise<void>
+  authenticate(methodId: string): Promise<void>
+  /** https only. */
+  openExternal(url: string): Promise<void>
+  /** agy's configured login method id (from its settings.json), or null. */
+  authSelected(): Promise<string | null>
   onHost(cb: (e: HostBroadcast) => void): () => void
 }

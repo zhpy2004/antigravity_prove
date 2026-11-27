@@ -10,6 +10,7 @@ import type {
   AcpSessionUpdate,
   AskAnswers,
   ConfigOption,
+  Tier,
   AskQuestion,
   HostEvent,
   ManagerEvent,
@@ -47,6 +48,8 @@ export interface SessionManagerDeps {
   askWaitMs?: number
   /** One entry per finished turn (usage-log.ts). A failing write never affects the turn. */
   usageLog?: { append(e: UsageEntry): void }
+  /** The tier agy reported on session/new or session/load (account page). */
+  onTier?: (tier: Tier) => void
 }
 
 /** agy's wording when the subscription quota is used up. */
@@ -174,6 +177,7 @@ export class SessionManager extends EventEmitter {
       const init = await this.deps.acp.newSession(cwd, [spec], SYSTEM_PROMPT_APPEND)
       this.track(init.sessionId, cwd, hostKey)
       this.state(init.sessionId).config = init.configOptions
+      this.noteTier(init)
       try {
         this.deps.catalog?.recordOwn(init.sessionId)
       } catch {
@@ -210,6 +214,7 @@ export class SessionManager extends EventEmitter {
       )
       const tracked = this.sessions.get(sessionId)
       if (tracked) tracked.config = init.configOptions
+      this.noteTier(init)
       if (prev) {
         // Only now retire the old agyhost registration.
         this.byHostKey.delete(prev.hostKey)
@@ -494,6 +499,15 @@ export class SessionManager extends EventEmitter {
       const message = `Queue not saved: ${e instanceof Error ? e.message : String(e)}`
       this.emitHost(sessionId, { kind: 'turn_error', message })
       return undefined
+    }
+  }
+
+  private noteTier(init: SessionInit): void {
+    if (!init.tier) return
+    try {
+      this.deps.onTier?.(init.tier)
+    } catch {
+      /* only the account page's "last seen" plan */
     }
   }
 

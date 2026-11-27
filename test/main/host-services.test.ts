@@ -1,4 +1,4 @@
-import { mkdtempSync } from 'node:fs'
+import { mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { AppSettingsStore } from '../../src/main/app-settings'
@@ -82,4 +82,72 @@ test('usageLog returns the entries of the last N days', () => {
   const since = read.mock.calls[0][0]
   expect(since).toBeGreaterThanOrEqual(before - 7 * 86_400_000)
   expect(since).toBeLessThan(before - 7 * 86_400_000 + 5_000)
+})
+
+describe('account', () => {
+  function withAcp() {
+    const sent: HostBroadcast[] = []
+    const acp = { logout: vi.fn(async () => {}), authenticate: vi.fn(async () => {}) }
+    const opened: string[] = []
+    const settings = new AppSettingsStore(join(mkdtempSync(join(tmpdir(), 'host-')), 's.json'))
+    const host = new HostServices({
+      settings,
+      cli: { run: vi.fn(async () => ok('usage')), changelog: vi.fn() } as never,
+      broadcast: (e) => sent.push(e),
+      applyTheme: () => {},
+      acp: () => acp,
+      openExternal: async (u) => void opened.push(u),
+      authSettingsFile: join(mkdtempSync(join(tmpdir(), 'gem-')), 'settings.json')
+    })
+    return { host, sent, acp, opened, settings }
+  }
+
+  test('logout asks agy to log out and marks the agent logged out', async () => {
+    const { host, sent, acp } = withAcp()
+    await host.logout()
+    expect(acp.logout).toHaveBeenCalledTimes(1)
+    expect(host.agentInfo().loggedOut).toBe(true)
+    expect(sent).toContainEqual({ type: 'agent', info: null, loggedOut: true })
+  })
+
+  test('authenticate starts agy sign-in and clears logged-out', async () => {
+    const { host, acp } = withAcp()
+    await host.logout()
+    await host.authenticate('oauth-personal')
+    expect(acp.authenticate).toHaveBeenCalledWith('oauth-personal')
+    expect(host.agentInfo().loggedOut).toBe(false)
+  })
+
+  test('recordTier keeps the last tier with the time it was seen', () => {
+    const { host, sent, settings } = withAcp()
+    const before = Date.now()
+    host.recordTier({ name: 'Antigravity Starter Quota', id: 'g1-plus-tier' })
+    const t = settings.get().lastTier!
+    expect(t.name).toBe('Antigravity Starter Quota')
+    expect(t.seenAt).toBeGreaterThanOrEqual(before)
+    expect(sent.at(-1)).toMatchObject({ type: 'settings' })
+  })
+
+  test('openExternal only opens https links', async () => {
+    const { host, opened } = withAcp()
+    await host.openExternal('https://antigravity.google/g1-upgrade')
+    await expect(host.openExternal('file:///C:/Windows/System32/calc.exe')).rejects.toThrow()
+    await expect(host.openExternal('http://example.com')).rejects.toThrow()
+    expect(opened).toEqual(['https://antigravity.google/g1-upgrade'])
+  })
+
+  test('authSelected reads only security.auth.selectedType from agy settings.json', () => {
+    const { host } = withAcp()
+    expect(host.authSelected()).toBeNull()
+    const f = join(mkdtempSync(join(tmpdir(), 'gem-')), 'settings.json')
+    writeFileSync(f, JSON.stringify({ security: { auth: { selectedType: 'oauth-personal' } } }))
+    const h2 = new HostServices({
+      settings: new AppSettingsStore(join(mkdtempSync(join(tmpdir(), 'host-')), 's.json')),
+      cli: { run: vi.fn(), changelog: vi.fn() } as never,
+      broadcast: () => {},
+      applyTheme: () => {},
+      authSettingsFile: f
+    })
+    expect(h2.authSelected()).toBe('oauth-personal')
+  })
 })

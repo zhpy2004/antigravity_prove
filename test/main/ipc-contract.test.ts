@@ -20,7 +20,11 @@ test('whitelisted methods pass', () => {
     'agentInfo',
     'agyCli',
     'agyChangelog',
-    'usageLog'
+    'usageLog',
+    'logout',
+    'authenticate',
+    'openExternal',
+    'authSelected'
   ])
     expect(isAgyMethod(m)).toBe(true)
 })

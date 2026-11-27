@@ -63,6 +63,7 @@ async function startAgent(): Promise<void> {
     mcpScriptPath: mcpScriptPath(),
     configStore: sessionConfig ?? undefined,
     usageLog: usageLog ?? undefined,
+    onTier: (tier) => host?.recordTier(tier),
     catalog: {
       // Directory listing only (ids from file names); conversation contents are never read.
       list: (raw) =>
@@ -119,7 +120,10 @@ async function boot(): Promise<void> {
       if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(IPC.host, e)
     },
     applyTheme: (theme) => (nativeTheme.themeSource = theme),
-    usageLog
+    usageLog,
+    acp: () => acp,
+    openExternal: (url) => shell.openExternal(url),
+    authSettingsFile: join(app.getPath('home'), '.gemini', 'settings.json')
   })
   queue = new PromptQueue(join(app.getPath('userData'), 'queue.json'))
   queue.load()
