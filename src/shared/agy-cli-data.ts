@@ -1,0 +1,117 @@
+/**
+ * Results of agy's read-only slash commands (`agy -p "/<cmd>" --output-format json`), which
+ * answer without an agent turn and without spending quota. Shapes follow the real samples in
+ * test/fixtures/agy-cli/. They are agy's output format, not a protocol: anything unexpected
+ * parses to null and the UI falls back to the raw text.
+ */
+
+export type AgyCliCommand = 'usage' | 'credits' | 'config' | 'permissions' | 'hooks' | 'skills'
+
+export type AgyCliFailure = 'logged-out' | 'no-account-quota' | 'timeout' | 'failed' | 'unparsed'
+
+export type AgyCliResult =
+  | { ok: true; command: AgyCliCommand; data: unknown; text: string; fetchedAt: number }
+  | { ok: false; command: AgyCliCommand; reason: AgyCliFailure; text: string; fetchedAt: number }
+
+export interface UsageBucket {
+  id: string
+  name: string
+  window: string
+  /** 0..1 */
+  remaining: number
+  /** ISO time; null while the window has not started (agy reports 1970-01-01). */
+  resetAt: string | null
+  description?: string
+}
+export interface UsageGroup {
+  name: string
+  models: string[]
+  description?: string
+  buckets: UsageBucket[]
+}
+
+const isObj = (x: unknown): x is Record<string, unknown> =>
+  typeof x === 'object' && x !== null && !Array.isArray(x)
+const str = (x: unknown): string | undefined => (typeof x === 'string' ? x : undefined)
+
+const MODELS_PREFIX = /models within this group:\s*/i
+
+export function parseUsage(data: unknown): { description?: string; groups: UsageGroup[] } | null {
+  if (!isObj(data) || !Array.isArray(data.groups)) return null
+  const groups: UsageGroup[] = []
+  for (const g of data.groups) {
+    if (!isObj(g) || !str(g.name) || !Array.isArray(g.buckets)) return null
+    const description = str(g.description)
+    const listed = description?.split(MODELS_PREFIX)[1]
+    const buckets: UsageBucket[] = []
+    for (const b of g.buckets) {
+      if (!isObj(b) || typeof b.remaining_fraction !== 'number') return null
+      const reset = str(b.reset_time)
+      buckets.push({
+        id: str(b.id) ?? '',
+        name: str(b.name) ?? '',
+        window: str(b.window) ?? '',
+        remaining: b.remaining_fraction,
+        resetAt: reset && !reset.startsWith('1970-') ? reset : null,
+        ...(str(b.description) ? { description: str(b.description) } : {})
+      })
+    }
+    groups.push({
+      name: g.name as string,
+      models: listed
+        ? listed
+            .split(',')
+            .map((m) => m.trim())
+            .filter(Boolean)
+        : [],
+      ...(description ? { description } : {}),
+      buckets
+    })
+  }
+  return { ...(str(data.description) ? { description: str(data.description) } : {}), groups }
+}
+
+export function parseCredits(data: unknown): { remaining: number; upgradeUri?: string } | null {
+  if (!isObj(data) || typeof data.remaining_credits !== 'number') return null
+  const uri = str(data.upgrade_uri)
+  return { remaining: data.remaining_credits, ...(uri ? { upgradeUri: uri } : {}) }
+}
+
+export function parseConfig(data: unknown): Record<string, unknown> | null {
+  return isObj(data) && isObj(data.config) ? data.config : null
+}
+
+/** `/skills` text: blocks separated by a blank line, each "name\tdescription". */
+export function parseSkills(text: string): { name: string; description: string }[] {
+  return text
+    .split(/\r?\n\r?\n/)
+    .map((block) => block.trim())
+    .filter(Boolean)
+    .map((block) => {
+      const tab = block.indexOf('\t')
+      return tab < 0
+        ? { name: block, description: '' }
+        : { name: block.slice(0, tab).trim(), description: block.slice(tab + 1).trim() }
+    })
+}
+
+/** The usage group a model belongs to, by display name without " (Thinking)" etc. */
+export function groupForModel(
+  groups: UsageGroup[],
+  modelName: string | undefined
+): UsageGroup | undefined {
+  if (!modelName) return undefined
+  const want = modelName
+    .replace(/\s*\([^)]*\)\s*$/, '')
+    .trim()
+    .toLowerCase()
+  return groups.find((g) => g.models.some((m) => m.toLowerCase() === want))
+}
+
+/** "Resets in 147h10m53s" (in agy's quota error) → absolute epoch ms. */
+export function parseResetIn(message: string, now: number): number | null {
+  const m = /resets in\s+(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?/i.exec(message)
+  if (!m || (!m[1] && !m[2] && !m[3])) return null
+  const secs = Number(m[1] ?? 0) * 3600 + Number(m[2] ?? 0) * 60 + Number(m[3] ?? 0)
+  return now + secs * 1000
+}
