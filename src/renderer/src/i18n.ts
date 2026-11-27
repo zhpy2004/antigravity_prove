@@ -224,6 +224,9 @@ const en = {
   quotaUsedUp: "This model's quota is used up; it resets in {time}.",
   quotaUsedUpNoTime: "This model's quota is used up.",
   resetAtLocal: '(Quota resets at {at}, your time.)',
+  // slash menu
+  commands: 'Commands',
+  quotaHeavy: 'Uses a lot of quota',
   // relative time
   timeNow: 'now',
   timeMinutes: '{n}m',
@@ -433,6 +436,8 @@ const zh: Record<MessageKey, string> = {
   quotaUsedUp: '这个模型的额度已用完，{time}后重置。',
   quotaUsedUpNoTime: '这个模型的额度已用完。',
   resetAtLocal: '（额度将于本地时间 {at} 重置。）',
+  commands: '命令',
+  quotaHeavy: '耗额度',
   timeNow: '刚刚',
   timeMinutes: '{n} 分钟',
   timeHours: '{n} 小时',

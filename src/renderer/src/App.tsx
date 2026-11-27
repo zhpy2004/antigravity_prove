@@ -94,6 +94,14 @@ function Shell({ api, host }: { api: AgyApi; host: HostState }): React.JSX.Eleme
     }
   })
   const liveOptions = Object.values(s.views).find((v) => v.configOptions.length)?.configOptions
+  // The newest slash-command list any open session received, kept for the welcome screen.
+  const liveCommands = Object.values(s.views).find((v) => v.commands.length)?.commands
+  const { updateSettings: saveSettings, settings: hostSettings } = host
+  useEffect(() => {
+    if (!liveCommands) return
+    if (JSON.stringify(liveCommands) === JSON.stringify(hostSettings.lastCommands ?? [])) return
+    void saveSettings({ lastCommands: liveCommands })
+  }, [liveCommands, hostSettings.lastCommands, saveSettings])
   useEffect(() => {
     if (!liveOptions) return
     try {
@@ -252,6 +260,7 @@ function Shell({ api, host }: { api: AgyApi; host: HostState }): React.JSX.Eleme
               configOptions={liveOptions ?? cachedOptions}
               defaults={host.settings.newSession}
               usage={host.cli.usage}
+              commands={host.settings.lastCommands}
               onDefaultsChange={(newSession) => void host.updateSettings({ newSession })}
               api={api}
               onCreated={(init, cwd) => {

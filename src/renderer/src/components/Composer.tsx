@@ -6,6 +6,8 @@ import { Icon } from './Icon'
 import { PillMenu } from './PillMenu'
 import { QueueList } from './QueueList'
 import { QuotaBadge, QuotaBanner } from './QuotaHint'
+import { SlashMenu } from './SlashMenu'
+import { useSlash } from '../slash'
 import type { AgyCliResult } from '../../../shared/agy-cli-data'
 import { useI18n } from '../i18n'
 
@@ -57,6 +59,7 @@ export function Composer({
 }): React.JSX.Element {
   // Unsent text is kept per session, so switching sessions (or restarting) doesn't lose it.
   const [text, setText] = useState(() => readDraft(sessionId))
+  const slash = useSlash(text, view.commands)
   useEffect(() => writeDraft(sessionId, text), [sessionId, text])
   const [error, setError] = useState<string | null>(null)
   const [menu, setMenu] = useState<OpenMenu>(null)
@@ -155,6 +158,13 @@ export function Composer({
           inputRef.current?.focus()
         }}
       />
+      {slash.open && (
+        <SlashMenu
+          items={slash.items}
+          index={slash.index}
+          onPick={(i) => setText(`/${slash.items[i].name} `)}
+        />
+      )}
       <textarea
         ref={inputRef}
         aria-label={t('message')}
@@ -163,6 +173,25 @@ export function Composer({
         rows={1}
         onChange={(e) => setText(e.target.value)}
         onKeyDown={(e) => {
+          if (slash.open && !e.nativeEvent.isComposing) {
+            if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+              e.preventDefault()
+              slash.move(e.key === 'ArrowDown' ? 1 : -1)
+              return
+            }
+            if ((e.key === 'Enter' && !e.shiftKey) || e.key === 'Tab') {
+              e.preventDefault()
+              setText(`/${slash.items[slash.index].name} `)
+              return
+            }
+            if (e.key === 'Escape') {
+              // handled here, so the window-level Esc (interrupt / close settings) doesn't fire
+              e.preventDefault()
+              e.stopPropagation()
+              slash.close()
+              return
+            }
+          }
           if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
             e.preventDefault()
             submit()

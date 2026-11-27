@@ -5,6 +5,8 @@ import type { ConfigOption, SessionInit, SessionSummary } from '../../../shared/
 import { Icon } from './Icon'
 import { PillMenu } from './PillMenu'
 import { QuotaBanner } from './QuotaHint'
+import { SlashMenu } from './SlashMenu'
+import { useSlash, type SlashCommand } from '../slash'
 import type { AgyCliResult } from '../../../shared/agy-cli-data'
 import { useI18n } from '../i18n'
 
@@ -56,7 +58,8 @@ export function Welcome({
   initialFolder,
   defaults,
   onDefaultsChange,
-  usage
+  usage,
+  commands = []
 }: {
   api: AgyApi
   onCreated: (init: SessionInit, cwd: string) => void
@@ -69,6 +72,8 @@ export function Welcome({
   onDefaultsChange?: (next: Record<string, string>) => void
   /** Latest agy /usage result, for the 0% banner. */
   usage?: AgyCliResult
+  /** The last slash-command list a session received (no session exists here yet). */
+  commands?: SlashCommand[]
 }): React.JSX.Element {
   const [folder, setFolder] = useState<string | null>(
     () => initialFolder ?? readStorage(LAST_FOLDER)
@@ -77,6 +82,7 @@ export function Welcome({
   const choice = onDefaultsChange ? (defaults ?? {}) : localChoice
   const [menu, setMenu] = useState<null | 'mode' | 'model'>(null)
   const [text, setText] = useState('')
+  const slash = useSlash(text, commands)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const inputRef = useRef<HTMLTextAreaElement>(null)
@@ -172,6 +178,13 @@ export function Welcome({
             models={model?.options ?? []}
             onPick={pick('model')}
           />
+          {slash.open && (
+            <SlashMenu
+              items={slash.items}
+              index={slash.index}
+              onPick={(i) => setText(`/${slash.items[i].name} `)}
+            />
+          )}
           <textarea
             ref={inputRef}
             autoFocus
@@ -182,6 +195,25 @@ export function Welcome({
             disabled={busy}
             onChange={(e) => setText(e.target.value)}
             onKeyDown={(e) => {
+              if (slash.open && !e.nativeEvent.isComposing) {
+                if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+                  e.preventDefault()
+                  slash.move(e.key === 'ArrowDown' ? 1 : -1)
+                  return
+                }
+                if ((e.key === 'Enter' && !e.shiftKey) || e.key === 'Tab') {
+                  e.preventDefault()
+                  setText(`/${slash.items[slash.index].name} `)
+                  return
+                }
+                if (e.key === 'Escape') {
+                  // handled here, so the window-level Esc (interrupt / close settings) doesn't fire
+                  e.preventDefault()
+                  e.stopPropagation()
+                  slash.close()
+                  return
+                }
+              }
               if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
                 e.preventDefault()
                 void start()
