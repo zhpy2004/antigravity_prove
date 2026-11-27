@@ -14,7 +14,7 @@
 | 2 | Default 模式审批卡片；`Allow for this session` 后同类操作不再询问 | ⚠️ 部分通过 | `01-running-permission.png` |
 | 3 | 运行中再发一条 → 进队列；回合结束后自动发出 | ✅ 通过（11-27，Claude Sonnet 4.6） | — |
 | 4 | 运行中按 Esc → 立即停止，显示 Interrupted，下一条正常 | ✅ 通过（11-27，见细节） | — |
-| 5 | `ask_choices` 卡片等 6 分钟后作答，模型收到答案 | ❌ 失败：agy 对 MCP 工具调用固定 3 分钟超时 | — |
+| 5 | `ask_choices` 卡片等 6 分钟后作答，模型收到答案 | ✅ 通过（11-27 改设计后重测；第一次因 agy 的 3 分钟工具上限失败） | — |
 | 6 | 关闭应用前队列里留一条 → 重启后仍在 | ✅ 通过 | `06-queue-after-app-restart.png` |
 | 7 | 结束 agy 进程 → `Agent exited`；`Restart` 后能继续 | ✅ 通过 | `04-agent-exited.png`、`05-after-restart.png` |
 | 8 | 侧栏打开第 1 步的会话 → 历史完整回放 | ✅ 通过 | `07-history-replay.png` |
@@ -33,6 +33,7 @@
 3. 在欢迎页选 Claude Sonnet 4.6 发第一条（14 行诗），运行中再发 `Reply with exactly: QUEUED-B-OK`：第二条进了队列；第一条结束后自动发出，回复正好是 `QUEUED-B-OK`。
 4. 发 60 行故事，流式输出中按 Esc：290 毫秒内停止，显示 Interrupted；接着发 `Reply with exactly: AFTER-ESC-OK` 正常回复。**观察**：下一回合 agy / 模型先把被打断的故事从头完整写了一遍（3921 字符），最后才回 `AFTER-ESC-OK`。被打断的回合确实停了（之后没有再来文字），这是 agy 对"被中断任务"的处理方式，不是界面问题。
 5. 让模型用选择题问"Red 还是 Blue"，卡片出现后不答，等 6 分钟：卡片变成"已取消"，模型改用纯文字提问并结束回合。agy 日志显示工具 00:13:17 开始、00:16:21 模型继续，约 3 分钟。**单独实验确认**（临时目录里起 agy acp，两个会话各调一个会等 5 分钟的测试 MCP 工具）：两者都在 `3m0s` 报 `MCP tool call to server "slow" timed out after 3m0s: context deadline exceeded`；在 ACP `mcpServers` 里加 `timeoutSeconds: 600` 无效，工具每 20 秒发 `notifications/progress` 也无效。结论：agy 1.5.9 对每次 MCP 工具调用有不可配置的 3 分钟上限，`ask_choices` 的设计要绕开它。
+5'. **改设计后重测（11-27 00:58–01:04）**：`ask_choices` 改为回合内最多等 2.5 分钟，没答就返回 `deferred`，卡片保持打开，晚到的回答作为新消息发出。重测：卡片 00:58:33 出现；01:01:10（2 分 37 秒）回合结束，卡片仍打开并提示"Agent 已停止等待…你的回答会作为一条新消息发给它"，agent 只回了"Waiting for your color choice…"，没有猜也没有改用文字重问；01:04:44（6 分 11 秒）选 Blue 提交，自动发出 `My answers to your earlier question:\n- Which color do you prefer for the new logo? → Blue`，3 秒后回复 `COLOR=Blue`，卡片显示"已回答"。
 - **加载后的会话（`session/load`）**：重启应用后打开第 1 步的会话，历史完整回放；切到 Claude Sonnet 4.6 发两步任务：计划框出现（3 步）、工具前有一句说明、执行命令弹审批卡片、结束有 recap。说明 `session/load` 时追加的系统提示词和注入的 agyhost 工具都生效；Gemini 组额度为 0% 而回答正常，说明切换后的模型确实在用。
 
 ## 验收中发现并已修复的问题
@@ -58,5 +59,5 @@
 ## 待办
 
 1. ~~补测第 3、4、5 项，确认 `session/load` 的系统提示词~~（11-27 已做：3、4 通过，5 失败待改设计，系统提示词确认生效）。
-3. 第 5 项：改 `ask_choices` 的设计以绕开 agy 的 3 分钟工具上限，改完再测。
+3. ~~第 5 项：改 `ask_choices` 的设计以绕开 agy 的 3 分钟工具上限，改完再测~~（11-27 已改并重测通过）。
 2. ~~修"重新打开会话后模型回到默认值"~~（已修）。
