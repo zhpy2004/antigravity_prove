@@ -170,7 +170,8 @@ export type TranscriptItem =
       /** The turn moved on; answering sends the answer as a new message. */
       deferred?: boolean
     }
-  | { type: 'notice'; id: string; text: string }
+  /** resetAt: when agy's quota resets (epoch ms), parsed from a quota error. */
+  | { type: 'notice'; id: string; text: string; resetAt?: number }
 export interface SessionView {
   sessionId: string
   title?: string

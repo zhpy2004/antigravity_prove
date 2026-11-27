@@ -2,6 +2,7 @@
 // Never mutates its input. Phase 1 report wins over the design spec: the plan box's
 // only source is the host `update_plan` tool, so native ACP `plan` updates are ignored.
 import { normalizeAgyPath } from './paths'
+import { parseResetIn } from './agy-cli-data'
 import type {
   AcpSessionUpdate,
   AcpToolCall,
@@ -206,14 +207,22 @@ export function applyHostEvent(v: SessionView, e: HostEvent): SessionView {
       return patchItem(v, e.requestKey, 'permission', { resolution: e.resolution })
     case 'agent_exit':
       return { ...v, exited: true, running: false }
-    case 'turn_error':
+    case 'turn_error': {
+      // "Resets in 147h10m53s" is relative to now: fix it to a time while we still know now.
+      const resetAt = parseResetIn(e.message, Date.now())
       return {
         ...v,
         running: false,
         items: [
           ...v.items,
-          { type: 'notice', id: nextId(v, 'notice'), text: `Error: ${e.message}` }
+          {
+            type: 'notice',
+            id: nextId(v, 'notice'),
+            text: `Error: ${e.message}`,
+            ...(resetAt !== null ? { resetAt } : {})
+          }
         ]
       }
+    }
   }
 }

@@ -9,9 +9,14 @@ import { ToolRow } from './ToolRow'
 import { useI18n, type Translate } from '../i18n'
 
 /** The reducer writes these notices in English; show them in the UI language. */
-function noticeText(text: string, t: Translate): string {
+function noticeText(text: string, t: Translate, resetAt?: number): string {
   if (text === 'Interrupted') return t('interrupted')
-  if (text.startsWith('Error: ')) return t('errorNotice', { message: text.slice(7) })
+  if (text.startsWith('Error: ')) {
+    const msg = t('errorNotice', { message: text.slice(7) })
+    return resetAt === undefined
+      ? msg
+      : `${msg} ${t('resetAtLocal', { at: new Date(resetAt).toLocaleString() })}`
+  }
   return text
 }
 
@@ -45,7 +50,7 @@ function Item({
     case 'ask':
       return <AskCard item={item} sessionId={sessionId} api={api} />
     case 'notice':
-      return <div className="notice">{noticeText(item.text, t)}</div>
+      return <div className="notice">{noticeText(item.text, t, item.resetAt)}</div>
   }
 }
 
