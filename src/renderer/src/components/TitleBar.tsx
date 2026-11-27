@@ -19,7 +19,8 @@ export function TitleBar({
   railOpen,
   onToggleRail,
   mode,
-  onCycleMode
+  onCycleMode,
+  running
 }: {
   title?: string
   project?: string
@@ -29,6 +30,7 @@ export function TitleBar({
   onToggleRail?: () => void
   mode?: ViewMode
   onCycleMode?: () => void
+  running?: boolean
 }): React.JSX.Element {
   return (
     <header className="titlebar">
@@ -48,6 +50,7 @@ export function TitleBar({
         {project && <span className="crumb">{project}</span>}
         {project && title && <span className="crumb-sep">/</span>}
         {title && <span className="session-title">{title}</span>}
+        {running && <span className="title-spinner" role="img" aria-label="Running" />}
       </div>
       <div className="titlebar-right">
         {mode && (

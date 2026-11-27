@@ -58,13 +58,18 @@ function readChoice(): Record<string, string> {
 export function Welcome({
   api,
   onCreated,
-  configOptions = []
+  configOptions = [],
+  initialFolder
 }: {
   api: AgyApi
   onCreated: (init: SessionInit, cwd: string) => void
   configOptions?: ConfigOption[]
+  /** Preselected folder ("New session in …" from the sidebar); else the last one used. */
+  initialFolder?: string
 }): React.JSX.Element {
-  const [folder, setFolder] = useState<string | null>(() => readStorage(LAST_FOLDER))
+  const [folder, setFolder] = useState<string | null>(
+    () => initialFolder ?? readStorage(LAST_FOLDER)
+  )
   const [choice, setChoice] = useState<Record<string, string>>(readChoice)
   const [menu, setMenu] = useState<null | 'mode' | 'model'>(null)
   const [text, setText] = useState('')
@@ -123,6 +128,7 @@ export function Welcome({
     setBusy(true)
     try {
       const created = await api.newSession(cwd)
+      writeStorage(LAST_FOLDER, cwd)
       // Apply the chosen mode / model / thinking level before the first message.
       let options = created.configOptions
       for (const id of CONFIG_IDS) {

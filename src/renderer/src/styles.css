@@ -146,9 +146,14 @@ pre {
 
 /* ---------- shell ---------- */
 .app {
+  --sidebar-w: 260px;
   display: flex;
   flex-direction: column;
   height: 100%;
+}
+body.resizing {
+  cursor: col-resize;
+  user-select: none;
 }
 .titlebar {
   flex: none;
@@ -170,8 +175,26 @@ pre {
   display: flex;
   align-items: center;
   gap: 6px;
-  width: 252px;
+  /* lines the breadcrumb up with the chat area: sidebar width minus the bar's own padding */
+  width: calc(var(--sidebar-w) - 8px);
   flex: none;
+}
+.no-sidebar .titlebar-left {
+  width: auto;
+  padding-right: 8px;
+}
+.titlebar-title {
+  padding-left: 4px;
+}
+.title-spinner {
+  flex: none;
+  align-self: center;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  border: 1.5px solid var(--accent);
+  border-right-color: transparent;
+  animation: spin 0.9s linear infinite;
 }
 .app-name {
   font-weight: 600;
@@ -242,7 +265,8 @@ pre {
 
 /* ---------- sidebar ---------- */
 .sidebar {
-  width: 260px;
+  position: relative;
+  width: var(--sidebar-w);
   flex: none;
   display: flex;
   flex-direction: column;
@@ -252,6 +276,62 @@ pre {
 }
 .sidebar-head {
   padding: 10px 10px 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.sidebar-search {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  background: var(--hover);
+  color: var(--faint);
+  cursor: text;
+}
+.sidebar-search:focus-within {
+  border-color: var(--border-strong);
+  background: var(--bg);
+  color: var(--muted);
+}
+.sidebar-search input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font: 13px var(--font);
+  outline: none;
+}
+.sidebar-search input::placeholder {
+  color: var(--faint);
+}
+.sidebar-search input::-webkit-search-cancel-button {
+  display: none;
+}
+.sidebar-resize {
+  position: absolute;
+  top: 0;
+  right: -3px;
+  bottom: 0;
+  width: 6px;
+  cursor: col-resize;
+  z-index: 5;
+}
+.sidebar-resize:hover,
+.sidebar-resize:focus-visible,
+body.resizing .sidebar-resize {
+  background: linear-gradient(
+    to right,
+    transparent 2px,
+    var(--accent) 2px,
+    var(--accent) 4px,
+    transparent 4px
+  );
+  outline: none;
 }
 .sidebar-new {
   display: flex;
@@ -298,6 +378,33 @@ pre {
 }
 .group-header .icon {
   color: var(--faint);
+}
+.group-row {
+  display: flex;
+  align-items: center;
+}
+.group-row .group-title {
+  flex: 1;
+  min-width: 0;
+}
+.group-new {
+  width: 24px;
+  height: 24px;
+  margin-right: 2px;
+  opacity: 0;
+}
+.group-row:hover .group-new,
+.group-new:focus-visible {
+  opacity: 1;
+}
+.group-count {
+  margin-left: auto;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--hover);
+  color: var(--faint);
+  font-size: 11px;
+  font-weight: 500;
 }
 .group-header h3 {
   margin: 0;

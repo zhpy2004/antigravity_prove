@@ -39,6 +39,24 @@ export default function App({ api = window.agy }: { api?: AgyApi }): React.JSX.E
   const [mode, setMode] = useState<ViewMode>('normal')
   const [sidebarOpen, setSidebarOpen] = usePersistentFlag('layout.sidebar', true)
   const [railOpen, setRailOpen] = usePersistentFlag('layout.rail', true)
+  const [sidebarWidth, setSidebarWidth] = useState<number>(() => {
+    try {
+      const w = Number(localStorage.getItem('layout.sidebarWidth'))
+      return w >= 200 && w <= 420 ? w : 260
+    } catch {
+      return 260
+    }
+  })
+  const resizeSidebar = (w: number): void => {
+    setSidebarWidth(w)
+    try {
+      localStorage.setItem('layout.sidebarWidth', String(w))
+    } catch {
+      /* ignore */
+    }
+  }
+  // "New session in <folder>": the welcome screen is re-mounted with that folder chosen.
+  const [welcome, setWelcome] = useState<{ key: number; folder?: string }>({ key: 0 })
   const [listVersion, setListVersion] = useState(0)
   // Mode/model option lists for the welcome screen: from any open session, else the last cached.
   const [cachedOptions] = useState<ConfigOption[]>(() => {
@@ -88,7 +106,10 @@ export default function App({ api = window.agy }: { api?: AgyApi }): React.JSX.E
   }, [open, activeId, setActive, sidebarOpen, setSidebarOpen])
 
   return (
-    <div className="app">
+    <div
+      className={`app${sidebarOpen ? '' : ' no-sidebar'}`}
+      style={{ '--sidebar-w': `${sidebarWidth}px` } as React.CSSProperties}
+    >
       <TitleBar
         title={view ? (view.title ?? 'New session') : undefined}
         project={view?.cwd ? folderName(view.cwd) : undefined}
@@ -97,6 +118,7 @@ export default function App({ api = window.agy }: { api?: AgyApi }): React.JSX.E
         railOpen={railOpen}
         onToggleRail={view ? () => setRailOpen(!railOpen) : undefined}
         mode={view ? mode : undefined}
+        running={view?.running}
         onCycleMode={() => setMode(nextViewMode)}
       />
       <div className="workspace">
@@ -109,7 +131,12 @@ export default function App({ api = window.agy }: { api?: AgyApi }): React.JSX.E
             onOpen={s.openSession}
             onActivate={s.setActive}
             onSelect={s.selectSession}
-            onNew={s.clearActive}
+            onNew={(folder) => {
+              s.clearActive()
+              if (folder) setWelcome((w) => ({ key: w.key + 1, folder }))
+            }}
+            width={sidebarWidth}
+            onResize={resizeSidebar}
             // also re-read when any turn starts/ends: agy lists a session only after its first message
             refreshKey={`${listVersion}:${runningIds}`}
           />
@@ -139,6 +166,8 @@ export default function App({ api = window.agy }: { api?: AgyApi }): React.JSX.E
             </>
           ) : (
             <Welcome
+              key={welcome.key}
+              initialFolder={welcome.folder}
               configOptions={liveOptions ?? cachedOptions}
               api={api}
               onCreated={(init, cwd) => {

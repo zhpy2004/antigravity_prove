@@ -1,13 +1,21 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { AgyApi } from '../../../shared/ipc-contract'
 import { folderName, normalizeCwd } from '../../../shared/paths'
 import type { SessionInit, SessionSummary, SessionView } from '../../../shared/types'
 import { relativeTime } from '../time'
 import { Icon } from './Icon'
 
+const SIDEBAR_MIN = 200
+const SIDEBAR_MAX = 420
+const SIDEBAR_DEFAULT = 260
+const clampWidth = (w: number): number =>
+  Math.round(Math.min(SIDEBAR_MAX, Math.max(SIDEBAR_MIN, w)))
+
 interface Section {
   key: string
   title: string
+  /** Project folder (for "New session in …"); absent for loose conversations. */
+  path?: string
   tooltip?: string
   list: SessionSummary[]
 }
@@ -32,6 +40,7 @@ function buildSections(sessions: SessionSummary[]): Section[] {
   const sections: Section[] = [...groups].map(([key, { path, list }]) => ({
     key,
     title: path ? folderName(path) : 'No folder',
+    path: path || undefined,
     tooltip: path || undefined,
     list
   }))
@@ -48,7 +57,9 @@ export function Sidebar({
   onSelect,
   onNew,
   views = {},
-  refreshKey = ''
+  refreshKey = '',
+  width,
+  onResize
 }: {
   api: AgyApi
   activeId: string | null
@@ -58,18 +69,24 @@ export function Sidebar({
   onActivate?: (id: string) => void
   /** When given, the parent owns opening/loading (instant open + loading state). */
   onSelect?: (s: SessionSummary) => void
-  /** When given, "New session" hands off to the parent (welcome composer). */
-  onNew?: () => void
+  /** When given, "New session" hands off to the parent (welcome composer), with the folder
+   *  when it came from a folder's own button. */
+  onNew?: (folder?: string) => void
   /** Live views of open sessions, for the running / loading indicators. */
   views?: Record<string, SessionView>
   /** Bump to re-read the session list (e.g. after a session was created). */
   refreshKey?: number | string
+  /** Current width in px; with onResize the right edge becomes a drag/keyboard separator. */
+  width?: number
+  onResize?: (width: number) => void
 }): React.JSX.Element {
   const [sessions, setSessions] = useState<SessionSummary[]>([])
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [loaded, setLoaded] = useState(false)
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set())
+  const [query, setQuery] = useState('')
+  const drag = useRef<{ x: number; width: number } | null>(null)
 
   const refresh = useCallback(async () => {
     try {
@@ -101,26 +118,29 @@ export function Sidebar({
     }
   }, [api, refreshKey])
 
-  // Fallback when no parent flow is given: pick a folder and create the session at once.
-  const createNew = useCallback(async () => {
-    if (onNew) {
-      onNew()
-      return
-    }
-    if (busy) return
-    setBusy(true)
-    try {
-      const cwd = await api.pickFolder()
-      if (!cwd) return
-      const init = await api.newSession(cwd)
-      onOpen(init, cwd)
-      void refresh()
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e))
-    } finally {
-      setBusy(false)
-    }
-  }, [api, busy, onNew, onOpen, refresh])
+  // Fallback when no parent flow is given: pick a folder (unless given) and create at once.
+  const createNew = useCallback(
+    async (folder?: string) => {
+      if (onNew) {
+        onNew(folder)
+        return
+      }
+      if (busy) return
+      setBusy(true)
+      try {
+        const cwd = folder ?? (await api.pickFolder())
+        if (!cwd) return
+        const init = await api.newSession(cwd)
+        onOpen(init, cwd)
+        void refresh()
+      } catch (e) {
+        setError(e instanceof Error ? e.message : String(e))
+      } finally {
+        setBusy(false)
+      }
+    },
+    [api, busy, onNew, onOpen, refresh]
+  )
 
   const open = async (s: SessionSummary): Promise<void> => {
     // Re-loading an open session would replay its history over the live view (and the
@@ -161,6 +181,29 @@ export function Sidebar({
       return next
     })
 
+  const needle = query.trim().toLowerCase()
+  const shown = needle
+    ? sessions.filter((s) => (s.title || s.sessionId).toLowerCase().includes(needle))
+    : sessions
+  const sections = buildSections(shown)
+
+  const resizeTo = (w: number): void => onResize?.(clampWidth(w))
+  const onSeparatorKey = (e: React.KeyboardEvent): void => {
+    if (width === undefined) return
+    const step = e.shiftKey ? 48 : 16
+    if (e.key === 'ArrowRight') resizeTo(width + step)
+    else if (e.key === 'ArrowLeft') resizeTo(width - step)
+    else if (e.key === 'Home') resizeTo(SIDEBAR_MIN)
+    else if (e.key === 'End') resizeTo(SIDEBAR_MAX)
+    else return
+    e.preventDefault()
+  }
+  const endDrag = (e: React.PointerEvent<HTMLDivElement>): void => {
+    drag.current = null
+    e.currentTarget.releasePointerCapture?.(e.pointerId)
+    document.body.classList.remove('resizing')
+  }
+
   return (
     <nav className="sidebar" aria-label="Sessions">
       <div className="sidebar-head">
@@ -178,6 +221,24 @@ export function Sidebar({
             Ctrl+N
           </span>
         </button>
+        <label className="sidebar-search">
+          <Icon name="search" size={14} />
+          <input
+            type="search"
+            aria-label="Filter sessions"
+            placeholder="Filter sessions"
+            spellCheck={false}
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape' && query) {
+                e.preventDefault()
+                e.stopPropagation()
+                setQuery('')
+              }
+            }}
+          />
+        </label>
       </div>
       {error && (
         <div className="sidebar-error" role="alert" title={error}>
@@ -186,21 +247,43 @@ export function Sidebar({
       )}
       <div className="sidebar-list">
         {!loaded && <div className="sidebar-loading">Loading sessions…</div>}
-        {buildSections(sessions).map(({ key, title, tooltip, list }) => {
-          const isOpen = !collapsed.has(key)
+        {loaded && needle && sections.length === 0 && (
+          <div className="sidebar-loading">{`No sessions match “${query.trim()}”`}</div>
+        )}
+        {sections.map(({ key, title, path, tooltip, list }) => {
+          // While filtering every folder is shown open, so matches are never hidden.
+          const isOpen = !!needle || !collapsed.has(key)
           return (
             <div className="sidebar-group" key={key}>
-              <h3 title={tooltip} className="group-title">
-                <button
-                  type="button"
-                  className="group-header"
-                  aria-expanded={isOpen}
-                  onClick={() => toggle(key)}
-                >
-                  <Icon name={isOpen ? 'chevronDown' : 'chevronRight'} size={14} />
-                  <span className="group-name">{title}</span>
-                </button>
-              </h3>
+              <div className="group-row">
+                <h3 title={tooltip} className="group-title">
+                  <button
+                    type="button"
+                    className="group-header"
+                    aria-expanded={isOpen}
+                    onClick={() => toggle(key)}
+                  >
+                    <Icon name={isOpen ? 'chevronDown' : 'chevronRight'} size={14} />
+                    <span className="group-name">{title}</span>
+                    {!isOpen && (
+                      <span className="group-count" aria-hidden="true">
+                        {list.length}
+                      </span>
+                    )}
+                  </button>
+                </h3>
+                {path && (
+                  <button
+                    type="button"
+                    className="icon-button group-new"
+                    aria-label={`New session in ${title}`}
+                    title={`New session in ${path}`}
+                    onClick={() => void createNew(path)}
+                  >
+                    <Icon name="plus" size={14} />
+                  </button>
+                )}
+              </div>
               {isOpen &&
                 list.map((s) => {
                   const v = views[s.sessionId]
@@ -234,6 +317,31 @@ export function Sidebar({
           )
         })}
       </div>
+      {onResize && width !== undefined && (
+        <div
+          className="sidebar-resize"
+          role="separator"
+          aria-label="Resize sidebar"
+          aria-orientation="vertical"
+          aria-valuenow={width}
+          aria-valuemin={SIDEBAR_MIN}
+          aria-valuemax={SIDEBAR_MAX}
+          tabIndex={0}
+          title="Drag to resize (double-click resets)"
+          onKeyDown={onSeparatorKey}
+          onDoubleClick={() => resizeTo(SIDEBAR_DEFAULT)}
+          onPointerDown={(e) => {
+            drag.current = { x: e.clientX, width }
+            e.currentTarget.setPointerCapture?.(e.pointerId)
+            document.body.classList.add('resizing')
+          }}
+          onPointerMove={(e) => {
+            if (drag.current) resizeTo(drag.current.width + e.clientX - drag.current.x)
+          }}
+          onPointerUp={endDrag}
+          onPointerCancel={endDrag}
+        />
+      )}
     </nav>
   )
 }
