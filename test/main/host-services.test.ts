@@ -151,3 +151,23 @@ describe('account', () => {
     expect(h2.authSelected()).toBe('oauth-personal')
   })
 })
+
+test('a finished turn refreshes /usage (forced) and broadcasts it', async () => {
+  const run = vi.fn(async () => ok('usage'))
+  const sent: HostBroadcast[] = []
+  const host = new HostServices({
+    settings: new AppSettingsStore(join(mkdtempSync(join(tmpdir(), 'host-')), 's.json')),
+    cli: { run, changelog: vi.fn() } as never,
+    broadcast: (e) => sent.push(e),
+    applyTheme: () => {}
+  })
+  host.onManagerEvent({
+    sessionId: 's1',
+    type: 'host',
+    event: { kind: 'turn_end', result: { stopReason: 'end_turn' } }
+  })
+  host.onManagerEvent({ sessionId: 's1', type: 'host', event: { kind: 'turn_start', text: 'x' } })
+  await vi.waitFor(() => expect(sent).toHaveLength(1))
+  expect(run).toHaveBeenCalledTimes(1)
+  expect(run).toHaveBeenCalledWith('usage', { force: true })
+})

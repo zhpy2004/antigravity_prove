@@ -5,6 +5,7 @@ import { useI18n, type MessageKey } from '../i18n'
 import { Icon } from '../components/Icon'
 import { GeneralSection } from './GeneralSection'
 import { AccountSection } from './AccountSection'
+import { UsageSection } from './UsageSection'
 
 export type SettingsSection = 'general' | 'account' | 'usage' | 'agy' | 'about'
 
@@ -78,6 +79,7 @@ export function SettingsPage({
         >
           {section === 'general' && <GeneralSection host={host} configOptions={configOptions} />}
           {section === 'account' && <AccountSection api={api} host={host} />}
+          {section === 'usage' && <UsageSection api={api} host={host} />}
         </div>
       </div>
     </div>

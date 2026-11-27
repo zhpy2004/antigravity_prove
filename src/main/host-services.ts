@@ -4,7 +4,7 @@ import type { AppSettingsStore } from './app-settings'
 import type { AgyCliCommand, AgyCliResult } from '../shared/agy-cli-data'
 import type { AppSettings } from '../shared/app-settings'
 import type { HostBroadcast } from '../shared/ipc-contract'
-import type { AgentInfo, Tier } from '../shared/types'
+import type { AgentInfo, ManagerEvent, Tier } from '../shared/types'
 import type { UsageEntry } from '../shared/usage-summary'
 
 /** IPC methods served here rather than by the SessionManager (see index.ts dispatch). */
@@ -126,6 +126,11 @@ export class HostServices {
   /** Remember the tier agy last reported, for the account page before a session is open. */
   recordTier(tier: Tier): void {
     this.updateSettings({ lastTier: { ...tier, seenAt: Date.now() } })
+  }
+
+  /** Session events the host reacts to: a finished turn changes the quota, so refresh it. */
+  onManagerEvent(e: ManagerEvent): void {
+    if (e.type === 'host' && e.event.kind === 'turn_end') void this.agyCli('usage', true)
   }
 
   /** The app's own turn log for the last `days` days (usage page). */

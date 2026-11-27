@@ -41,6 +41,7 @@ function mcpScriptPath(): string {
 }
 
 function forward(e: ManagerEvent): void {
+  host?.onManagerEvent(e)
   if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(IPC.event, e)
 }
 

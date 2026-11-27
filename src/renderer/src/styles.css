@@ -1641,3 +1641,72 @@ body.resizing .sidebar-resize {
   border: 1px solid color-mix(in srgb, var(--danger) 45%, transparent);
   background: color-mix(in srgb, var(--danger) 10%, transparent);
 }
+
+/* usage */
+.settings-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.quota-group {
+  margin-top: 14px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--sidebar);
+}
+.quota-group h3 {
+  margin: 0 0 2px;
+  color: var(--text);
+}
+.quota-bucket {
+  margin-top: 12px;
+}
+.quota-line {
+  display: flex;
+  justify-content: space-between;
+  font-size: 13px;
+}
+.quota-pct {
+  font-weight: 600;
+}
+.quota-pct.empty {
+  color: var(--danger);
+}
+.quota-bar {
+  height: 6px;
+  margin: 5px 0 4px;
+  border-radius: 3px;
+  background: var(--surface-2);
+  overflow: hidden;
+}
+.quota-bar > span {
+  display: block;
+  height: 100%;
+  background: var(--ok);
+}
+.quota-bar.low > span {
+  background: var(--warn);
+}
+.raw-output {
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--sidebar);
+  color: var(--muted);
+}
+.stats-table {
+  width: 100%;
+  margin: 8px 0 14px;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+.stats-table th,
+.stats-table td {
+  padding: 5px 8px;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+}
+.stats-table th {
+  color: var(--faint);
+  font-weight: 500;
+}
