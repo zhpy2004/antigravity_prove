@@ -26,7 +26,8 @@ export function SettingsPage({
   section,
   onSection,
   onClose,
-  configOptions
+  configOptions,
+  loginRequest = 0
 }: {
   api: AgyApi
   host: HostState
@@ -35,6 +36,8 @@ export function SettingsPage({
   onClose: () => void
   /** Last known mode / model / thinking lists (for the new-session defaults). */
   configOptions: ConfigOption[]
+  /** Bumped by the banner's "Log in": the account page opens on the Google login step. */
+  loginRequest?: number
 }): React.JSX.Element {
   const { t } = useI18n()
   return (
@@ -80,7 +83,14 @@ export function SettingsPage({
           aria-labelledby={`settings-tab-${section}`}
         >
           {section === 'general' && <GeneralSection host={host} configOptions={configOptions} />}
-          {section === 'account' && <AccountSection api={api} host={host} />}
+          {section === 'account' && (
+            <AccountSection
+              key={loginRequest}
+              api={api}
+              host={host}
+              startLogin={loginRequest > 0}
+            />
+          )}
           {section === 'usage' && <UsageSection api={api} host={host} />}
           {section === 'agy' && <AgyConfigSection host={host} />}
           {section === 'about' && <AboutSection api={api} host={host} />}

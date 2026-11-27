@@ -73,6 +73,11 @@ export class AgyCli {
     return p
   }
 
+  /** Forget cached answers (e.g. after a logout they no longer describe agy's state). */
+  clearCache(): void {
+    this.cache.clear()
+  }
+
   async changelog(): Promise<string> {
     const c = this.changelogCache
     if (c && this.now() - c.at < CHANGELOG_TTL) return c.text

@@ -44,7 +44,7 @@ export class HostServices {
   constructor(
     private readonly d: {
       settings: AppSettingsStore
-      cli: Pick<AgyCli, 'run' | 'changelog'>
+      cli: Pick<AgyCli, 'run' | 'changelog'> & Partial<Pick<AgyCli, 'clearCache'>>
       broadcast: (e: HostBroadcast) => void
       applyTheme: (theme: AppSettings['theme']) => void
       usageLog?: { read(sinceMs: number): UsageEntry[] }
@@ -63,6 +63,9 @@ export class HostServices {
       restartAgent?: () => Promise<void>
     }
   ) {}
+
+  /** When agy was last seen logged out; older cached answers can't clear that. */
+  private loggedOutAt = 0
 
   /** The Google login running in its own window, if any. */
   private login: { stop(): void } | null = null
@@ -90,6 +93,7 @@ export class HostServices {
   }
 
   setLoggedOut(loggedOut: boolean): void {
+    if (loggedOut) this.loggedOutAt = Date.now()
     if (this.loggedOut === loggedOut) return
     this.loggedOut = loggedOut
     this.d.broadcast({ type: 'agent', info: this.info, loggedOut })
@@ -102,8 +106,9 @@ export class HostServices {
     const result = await this.d.cli.run(cmd, { force })
     this.d.broadcast({ type: 'cli', result })
     if (!result.ok && result.reason === 'logged-out') this.setLoggedOut(true)
-    // agy answering at all means it is logged in (e.g. after a login in a terminal).
-    if (result.ok) this.setLoggedOut(false)
+    // A fresh answer means agy is logged in (e.g. after a login in a terminal). A cached one
+    // from before a logout says nothing about now.
+    if (result.ok && result.fetchedAt >= this.loggedOutAt) this.setLoggedOut(false)
     return result
   }
 
@@ -119,6 +124,7 @@ export class HostServices {
     const acp = this.d.acp?.()
     if (!acp) throw new Error('agy is not running')
     await acp.logout()
+    this.d.cli.clearCache?.() // cached quota / credits are from the old login
     this.setLoggedOut(true)
   }
 

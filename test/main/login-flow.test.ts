@@ -54,7 +54,7 @@ function setup(results: AgyCliResult[]) {
 
 afterEach(() => vi.useRealTimers())
 
-test('opens agy acp --login in its own console window, from the given folder', () => {
+test('opens agy acp --login in a new console window via start (detached alone gives no console)', () => {
   const spawn = vi.fn(() => ({ pid: 42, once: vi.fn() }))
   const kill = vi.fn()
   const w = openLoginWindow({
@@ -63,12 +63,11 @@ test('opens agy acp --login in its own console window, from the given folder', (
     spawn: spawn as never,
     killTree: kill
   })
-  expect(spawn).toHaveBeenCalledWith('C:\\agy.exe', ['acp', '--login'], {
-    cwd: 'C:\\home',
-    detached: true,
-    stdio: 'ignore',
-    windowsHide: false
-  })
+  expect(spawn).toHaveBeenCalledWith(
+    'cmd.exe',
+    ['/d', '/s', '/c', '"start "agy login" /wait "C:\\agy.exe" acp --login"'],
+    { cwd: 'C:\\home', stdio: 'ignore', windowsHide: true, windowsVerbatimArguments: true }
+  )
   w.close()
   expect(kill).toHaveBeenCalledWith(42)
 })
@@ -125,10 +124,66 @@ test('a second click while waiting does not open another window', async () => {
 })
 
 test('any successful read-only answer means agy is logged in (clears a stale banner)', async () => {
-  const t = setup([loggedOut, ok])
+  // the second answer is fresh (fetched after agy reported the logout)
+  const t = setup([loggedOut, { ...ok, fetchedAt: Date.now() + 1000 }])
   await t.host.agyCli('credits')
   expect(t.host.agentInfo().loggedOut).toBe(true)
   await t.host.agyCli('credits')
   expect(t.host.agentInfo().loggedOut).toBe(false)
   expect(t.sent).toContainEqual({ type: 'agent', info: null, loggedOut: false })
+})
+
+test('logging out drops cached answers, and an answer from before the logout never clears it', async () => {
+  const sent: HostBroadcast[] = []
+  const clearCache = vi.fn()
+  // a cached /credits answer fetched before the logout
+  const stale: AgyCliResult = { ...ok, fetchedAt: Date.now() - 10_000 }
+  const run = vi.fn(async () => stale)
+  const host = new HostServices({
+    settings: new AppSettingsStore(join(mkdtempSync(join(tmpdir(), 'login-')), 's.json')),
+    cli: { run, changelog: vi.fn(), clearCache } as never,
+    broadcast: (e) => sent.push(e),
+    applyTheme: () => {},
+    acp: () => ({ logout: async () => {}, authenticate: async () => {} })
+  })
+  await host.logout()
+  expect(clearCache).toHaveBeenCalledTimes(1)
+  await host.agyCli('credits')
+  expect(host.agentInfo().loggedOut).toBe(true)
+  // a fresh answer after the logout does clear it
+  run.mockResolvedValue({ ...ok, fetchedAt: Date.now() + 1 })
+  await host.agyCli('credits')
+  expect(host.agentInfo().loggedOut).toBe(false)
+})
+
+test('AgyCli.clearCache makes the next call ask agy again', async () => {
+  const { AgyCli } = await import('../../src/main/agy/agy-cli')
+  const { EventEmitter } = await import('node:events')
+  const procs: InstanceType<typeof EventEmitter>[] = []
+  const cli = new AgyCli({
+    agyPath: 'a.exe',
+    cwd: 'C:\\h',
+    spawn: (() => {
+      const p = Object.assign(new EventEmitter(), {
+        stdout: new EventEmitter(),
+        stderr: new EventEmitter(),
+        kill: () => true
+      })
+      procs.push(p)
+      setImmediate(() => {
+        p.stdout.emit(
+          'data',
+          Buffer.from('{"command":{"name":"credits","data":{}},"response":""}\n')
+        )
+        p.emit('close', 0)
+      })
+      return p
+    }) as never
+  })
+  await cli.run('credits')
+  await cli.run('credits')
+  expect(procs).toHaveLength(1)
+  cli.clearCache()
+  await cli.run('credits')
+  expect(procs).toHaveLength(2)
 })

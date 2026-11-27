@@ -20,10 +20,19 @@ const LOGIN_TEXT = {
  * Login method, plan and AI credits, all from agy's own interfaces. Log out / switch act on
  * agy for the whole machine, so both go through a confirmation first.
  */
-export function AccountSection({ api, host }: { api: AgyApi; host: HostState }): React.JSX.Element {
+export function AccountSection({
+  api,
+  host,
+  startLogin = false
+}: {
+  api: AgyApi
+  host: HostState
+  /** Opened from the logged-out banner's "Log in": go straight to the Google login step. */
+  startLogin?: boolean
+}): React.JSX.Element {
   const { t } = useI18n()
   const [selected, setSelected] = useState<string | null>(null)
-  const [pending, setPending] = useState<Pending>(null)
+  const [pending, setPending] = useState<Pending>(() => (startLogin ? { kind: 'google' } : null))
   const [error, setError] = useState<string | null>(null)
   const { refreshCli } = host
 

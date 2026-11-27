@@ -132,4 +132,9 @@ test('logged out: a banner with a way to log in, and sending is blocked', async 
   expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled()
   await userEvent.click(within(banner).getByRole('button', { name: 'Log in' }))
   expect(screen.getByRole('tab', { name: 'Account' })).toHaveAttribute('aria-selected', 'true')
+  // straight to the Google login step, not just the page
+  const dialog = screen.getByRole('dialog')
+  expect(dialog).toHaveTextContent(/terminal window/)
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Open login window' }))
+  expect(api.loginWithGoogle).toHaveBeenCalledTimes(1)
 })

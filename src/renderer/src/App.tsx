@@ -55,6 +55,7 @@ function Shell({ api, host }: { api: AgyApi; host: HostState }): React.JSX.Eleme
   const [mode, setMode] = useState<ViewMode>('normal')
   const [page, setPage] = useState<'chat' | 'settings'>('chat')
   const [section, setSection] = useState<SettingsSection>('general')
+  const [loginRequest, setLoginRequest] = useState(0)
   const inSettings = page === 'settings'
   // Start in the preferred transcript view once the settings file has been read.
   const { loaded, settings } = host
@@ -214,6 +215,7 @@ function Shell({ api, host }: { api: AgyApi; host: HostState }): React.JSX.Eleme
                 onClick={() => {
                   setSection('account')
                   setPage('settings')
+                  setLoginRequest((n) => n + 1)
                 }}
               >
                 {t('logIn')}
@@ -228,6 +230,7 @@ function Shell({ api, host }: { api: AgyApi; host: HostState }): React.JSX.Eleme
               onSection={setSection}
               onClose={() => setPage('chat')}
               configOptions={liveOptions ?? cachedOptions}
+              loginRequest={loginRequest}
             />
           ) : view ? (
             <>

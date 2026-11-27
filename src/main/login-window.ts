@@ -15,8 +15,11 @@ interface Proc {
 
 /**
  * agy's own login for client apps ("ACP terminal auth"): `agy acp --login` in a real console.
- * It reads the authorization code from the console itself, never through a pipe, so it gets
- * its own window (detached on Windows = a new console). The code never passes through this app.
+ * It reads the authorization code from the console itself, never through a pipe, so it needs
+ * its own window. `detached` alone gives a console program no console at all on Windows
+ * (DETACHED_PROCESS), so cmd's `start` opens a new console window; `/wait` keeps cmd alive
+ * until agy exits, so closing the tree from cmd also ends agy. The code never passes through
+ * this app.
  */
 export function openLoginWindow(o: {
   agyPath: string
@@ -25,12 +28,11 @@ export function openLoginWindow(o: {
   killTree?: (pid: number) => void
 }): LoginWindow {
   const spawn = o.spawn ?? (nodeSpawn as never)
-  const child = spawn(o.agyPath, ['acp', '--login'], {
-    cwd: o.cwd,
-    detached: true,
-    stdio: 'ignore',
-    windowsHide: false
-  })
+  const child = spawn(
+    'cmd.exe',
+    ['/d', '/s', '/c', `"start "agy login" /wait "${o.agyPath}" acp --login"`],
+    { cwd: o.cwd, stdio: 'ignore', windowsHide: true, windowsVerbatimArguments: true }
+  )
   const done = new Promise<number | null>((resolve) => {
     child.once('exit', (code) => resolve(code))
     child.once('error', () => resolve(null))
