@@ -230,6 +230,7 @@ function Shell({ api, host }: { api: AgyApi; host: HostState }): React.JSX.Eleme
                     api={api}
                     queue={s.queues[view.sessionId] ?? NO_QUEUE}
                     blockedReason={host.agent.loggedOut ? t('loggedOutBody') : undefined}
+                    usage={host.cli.usage}
                   />
                 </div>
               </div>
@@ -240,6 +241,7 @@ function Shell({ api, host }: { api: AgyApi; host: HostState }): React.JSX.Eleme
               initialFolder={welcome.folder}
               configOptions={liveOptions ?? cachedOptions}
               defaults={host.settings.newSession}
+              usage={host.cli.usage}
               onDefaultsChange={(newSession) => void host.updateSettings({ newSession })}
               api={api}
               onCreated={(init, cwd) => {

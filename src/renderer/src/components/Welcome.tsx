@@ -4,6 +4,8 @@ import { folderName, normalizeCwd } from '../../../shared/paths'
 import type { ConfigOption, SessionInit, SessionSummary } from '../../../shared/types'
 import { Icon } from './Icon'
 import { PillMenu } from './PillMenu'
+import { QuotaBanner } from './QuotaHint'
+import type { AgyCliResult } from '../../../shared/agy-cli-data'
 import { useI18n } from '../i18n'
 
 const LAST_FOLDER = 'welcome.lastFolder'
@@ -53,7 +55,8 @@ export function Welcome({
   configOptions = [],
   initialFolder,
   defaults,
-  onDefaultsChange
+  onDefaultsChange,
+  usage
 }: {
   api: AgyApi
   onCreated: (init: SessionInit, cwd: string) => void
@@ -64,6 +67,8 @@ export function Welcome({
   defaults?: Record<string, string>
   /** Saves a pick as the new default; without it picks stay local to this screen. */
   onDefaultsChange?: (next: Record<string, string>) => void
+  /** Latest agy /usage result, for the 0% banner. */
+  usage?: AgyCliResult
 }): React.JSX.Element {
   const [folder, setFolder] = useState<string | null>(
     () => initialFolder ?? readStorage(LAST_FOLDER)
@@ -161,6 +166,12 @@ export function Welcome({
       <div className="column">
         <h1 className="welcome-title">{t('welcomeTitle')}</h1>
         <div className="composer">
+          <QuotaBanner
+            usage={usage}
+            modelName={nameOf('model')}
+            models={model?.options ?? []}
+            onPick={pick('model')}
+          />
           <textarea
             ref={inputRef}
             autoFocus

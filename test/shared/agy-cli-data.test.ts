@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import {
   groupForModel,
+  groupStatus,
   parseConfig,
   parseCredits,
   parseResetIn,
@@ -77,4 +78,9 @@ test('parseResetIn reads "Resets in 147h10m53s" from a quota error', () => {
   )
   expect(parseResetIn('Resets in 5m2s', 0)).toBe((5 * 60 + 2) * 1000)
   expect(parseResetIn('no reset here', 0)).toBeNull()
+})
+
+test('groupStatus picks the tightest bucket', () => {
+  expect(groupStatus(usage.groups[0])).toEqual({ remaining: 0, resetAt: '2026-12-03T10:47:47Z' })
+  expect(groupStatus(usage.groups[1])).toEqual({ remaining: 1, resetAt: null })
 })

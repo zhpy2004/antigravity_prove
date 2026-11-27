@@ -115,3 +115,10 @@ export function parseResetIn(message: string, now: number): number | null {
   const secs = Number(m[1] ?? 0) * 3600 + Number(m[2] ?? 0) * 60 + Number(m[3] ?? 0)
   return now + secs * 1000
 }
+
+/** A group's tightest bucket: its remaining share, and when that bucket resets. */
+export function groupStatus(group: UsageGroup): { remaining: number; resetAt: string | null } {
+  let tight: UsageBucket | undefined
+  for (const b of group.buckets) if (!tight || b.remaining < tight.remaining) tight = b
+  return { remaining: tight?.remaining ?? 1, resetAt: tight?.resetAt ?? null }
+}

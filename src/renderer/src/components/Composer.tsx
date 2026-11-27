@@ -5,6 +5,8 @@ import type { QueuedPrompt, SessionView } from '../../../shared/types'
 import { Icon } from './Icon'
 import { PillMenu } from './PillMenu'
 import { QueueList } from './QueueList'
+import { QuotaBadge, QuotaBanner } from './QuotaHint'
+import type { AgyCliResult } from '../../../shared/agy-cli-data'
 import { useI18n } from '../i18n'
 
 const draftKey = (sessionId: string): string => `draft.${sessionId}`
@@ -41,7 +43,8 @@ export function Composer({
   sessionId,
   api,
   queue,
-  blockedReason
+  blockedReason,
+  usage
 }: {
   view: SessionView
   sessionId: string
@@ -49,6 +52,8 @@ export function Composer({
   queue: QueuedPrompt[]
   /** Set when nothing can be sent (e.g. agy is logged out); shown as the send tooltip. */
   blockedReason?: string
+  /** Latest agy /usage result, for the quota figure and the 0% banner. */
+  usage?: AgyCliResult
 }): React.JSX.Element {
   // Unsent text is kept per session, so switching sessions (or restarting) doesn't lose it.
   const [text, setText] = useState(() => readDraft(sessionId))
@@ -130,8 +135,16 @@ export function Composer({
   const empty = !text.trim()
   const showStop = running && empty
 
+  const modelName = model?.options.find((x) => x.value === model.currentValue)?.name
+
   return (
     <div className="composer">
+      <QuotaBanner
+        usage={usage}
+        modelName={modelName}
+        models={model?.options ?? []}
+        onPick={(value) => void api.setConfig(sessionId, 'model', value)}
+      />
       <QueueList
         sessionId={sessionId}
         items={queue}
@@ -231,9 +244,7 @@ export function Composer({
           {thought && <span className="sub">{nameOf(thought)}</span>}
         </PillMenu>
         <span className="spacer" />
-        <span className="tier-badge" data-control="tier">
-          {view.tierName ?? ''}
-        </span>
+        <QuotaBadge usage={usage} modelName={modelName} fallback={view.tierName} />
         {showStop ? (
           <button
             type="button"

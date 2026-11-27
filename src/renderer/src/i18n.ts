@@ -218,6 +218,11 @@ const en = {
   agyVersion: 'agy version',
   agyPath: 'agy program',
   showChangelog: 'Show agy changelog',
+  // quota hint
+  quotaLeft: 'Quota left in {group}: {pct}%',
+  quotaUsedUpTitle: 'Quota used up',
+  quotaUsedUp: "This model's quota is used up; it resets in {time}.",
+  quotaUsedUpNoTime: "This model's quota is used up.",
   // relative time
   timeNow: 'now',
   timeMinutes: '{n}m',
@@ -422,6 +427,10 @@ const zh: Record<MessageKey, string> = {
   agyVersion: 'agy 版本',
   agyPath: 'agy 程序',
   showChangelog: '查看 agy 更新日志',
+  quotaLeft: '{group} 剩余额度：{pct}%',
+  quotaUsedUpTitle: '额度已用完',
+  quotaUsedUp: '这个模型的额度已用完，{time}后重置。',
+  quotaUsedUpNoTime: '这个模型的额度已用完。',
   timeNow: '刚刚',
   timeMinutes: '{n} 分钟',
   timeHours: '{n} 小时',
