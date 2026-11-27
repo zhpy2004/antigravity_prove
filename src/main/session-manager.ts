@@ -31,6 +31,11 @@ export interface SessionManagerDeps {
   queue: PromptQueue
   nodeExecPath: string
   mcpScriptPath: string
+  /** Optional per-session mode/model memory, re-applied after session/load (session-config.ts). */
+  configStore?: {
+    get(sessionId: string): Record<string, string> | undefined
+    set(sessionId: string, configId: string, value: string): void
+  }
   /** Optional sidebar filter + record of sessions this app created (see session-catalog.ts). */
   catalog?: {
     list(raw: SessionSummary[]): SessionSummary[]
@@ -138,7 +143,9 @@ export class SessionManager extends EventEmitter {
     // Track before the call: agy replays history as session/update while load is in flight.
     this.track(sessionId, cwd, hostKey, prev)
     try {
-      const init = await this.deps.acp.loadSession(sessionId, cwd, [spec], SYSTEM_PROMPT_APPEND)
+      const init = await this.reapplyConfig(
+        await this.deps.acp.loadSession(sessionId, cwd, [spec], SYSTEM_PROMPT_APPEND)
+      )
       if (prev) {
         // Only now retire the old agyhost registration.
         this.byHostKey.delete(prev.hostKey)
@@ -160,8 +167,31 @@ export class SessionManager extends EventEmitter {
     return this.deps.catalog ? this.deps.catalog.list(raw) : raw
   }
 
-  setConfig(sessionId: string, configId: string, value: string): Promise<void> {
-    return this.deps.acp.setConfigOption(sessionId, configId, value)
+  async setConfig(sessionId: string, configId: string, value: string): Promise<void> {
+    await this.deps.acp.setConfigOption(sessionId, configId, value)
+    try {
+      this.deps.configStore?.set(sessionId, configId, value)
+    } catch {
+      /* only means the choice is not restored after a reload */
+    }
+  }
+
+  /** agy reports its defaults after session/load; set the user's remembered choices again. */
+  private async reapplyConfig(init: SessionInit): Promise<SessionInit> {
+    const saved = this.deps.configStore?.get(init.sessionId)
+    if (!saved) return init
+    let options = init.configOptions
+    for (const [id, value] of Object.entries(saved)) {
+      const o = options.find((x) => x.id === id)
+      if (!o || o.currentValue === value || !o.options.some((x) => x.value === value)) continue
+      try {
+        await this.deps.acp.setConfigOption(init.sessionId, id, value)
+        options = options.map((x) => (x.id === id ? { ...x, currentValue: value } : x))
+      } catch {
+        /* keep agy's value; the pill shows what is really in effect */
+      }
+    }
+    return { ...init, configOptions: options }
   }
 
   // ---- turns & queue ----

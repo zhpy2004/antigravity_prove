@@ -64,7 +64,7 @@
    - 部分通过：2（命令审批卡片和"本会话放行"都正常；但这次 agy 写文件没发审批请求，带 diff 的审批卡片没在真机上出现）。
    - **未测：3、4、5**。测试中途订阅额度用完（agy 回 `⚠ Individual quota reached`）。
    - 验收中发现并修了：欢迎页加模式 / 模型选择（之前第一条消息总用默认的 Hydrogen / High）；宿主自己的计划 / 收尾工具行默认隐藏；回合开始 / 结束时刷新侧栏，让新会话出现；截图模式下窗口被遮挡也继续渲染。182 个测试通过。
-   - **未修**：重新打开会话后模型回到 agy 默认（Hydrogen / High），agy 加载会话时不保留模型设置。
+   - 已修（验收后）：重新打开会话后模型回到 agy 默认（Hydrogen / High）。agy 加载会话时不保留模型设置，现在应用把每个会话的选择记在 userData 的 `session-config.json`，加载后重新设置；真机重启验证过（没发 prompt）。
    - **环境坑**：从 Claude Code 沙箱 shell 启动的应用，对 `AppData` 的写入会被重定向，原子写 rename 报 `EXDEV`。验收必须在用户自己的终端里启动应用（`$env:AGY_DEV_CDP_PORT = '9333'; npm run dev`），Claude 可以用 Terminal 面板工具启动它。
 7. **关键取舍**（已写进计划）：
    - M1 只做"会话核心闭环"，界面用固定三栏，自由面板网格放到 M3。
@@ -82,10 +82,9 @@
 - **Task 12 真机验收做了 8 项里的 5 项**（3、4、5 因额度用完未测），详见 `docs/m1-acceptance.md`。
 
 ## Next steps
-1. 修"重新打开会话后模型回到默认值"：应用记住每个会话的模式 / 模型 / 思考强度，加载后重新设置（不耗额度，可以先做）。
-2. 额度恢复后（需用户同意）补测验收第 3、4、5 项，并确认 `session/load` 是否接受 `_meta.antigravity.systemPrompt.append`（加载后的会话里发一条消息，看计划框是否还工作）。
-3. 全部验收通过后决定 `m1` 怎么并回 `main`（superpowers:finishing-a-development-branch）。
-4. 再按 Roadmap 写 M2（Git 层）计划。
+1. 额度恢复后（需用户同意）补测验收第 3、4、5 项，并确认 `session/load` 是否接受 `_meta.antigravity.systemPrompt.append`（加载后的会话里发一条消息，看计划框是否还工作）。
+2. 全部验收通过后决定 `m1` 怎么并回 `main`（superpowers:finishing-a-development-branch）。
+3. 再按 Roadmap 写 M2（Git 层）计划。
 
 ## Key files & references
 - `docs/superpowers/plans/2026-11-26-antigravity-desktop-m1.md`：**M1 实施计划，开工从这里读起**。内含 Global Constraints、Review Focus 和全部任务接口。

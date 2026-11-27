@@ -8,6 +8,7 @@ import { HostBridgeServer } from './bridge/bridge-server'
 import { PromptQueue } from './queue'
 import { SessionManager } from './session-manager'
 import { OwnSessions, classifySessions, readConversationIds } from './session-catalog'
+import { SessionConfigStore } from './session-config'
 import { mkdirSync } from 'fs'
 import { IPC, isAgyMethod } from '../shared/ipc-contract'
 import type { ManagerEvent } from '../shared/types'
@@ -19,6 +20,7 @@ let manager: SessionManager | null = null
 let bridge: HostBridgeServer | null = null
 let queue: PromptQueue | null = null
 let ownSessions: OwnSessions | null = null
+let sessionConfig: SessionConfigStore | null = null
 /** agy's working dir: desktop conversations without a project report it as their cwd. */
 let agyHome = ''
 /** Settles when agy is up (boot or restart); IPC calls wait on it instead of racing it. */
@@ -50,6 +52,7 @@ async function startAgent(): Promise<void> {
     queue,
     nodeExecPath: process.execPath,
     mcpScriptPath: mcpScriptPath(),
+    configStore: sessionConfig ?? undefined,
     catalog: {
       // Directory listing only (ids from file names); conversation contents are never read.
       list: (raw) =>
@@ -95,6 +98,7 @@ async function boot(): Promise<void> {
   agyHome = join(app.getPath('userData'), 'agy-home')
   mkdirSync(agyHome, { recursive: true })
   ownSessions = new OwnSessions(join(app.getPath('userData'), 'own-sessions.json'))
+  sessionConfig = new SessionConfigStore(join(app.getPath('userData'), 'session-config.json'))
   queue = new PromptQueue(join(app.getPath('userData'), 'queue.json'))
   queue.load()
   bridge = new HostBridgeServer((hostKey, tool, args) => {

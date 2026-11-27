@@ -39,7 +39,7 @@
 
 ## 仍未解决的发现
 
-- **重新打开会话后模型回到默认值**：第 1 步会话用的是 Flash / Low，重新加载后显示 Gemini 4 Hydrogen / High。agy 在 `session/load` 后不保留会话的模型设置，下一条消息会静默改用更贵的模型。建议：应用自己记住每个会话的模式 / 模型 / 思考强度，加载后重新设置。
+- ~~**重新打开会话后模型回到默认值**~~ **已修**：agy 在 `session/load` 后报告的是它的默认值（Hydrogen / High），不保留会话的模型设置。现在应用把每个会话的模式 / 模型 / 思考强度记在 `session-config.json`，加载后对不一致的项重新 `set_config_option`。真机验证：在会话里切到 Flash / Low，完全重启应用后重新打开，仍是 Flash / Low（`08-config-restored-after-reload.png`，没有发 prompt）。实际回答用的是哪个模型，要等额度恢复后发一条消息确认。
 - **Default 模式写文件没有审批**：本次写 `out.txt` 没有触发 `session/request_permission`，是 agy 自己的决定，可能和用户的权限设置或目录有关，需要确认。
 - **`session/load` 是否接受 `_meta.antigravity.systemPrompt.append`**：需要在加载后的会话里发一条消息才能判断，等额度恢复。
 
@@ -50,4 +50,4 @@
 ## 待办
 
 1. 额度恢复后补测第 3、4、5 项，并确认 `session/load` 的系统提示词。
-2. 修"重新打开会话后模型回到默认值"。
+2. ~~修"重新打开会话后模型回到默认值"~~（已修）。
