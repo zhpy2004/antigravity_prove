@@ -85,6 +85,9 @@ export class HostServices {
   }
 
   async agyCli(cmd: AgyCliCommand, force = false): Promise<AgyCliResult> {
+    // Anything else would reach agy as a real prompt (quota, history): refuse it.
+    if (!['usage', 'credits', 'config', 'permissions', 'hooks', 'skills'].includes(cmd))
+      throw new Error(`Not a read-only agy command: ${String(cmd)}`)
     const result = await this.d.cli.run(cmd, { force })
     this.d.broadcast({ type: 'cli', result })
     if (!result.ok && result.reason === 'logged-out') this.setLoggedOut(true)

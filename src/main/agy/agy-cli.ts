@@ -12,6 +12,7 @@ import type { AgyCliCommand, AgyCliResult } from '../../shared/agy-cli-data'
 
 interface Proc {
   stdout: { on(ev: 'data', cb: (d: Buffer | string) => void): unknown } | null
+  stderr?: { on(ev: 'data', cb: (d: Buffer | string) => void): unknown } | null
   once(ev: 'close', cb: (code: number | null) => void): unknown
   once(ev: 'error', cb: (e: Error) => void): unknown
   kill(): boolean
@@ -114,6 +115,15 @@ export class AgyCli {
         out += d.toString()
         if (LOGIN_PROMPT.test(out)) {
           // Not logged in: agy would wait for a login. Never hand its URL on as data.
+          finish({ out: '', code: null, loggedOut: true })
+          child.kill()
+        }
+      })
+      // The login prompt may come on either stream; reading stderr also drains it.
+      let err = ''
+      child.stderr?.on('data', (d) => {
+        err += d.toString()
+        if (LOGIN_PROMPT.test(err)) {
           finish({ out: '', code: null, loggedOut: true })
           child.kill()
         }

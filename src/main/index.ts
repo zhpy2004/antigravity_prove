@@ -22,7 +22,9 @@ import { AgyCli } from './agy/agy-cli'
 import { AppSettingsStore } from './app-settings'
 import { HostServices, isHostMethod } from './host-services'
 import { UsageLog } from './usage-log'
-import { shouldNotify } from './notify'
+import { holdUntilDone, shouldNotify } from './notify'
+
+const heldNotifications = new Set<object>()
 import { mkdirSync } from 'fs'
 import { IPC, isAgyMethod } from '../shared/ipc-contract'
 import type { ManagerEvent } from '../shared/types'
@@ -87,6 +89,7 @@ function notify(e: ManagerEvent): void {
     mainWindow.focus()
     host?.activate(e.sessionId)
   })
+  holdUntilDone(note, heldNotifications)
   note.show()
 }
 

@@ -41,3 +41,14 @@ export function shouldNotify(
   }
   return null
 }
+
+/** Keep a shown notification referenced until clicked or closed (a collected one loses its click). */
+export function holdUntilDone(
+  note: { once(ev: string, cb: () => void): unknown },
+  held: Set<object>
+): void {
+  held.add(note)
+  const drop = (): void => void held.delete(note)
+  note.once('click', drop)
+  note.once('close', drop)
+}
