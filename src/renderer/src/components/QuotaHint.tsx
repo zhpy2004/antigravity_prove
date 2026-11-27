@@ -34,10 +34,16 @@ export function QuotaBadge({
 }): React.JSX.Element | null {
   const { t } = useI18n()
   const s = statusFor(usage, modelName)
-  if (!s) return fallback ? <span className="tier-badge">{fallback}</span> : null
+  if (!s)
+    return fallback ? (
+      <span className="tier-badge" data-control="tier">
+        {fallback}
+      </span>
+    ) : null
   const pct = Math.round(s.remaining * 100)
   return (
     <span
+      data-control="tier"
       className={`quota-badge${pct === 0 ? ' empty' : pct < 20 ? ' low' : ''}`}
       aria-label={t('quotaLeft', { group: s.group, pct })}
       title={fallback ? `${fallback} · ${s.group}` : s.group}
