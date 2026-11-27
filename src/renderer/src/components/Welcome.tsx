@@ -1,7 +1,7 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { AgyApi } from '../../../shared/ipc-contract'
-import { folderName } from '../../../shared/paths'
-import type { ConfigOption, SessionInit } from '../../../shared/types'
+import { folderName, normalizeCwd } from '../../../shared/paths'
+import type { ConfigOption, SessionInit, SessionSummary } from '../../../shared/types'
 import { Icon } from './Icon'
 import { PillMenu } from './PillMenu'
 
@@ -23,6 +23,23 @@ function writeStorage(key: string, value: string): void {
     /* ignore */
   }
 }
+/** Project folders of recent sessions, newest first (agy spells one folder several ways). */
+function recentFolders(sessions: SessionSummary[], max = 4): string[] {
+  const latest = new Map<string, { path: string; at: number }>()
+  for (const s of sessions) {
+    if (!s.cwd || s.inProject === false) continue
+    const path = normalizeCwd(s.cwd)
+    const key = path.toLowerCase()
+    const at = s.updatedAt ? Date.parse(s.updatedAt) || 0 : 0
+    const prev = latest.get(key)
+    if (!prev || at > prev.at) latest.set(key, { path, at })
+  }
+  return [...latest.values()]
+    .sort((a, b) => b.at - a.at)
+    .slice(0, max)
+    .map((f) => f.path)
+}
+
 function readChoice(): Record<string, string> {
   try {
     const v = JSON.parse(readStorage(LAST_CONFIG) ?? '{}')
@@ -54,6 +71,24 @@ export function Welcome({
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const inputRef = useRef<HTMLTextAreaElement>(null)
+  const [recent, setRecent] = useState<string[]>([])
+
+  useEffect(() => {
+    let live = true
+    api.listSessions().then(
+      (list) => live && setRecent(recentFolders(list)),
+      () => {} // the sidebar reports list errors
+    )
+    return () => {
+      live = false
+    }
+  }, [api])
+
+  const applyFolder = (path: string): void => {
+    setFolder(path)
+    writeStorage(LAST_FOLDER, path)
+    inputRef.current?.focus()
+  }
 
   const opt = (id: string): ConfigOption | undefined => configOptions.find((o) => o.id === id)
   const valueOf = (id: string): string | undefined => {
@@ -75,10 +110,7 @@ export function Welcome({
 
   const choose = async (): Promise<string | null> => {
     const picked = await api.pickFolder()
-    if (picked) {
-      setFolder(picked)
-      writeStorage(LAST_FOLDER, picked)
-    }
+    if (picked) applyFolder(picked)
     return picked
   }
 
@@ -217,6 +249,26 @@ export function Welcome({
             </button>
           </div>
         </div>
+        {recent.length > 0 && (
+          <div className="recent-folders" role="group" aria-label="Recent folders">
+            {recent.map((path) => {
+              const on = !!folder && normalizeCwd(folder).toLowerCase() === path.toLowerCase()
+              return (
+                <button
+                  type="button"
+                  key={path}
+                  className={`chip${on ? ' on' : ''}`}
+                  aria-pressed={on}
+                  title={path}
+                  onClick={() => applyFolder(path)}
+                >
+                  <Icon name="folder" size={13} />
+                  {folderName(path)}
+                </button>
+              )
+            })}
+          </div>
+        )}
       </div>
     </div>
   )

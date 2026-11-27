@@ -97,6 +97,7 @@ export default function App({ api = window.agy }: { api?: AgyApi }): React.JSX.E
         railOpen={railOpen}
         onToggleRail={view ? () => setRailOpen(!railOpen) : undefined}
         mode={view ? mode : undefined}
+        onCycleMode={() => setMode(nextViewMode)}
       />
       <div className="workspace">
         {sidebarOpen && (

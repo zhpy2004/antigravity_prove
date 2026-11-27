@@ -18,7 +18,8 @@ export function TitleBar({
   onToggleSidebar,
   railOpen,
   onToggleRail,
-  mode
+  mode,
+  onCycleMode
 }: {
   title?: string
   project?: string
@@ -27,6 +28,7 @@ export function TitleBar({
   railOpen?: boolean
   onToggleRail?: () => void
   mode?: ViewMode
+  onCycleMode?: () => void
 }): React.JSX.Element {
   return (
     <header className="titlebar">
@@ -49,9 +51,16 @@ export function TitleBar({
       </div>
       <div className="titlebar-right">
         {mode && (
-          <span className="view-mode" title="Ctrl+O cycles the transcript view">
+          <button
+            type="button"
+            className="view-mode"
+            aria-label={`View: ${MODE_LABEL[mode]}`}
+            title="Transcript view: Normal, Thinking, Verbose (Ctrl+O)"
+            onClick={onCycleMode}
+          >
+            <Icon name="eye" size={14} />
             {MODE_LABEL[mode]}
-          </span>
+          </button>
         )}
         {onToggleRail && (
           <button

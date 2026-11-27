@@ -44,7 +44,8 @@ export function ContextCard({
           <div>
             <button
               type="button"
-              className="link-button"
+              className="chip mono"
+              title="Ask Antigravity to compact the conversation"
               onClick={() => void api.send(sessionId, '/compact')}
             >
               /compact

@@ -203,8 +203,18 @@ pre {
   gap: 8px;
 }
 .view-mode {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 8px;
+  border-radius: 7px;
   font-size: 12px;
   color: var(--faint);
+}
+.view-mode:hover {
+  background: var(--hover);
+  color: var(--text);
 }
 .workspace {
   flex: 1;
@@ -568,15 +578,36 @@ pre {
   background: var(--surface);
   word-break: break-all;
 }
-.diff-old,
-.diff-new {
-  padding: 6px 10px;
+.diff-body {
+  padding: 4px 0;
+  max-height: 360px;
+  overflow: auto;
+  background: var(--sidebar);
 }
-.diff-old {
+.diff-line {
+  display: block;
+  position: relative;
+  padding: 0 10px 0 26px;
+  min-height: 1.5em;
+}
+.diff-line::before {
+  position: absolute;
+  left: 10px;
+  user-select: none;
+}
+.diff-line.del {
   background: var(--diff-del);
 }
-.diff-new {
+.diff-line.del::before {
+  content: '-';
+  color: var(--danger);
+}
+.diff-line.add {
   background: var(--diff-add);
+}
+.diff-line.add::before {
+  content: '+';
+  color: var(--ok);
 }
 
 /* cards in the transcript */
@@ -614,6 +645,35 @@ pre {
   gap: 8px;
   flex-wrap: wrap;
   justify-content: flex-end;
+}
+.card-actions .spacer {
+  flex: 1;
+}
+.card-tool {
+  margin-left: auto;
+  flex: none;
+  font-family: var(--mono);
+  font-size: 11.5px;
+  font-weight: 400;
+  color: var(--faint);
+}
+.card-path {
+  margin-top: -4px;
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  direction: rtl; /* keep the file name visible when the path is cut */
+  text-align: left;
+}
+.permission-card {
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--border-strong));
+}
+.permission-card.resolved {
+  border-color: var(--border);
+  background: transparent;
 }
 .card-result {
   color: var(--muted);
@@ -694,8 +754,53 @@ pre {
   border-radius: 14px 14px 0 0;
   background: var(--sidebar);
   margin: 0 14px;
-  padding: 10px 14px;
+  padding: 6px 14px 14px;
   font-size: 13px;
+}
+.plan-box > .recap:first-child {
+  padding-top: 6px;
+}
+.plan-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: calc(100% + 12px);
+  height: 26px;
+  margin: 0 -6px 4px;
+  padding: 0 6px;
+  border-radius: 7px;
+  color: var(--muted);
+  font-size: 12px;
+  text-align: left;
+}
+.plan-head:hover {
+  color: var(--text);
+}
+.plan-count {
+  flex: none;
+  font-weight: 600;
+}
+.plan-current {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text);
+}
+.plan-meter {
+  margin-left: auto;
+  flex: none;
+  width: 64px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--surface-2);
+  overflow: hidden;
+}
+.plan-meter > span {
+  display: block;
+  height: 100%;
+  background: var(--ok);
+  transition: width 0.3s ease;
 }
 .plan-steps {
   list-style: none;
@@ -737,8 +842,17 @@ pre {
   animation: spin 0.9s linear infinite;
 }
 .recap p {
-  margin: 0 0 8px;
+  display: flex;
+  gap: 8px;
+  margin: 0 0 10px;
   line-height: 1.55;
+}
+.recap-mark {
+  margin-top: 3px;
+  color: var(--ok);
+}
+.recap p:only-child {
+  margin-bottom: 0;
 }
 .recap .card-actions {
   justify-content: flex-start;
@@ -951,6 +1065,46 @@ pre {
   font-size: 26px;
   font-weight: 500;
   letter-spacing: -0.01em;
+}
+.recent-folders {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 14px;
+}
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  max-width: 220px;
+  padding: 0 11px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  color: var(--muted);
+  font-size: 12.5px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.chip:hover {
+  border-color: var(--border-strong);
+  color: var(--text);
+  background: var(--hover);
+}
+.chip.on {
+  border-color: color-mix(in srgb, var(--accent) 55%, transparent);
+  background: var(--accent-soft);
+  color: var(--text);
+}
+.chip.on .icon {
+  color: var(--accent);
+}
+.chip.mono {
+  font-family: var(--mono);
+  font-size: 12px;
+  height: 26px;
 }
 
 /* ---------- session rail ---------- */

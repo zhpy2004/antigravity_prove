@@ -1,6 +1,6 @@
 # 进度记录：Antigravity Desktop
 
-> 最后更新：2026-11-26（Claude Code，第二个会话）。状态：M1 Task 1–11 完成，界面已按 CCD 改版；Task 12 真机验收 8 项里 5 项完成，3 项因 agy 额度用完待补测；全部在分支 `m1`。
+> 最后更新：2026-11-26（Claude Code，第二个会话）。状态：M1 Task 1–11 完成，界面已按 CCD 改版并做了一轮细节打磨；Task 12 真机验收 8 项里 5 项完成，3 项因 agy 额度用完待补测；全部在分支 `m1`。
 > 每完成一个任务或会话结束前，更新本文件的 “Done so far / Current state / Next steps” 三节。
 
 ## Goal
@@ -65,6 +65,7 @@
    - **未测：3、4、5**。测试中途订阅额度用完（agy 回 `⚠ Individual quota reached`）。
    - 验收中发现并修了：欢迎页加模式 / 模型选择（之前第一条消息总用默认的 Hydrogen / High）；宿主自己的计划 / 收尾工具行默认隐藏；回合开始 / 结束时刷新侧栏，让新会话出现；截图模式下窗口被遮挡也继续渲染。182 个测试通过。
    - 已修（验收后）：重新打开会话后模型回到 agy 默认（Hydrogen / High）。agy 加载会话时不保留模型设置，现在应用把每个会话的选择记在 userData 的 `session-config.json`，加载后重新设置；真机重启验证过（没发 prompt）。
+   - 等额度期间的界面打磨（只用预览页截图验证，没发 prompt）：审批卡片标题改成 "Write out.txt" / "Edit a.txt" / "Run command"，路径单独一行、过长时从左边省略；diff 按行显示，-/+ 标记用 CSS 画（复制出来是干净文本），工具行展开也用同一个 diff 组件；计划框加了 "1 of 4 done" 标题、进度条，点标题可折叠（折叠时显示当前步）；recap 前加了对勾；"Working…" 后面显示已用时间；欢迎页输入框下方列出最近的项目文件夹，点一下即选中；标题栏的视图模式（Normal / Thinking / Verbose）变成可点击切换的按钮；右栏的 `/compact` 改成小按钮样式。新增 `test/renderer/polish.test.tsx` 7 个测试，共 195 个通过，typecheck、lint 干净。
    - **环境坑**：从 Claude Code 沙箱 shell 启动的应用，对 `AppData` 的写入会被重定向，原子写 rename 报 `EXDEV`。验收必须在用户自己的终端里启动应用（`$env:AGY_DEV_CDP_PORT = '9333'; npm run dev`），Claude 可以用 Terminal 面板工具启动它。
 7. **关键取舍**（已写进计划）：
    - M1 只做"会话核心闭环"，界面用固定三栏，自由面板网格放到 M3。

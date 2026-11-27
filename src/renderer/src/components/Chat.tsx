@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { AgyApi } from '../../../shared/ipc-contract'
 import type { SessionView, TranscriptItem } from '../../../shared/types'
 import type { ViewMode } from '../store'
@@ -85,11 +85,7 @@ export function Chat({
             Loading session…
           </div>
         )}
-        {view.running && (
-          <div className="working" aria-label="Working">
-            Working…
-          </div>
-        )}
+        {view.running && <Working key={view.sessionId} />}
         {view.exited && (
           <div className="card exited">
             <span>Agent exited</span>
@@ -107,4 +103,23 @@ export function Chat({
       </div>
     </div>
   )
+}
+
+/** "Working… 12s": the counter starts when the indicator appears (one per turn). */
+function Working(): React.JSX.Element {
+  const [seconds, setSeconds] = useState(0)
+  useEffect(() => {
+    const start = Date.now()
+    const t = setInterval(() => setSeconds(Math.floor((Date.now() - start) / 1000)), 1000)
+    return () => clearInterval(t)
+  }, [])
+  return (
+    <div className="working" aria-label="Working">
+      {seconds > 0 ? `Working… ${formatElapsed(seconds)}` : 'Working…'}
+    </div>
+  )
+}
+
+function formatElapsed(s: number): string {
+  return s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${s % 60}s`
 }

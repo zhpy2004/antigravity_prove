@@ -1,15 +1,30 @@
 import type { AgyApi } from '../../../shared/ipc-contract'
-import type { PermissionResolution, TranscriptItem } from '../../../shared/types'
-import { normalizeAgyPath } from '../../../shared/paths'
+import type { AcpToolCall, PermissionResolution, TranscriptItem } from '../../../shared/types'
+import { folderName, normalizeAgyPath } from '../../../shared/paths'
+import { Diff } from './Diff'
 import { Icon } from './Icon'
 
 type PermissionItem = Extract<TranscriptItem, { type: 'permission' }>
+type DiffContent = Extract<NonNullable<AcpToolCall['content']>[number], { type: 'diff' }>
 
 const RESULT: Record<PermissionResolution, string> = {
   allowed: 'Allowed',
   denied: 'Denied',
   cancelled: 'Cancelled',
   auto: 'Allowed automatically'
+}
+
+/** "Write out.txt" / "Edit a.txt" / "Run command" instead of agy's "File C:/long/path". */
+function actionTitle(tc: AcpToolCall, diffs: DiffContent[], path: string | null): string {
+  if (tc.kind === 'execute') return 'Run command'
+  const file = path ? folderName(path) : null
+  if (file) {
+    if (tc.kind === 'edit') return `${diffs.some((d) => d.oldText) ? 'Edit' : 'Write'} ${file}`
+    if (tc.kind === 'read') return `Read ${file}`
+    if (tc.kind === 'delete') return `Delete ${file}`
+    if (tc.kind === 'move') return `Move ${file}`
+  }
+  return tc.title ?? tc.name ?? 'Tool call'
 }
 
 export function PermissionCard({
@@ -22,32 +37,39 @@ export function PermissionCard({
   api: AgyApi
 }): React.JSX.Element {
   const tc = item.params.toolCall
-  const diffs = (tc.content ?? []).filter(
-    (c): c is Extract<typeof c, { type: 'diff' }> => c.type === 'diff'
-  )
+  const diffs = (tc.content ?? []).filter((c): c is DiffContent => c.type === 'diff')
   const command = typeof tc.args?.CommandLine === 'string' ? (tc.args.CommandLine as string) : null
+  const rawPath = diffs[0]?.path ?? tc.locations?.[0]?.path ?? null
+  const path = rawPath ? normalizeAgyPath(rawPath) : null
   const resolve = (choice: 'allow' | 'deny', remember: boolean): void =>
     void api.resolvePermission(sessionId, item.id, choice, remember)
 
   return (
     <div
-      className="card permission-card"
+      className={`card permission-card${item.resolution ? ' resolved' : ''}`}
       data-testid="permission-card"
       role="group"
       aria-label="Permission request"
     >
       <div className="card-head">
-        <Icon name="shield" />
-        <span className="card-title">{tc.title ?? tc.name}</span>
+        <Icon name={tc.kind === 'execute' ? 'terminal' : 'shield'} />
+        <span className="card-title">{actionTitle(tc, diffs, path)}</span>
+        {tc.name && <span className="card-tool">{tc.name}</span>}
       </div>
-      {tc.name && <div className="card-sub">Antigravity wants to run {tc.name}</div>}
+      {path && !command && (
+        <div className="card-path" title={path}>
+          <bdi>{path}</bdi>
+        </div>
+      )}
       {command && <pre className="perm-command">{command}</pre>}
       {diffs.map((d, i) => (
-        <div className="diff" key={i}>
-          <div className="diff-path">{normalizeAgyPath(d.path)}</div>
-          {d.oldText !== undefined && <pre className="diff-old">{d.oldText}</pre>}
-          <pre className="diff-new">{d.newText}</pre>
-        </div>
+        <Diff
+          key={i}
+          path={normalizeAgyPath(d.path)}
+          oldText={d.oldText}
+          newText={d.newText}
+          showPath={diffs.length > 1}
+        />
       ))}
       {item.resolution ? (
         <div className="card-result">{RESULT[item.resolution]}</div>
@@ -56,6 +78,7 @@ export function PermissionCard({
           <button type="button" className="btn danger" onClick={() => resolve('deny', false)}>
             Deny
           </button>
+          <span className="spacer" />
           <button type="button" className="btn" onClick={() => resolve('allow', true)}>
             Allow for this session
           </button>

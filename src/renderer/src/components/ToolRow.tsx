@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { folderName } from '../../../shared/paths'
 import type { ToolItem, ToolKind } from '../../../shared/types'
 import type { ViewMode } from '../store'
+import { Diff } from './Diff'
 import { Icon, type IconName } from './Icon'
 
 const KIND_ICON: Record<ToolKind, IconName> = {
@@ -67,11 +68,7 @@ export function ToolRow({ item, mode }: { item: ToolItem; mode: ViewMode }): Rea
             <pre className="tool-args">{JSON.stringify(item.rawInput, null, 2)}</pre>
           )}
           {item.diffs.map((d, i) => (
-            <div className="diff" key={`${d.path}-${i}`}>
-              <div className="diff-path">{d.path}</div>
-              {d.oldText !== undefined && <pre className="diff-old">{d.oldText}</pre>}
-              <pre className="diff-new">{d.newText}</pre>
-            </div>
+            <Diff key={`${d.path}-${i}`} path={d.path} oldText={d.oldText} newText={d.newText} />
           ))}
           {item.output !== undefined && (
             <pre className="tool-output">
