@@ -13,6 +13,8 @@ export interface HostState {
   /** Latest result per read-only agy command. */
   cli: Partial<Record<AgyCliCommand, AgyCliResult>>
   refreshCli(cmd: AgyCliCommand, force?: boolean): Promise<void>
+  /** Progress of a Google login running in agy's own window (null when none was started). */
+  login?: 'waiting' | 'done' | 'failed' | 'timeout' | null
 }
 
 /** Choices older builds kept in localStorage; moved into the settings file once. */
@@ -49,6 +51,7 @@ export function useHost(api: AgyApi): HostState {
   const [loaded, setLoaded] = useState(false)
   const [agent, setAgent] = useState<HostState['agent']>({ info: null, loggedOut: false })
   const [cli, setCli] = useState<HostState['cli']>({})
+  const [login, setLogin] = useState<HostState['login']>(null)
 
   useEffect(() => {
     let live = true
@@ -56,6 +59,7 @@ export function useHost(api: AgyApi): HostState {
       if (e.type === 'settings') setSettings(e.settings)
       else if (e.type === 'agent') setAgent({ info: e.info, loggedOut: e.loggedOut })
       else if (e.type === 'cli') setCli((prev) => ({ ...prev, [e.result.command]: e.result }))
+      else if (e.type === 'login') setLogin(e.state)
     })
     void (async () => {
       try {
@@ -101,5 +105,5 @@ export function useHost(api: AgyApi): HostState {
     },
     [api]
   )
-  return { settings, loaded, updateSettings, agent, cli, refreshCli }
+  return { settings, loaded, updateSettings, agent, cli, refreshCli, login }
 }

@@ -9,6 +9,9 @@ import type { HostBroadcast } from '../shared/ipc-contract'
 import type { AgentInfo, Attachment, ManagerEvent, Tier } from '../shared/types'
 import type { UsageEntry } from '../shared/usage-summary'
 
+const LOGIN_POLL_MS = 15_000
+const LOGIN_LIMIT_MS = 10 * 60_000
+
 /** IPC methods served here rather than by the SessionManager (see index.ts dispatch). */
 export const HOST_METHODS = [
   'getSettings',
@@ -23,7 +26,8 @@ export const HOST_METHODS = [
   'authSelected',
   'appInfo',
   'saveAttachment',
-  'searchFiles'
+  'searchFiles',
+  'loginWithGoogle'
 ] as const
 export type HostMethod = (typeof HOST_METHODS)[number]
 export const isHostMethod = (m: string): m is HostMethod =>
@@ -53,8 +57,15 @@ export class HostServices {
       appInfo?: { appVersion: string; agyPath: string }
       /** Where pasted attachments are stored (userData/attachments). */
       attachmentsDir?: string
+      /** Opens `agy acp --login` in its own console window (login-window.ts). */
+      openLoginWindow?: () => { done: Promise<number | null>; close(): void }
+      /** Restarts the ACP connection so it picks up a new login. */
+      restartAgent?: () => Promise<void>
     }
   ) {}
+
+  /** The Google login running in its own window, if any. */
+  private login: { stop(): void } | null = null
 
   getSettings(): AppSettings {
     return this.d.settings.get()
@@ -91,6 +102,8 @@ export class HostServices {
     const result = await this.d.cli.run(cmd, { force })
     this.d.broadcast({ type: 'cli', result })
     if (!result.ok && result.reason === 'logged-out') this.setLoggedOut(true)
+    // agy answering at all means it is logged in (e.g. after a login in a terminal).
+    if (result.ok) this.setLoggedOut(false)
     return result
   }
 
@@ -114,6 +127,67 @@ export class HostServices {
     if (!acp) throw new Error('agy is not running')
     await acp.authenticate(methodId)
     this.setLoggedOut(false)
+  }
+
+  /**
+   * Google login the way agy supports it for client apps: `agy acp --login` in its own window,
+   * where the user opens the link and pastes the code. That window stays open as agy's CLI
+   * afterwards, so the app checks the login with the quota-free `/credits` every 15 s; once it
+   * works the window is closed and agy reconnected. 10 minutes at most.
+   */
+  async loginWithGoogle(): Promise<void> {
+    if (this.login || !this.d.openLoginWindow) return
+    const win = this.d.openLoginWindow()
+    let stopped = false
+    let checking = false
+    const stop = (): void => {
+      stopped = true
+      clearInterval(poll)
+      clearTimeout(limit)
+      this.login = null
+    }
+    const loggedIn = async (): Promise<boolean> => {
+      try {
+        return (await this.agyCli('credits', true)).ok
+      } catch {
+        return false
+      }
+    }
+    const succeed = async (): Promise<void> => {
+      stop()
+      win.close()
+      try {
+        await this.d.restartAgent?.()
+      } catch {
+        /* the banner already cleared; a later turn reconnects */
+      }
+      this.d.broadcast({ type: 'login', state: 'done' })
+      void this.agyCli('usage', true).catch(() => {})
+    }
+    const poll = setInterval(() => {
+      if (stopped || checking) return
+      checking = true
+      void loggedIn().then(async (yes) => {
+        checking = false
+        if (yes && !stopped) await succeed()
+      })
+    }, LOGIN_POLL_MS)
+    const limit = setTimeout(() => {
+      if (stopped) return
+      stop()
+      this.d.broadcast({ type: 'login', state: 'timeout' })
+    }, LOGIN_LIMIT_MS)
+    this.login = { stop }
+    this.d.broadcast({ type: 'login', state: 'waiting' })
+    void win.done.then(async () => {
+      if (stopped) return // we closed it after a successful login, or gave up
+      clearInterval(poll)
+      if (await loggedIn()) await succeed()
+      else {
+        stop()
+        this.d.broadcast({ type: 'login', state: 'failed' })
+      }
+    })
   }
 
   /** Only https links (e.g. agy's upgrade page) leave the app. */

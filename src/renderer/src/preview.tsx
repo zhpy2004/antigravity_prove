@@ -295,6 +295,7 @@ const api: AgyApi = {
   async pickFiles() {
     return []
   },
+  loginWithGoogle: ok,
   async searchFiles() {
     return ['src/parser.ts', 'src/tokenizer.ts']
   },

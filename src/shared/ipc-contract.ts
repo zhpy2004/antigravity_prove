@@ -22,6 +22,8 @@ export type HostBroadcast =
   | { type: 'agent'; info: AgentInfo | null; loggedOut: boolean }
   /** A system notification was clicked: bring that session to front. */
   | { type: 'activate'; sessionId: string }
+  /** Google login in its own window: waiting, then done / failed (window closed) / timeout. */
+  | { type: 'login'; state: 'waiting' | 'done' | 'failed' | 'timeout' }
 
 export type AgyMethod =
   | 'newSession'
@@ -51,6 +53,7 @@ export type AgyMethod =
   | 'saveAttachment'
   | 'pickFiles'
   | 'searchFiles'
+  | 'loginWithGoogle'
 
 const METHODS: ReadonlySet<string> = new Set<AgyMethod>([
   'newSession',
@@ -79,7 +82,8 @@ const METHODS: ReadonlySet<string> = new Set<AgyMethod>([
   'appInfo',
   'saveAttachment',
   'pickFiles',
-  'searchFiles'
+  'searchFiles',
+  'loginWithGoogle'
 ])
 
 /** The main process dispatches only these names, so the renderer can't reach arbitrary properties. */
@@ -130,6 +134,8 @@ export interface AgyApi {
   pickFiles(): Promise<string[]>
   /** Relative paths under `cwd` matching `query` (for `@` references). */
   searchFiles(cwd: string, query: string): Promise<string[]>
+  /** Opens agy's own login window (`agy acp --login`) and waits for the login. */
+  loginWithGoogle(): Promise<void>
   /** Local path of a dropped file (preload only, no IPC). */
   pathForFile(file: File): string
   onHost(cb: (e: HostBroadcast) => void): () => void

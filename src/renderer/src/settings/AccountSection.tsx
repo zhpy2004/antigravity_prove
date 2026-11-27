@@ -5,7 +5,16 @@ import type { HostState } from '../host-store'
 import { useI18n } from '../i18n'
 import { ConfirmDialog } from '../components/ConfirmDialog'
 
-type Pending = { kind: 'logout' } | { kind: 'switch'; id: string; name: string } | null
+type Pending = { kind: 'logout' } | { kind: 'google' } | null
+
+/** The one login agy can run interactively for a client app (`agy acp --login`). */
+const GOOGLE = 'oauth-personal'
+const LOGIN_TEXT = {
+  waiting: 'loginWaiting',
+  done: 'loginDone',
+  failed: 'loginFailed',
+  timeout: 'loginTimeout'
+} as const
 
 /**
  * Login method, plan and AI credits, all from agy's own interfaces. Log out / switch act on
@@ -54,6 +63,11 @@ export function AccountSection({ api, host }: { api: AgyApi; host: HostState }):
       )}
 
       <h3>{t('loginMethods')}</h3>
+      {host.login && (
+        <p className="settings-note login-status" role="status">
+          {t(LOGIN_TEXT[host.login])}
+        </p>
+      )}
       <ul className="auth-list" aria-label={t('loginMethods')}>
         {(info?.authMethods ?? []).map((m) => (
           <li key={m.id} className="settings-row">
@@ -63,15 +77,18 @@ export function AccountSection({ api, host }: { api: AgyApi; host: HostState }):
             </span>
             {m.id === selected && !host.agent.loggedOut ? (
               <span className="badge">{t('current')}</span>
-            ) : (
+            ) : m.id === GOOGLE ? (
               <button
                 type="button"
                 className="btn"
                 aria-label={`${t('useThis')}: ${m.name}`}
-                onClick={() => setPending({ kind: 'switch', id: m.id, name: m.name })}
+                disabled={host.login === 'waiting'}
+                onClick={() => setPending({ kind: 'google' })}
               >
                 {t('useThis')}
               </button>
+            ) : (
+              <span className="settings-note">{t('setUpInCli')}</span>
             )}
           </li>
         ))}
@@ -129,17 +146,14 @@ export function AccountSection({ api, host }: { api: AgyApi; host: HostState }):
           onConfirm={() => void run(() => api.logout())}
         />
       )}
-      {pending?.kind === 'switch' && (
+      {pending?.kind === 'google' && (
         <ConfirmDialog
-          title={t('switchTitle')}
-          message={t('switchConfirm', { name: pending.name })}
-          confirmLabel={t('switch')}
+          title={t('googleLoginTitle')}
+          message={t('googleLoginConfirm')}
+          confirmLabel={t('openLoginWindow')}
           cancelLabel={t('cancel')}
           onCancel={() => setPending(null)}
-          onConfirm={() => {
-            const id = pending.id
-            void run(() => api.authenticate(id))
-          }}
+          onConfirm={() => void run(() => api.loginWithGoogle())}
         />
       )}
     </div>

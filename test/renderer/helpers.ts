@@ -64,6 +64,7 @@ export function fakeApi(): AgyApi & { [K in keyof AgyApi]: ReturnType<typeof vi.
     })),
     pickFiles: vi.fn(async () => []),
     searchFiles: vi.fn(async () => []),
+    loginWithGoogle: vi.fn(async () => {}),
     pathForFile: vi.fn((f: File) => `C:\\drop\\${f.name}`),
     onHost: vi.fn(() => () => {})
   } as never

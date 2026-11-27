@@ -232,6 +232,17 @@ const en = {
   removeAttachment: 'Remove attachment',
   attachFiles: 'Attach files',
   attachmentCount: '{count} attachments',
+  // terminal login
+  setUpInCli: 'Set this up in the agy command line',
+  googleLoginTitle: 'Log in with Google',
+  googleLoginConfirm:
+    "A terminal window opens with agy's own login. Open the link it shows, sign in, and paste the code back into that window. This app notices when you're logged in and closes the window. The login applies to every place on this computer that uses agy.",
+  openLoginWindow: 'Open login window',
+  loginWaiting:
+    'Finish signing in in the terminal window that opened. This page continues by itself.',
+  loginDone: 'Signed in.',
+  loginFailed: "The login window was closed and the sign-in wasn't finished.",
+  loginTimeout: 'Stopped waiting after 10 minutes. If you finish signing in, restart the app.',
   // relative time
   timeNow: 'now',
   timeMinutes: '{n}m',
@@ -447,6 +458,15 @@ const zh: Record<MessageKey, string> = {
   removeAttachment: '移除附件',
   attachFiles: '添加文件',
   attachmentCount: '{count} 个附件',
+  setUpInCli: '请在 agy 命令行里设置',
+  googleLoginTitle: '用 Google 登录',
+  googleLoginConfirm:
+    '会打开一个终端窗口运行 agy 自己的登录。打开窗口里显示的链接登录，再把授权码粘贴回那个窗口。应用会自动发现登录完成并关闭窗口。登录对本机所有使用 agy 的地方生效。',
+  openLoginWindow: '打开登录窗口',
+  loginWaiting: '请在弹出的终端窗口里完成登录，这里会自动继续。',
+  loginDone: '已登录。',
+  loginFailed: '登录窗口已关闭，登录没有完成。',
+  loginTimeout: '已等待 10 分钟，停止检查。如果之后完成了登录，请重启应用。',
   timeNow: '刚刚',
   timeMinutes: '{n} 分钟',
   timeHours: '{n} 小时',

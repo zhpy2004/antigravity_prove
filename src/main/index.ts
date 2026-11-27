@@ -23,6 +23,7 @@ import { AppSettingsStore } from './app-settings'
 import { HostServices, isHostMethod } from './host-services'
 import { UsageLog } from './usage-log'
 import { holdUntilDone, shouldNotify } from './notify'
+import { openLoginWindow } from './login-window'
 
 const heldNotifications = new Set<object>()
 import { mkdirSync } from 'fs'
@@ -174,7 +175,9 @@ async function boot(): Promise<void> {
     openExternal: (url) => shell.openExternal(url),
     authSettingsFile: join(app.getPath('home'), '.gemini', 'settings.json'),
     appInfo: { appVersion: app.getVersion(), agyPath: found.path },
-    attachmentsDir: join(app.getPath('userData'), 'attachments')
+    attachmentsDir: join(app.getPath('userData'), 'attachments'),
+    openLoginWindow: () => openLoginWindow({ agyPath: found.path, cwd: agyHome }),
+    restartAgent: () => restartAgent()
   })
   queue = new PromptQueue(join(app.getPath('userData'), 'queue.json'))
   queue.load()

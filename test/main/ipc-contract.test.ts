@@ -28,7 +28,8 @@ test('whitelisted methods pass', () => {
     'appInfo',
     'saveAttachment',
     'pickFiles',
-    'searchFiles'
+    'searchFiles',
+    'loginWithGoogle'
   ])
     expect(isAgyMethod(m)).toBe(true)
 })

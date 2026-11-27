@@ -45,9 +45,9 @@ test('lists agy login methods and marks the one in use', async () => {
   ])
   expect(within(rows[0]).getByText('Current')).toBeInTheDocument()
   expect(within(rows[0]).queryByRole('button', { name: /Use this/ })).toBeNull()
-  expect(
-    within(rows[2]).getByRole('button', { name: 'Use this: Gemini API key' })
-  ).toBeInTheDocument()
+  // agy's own interactive login only covers Google; the others are set up in agy itself
+  expect(within(rows[2]).queryByRole('button')).toBeNull()
+  expect(within(rows[2]).getByText('Set this up in the agy command line')).toBeInTheDocument()
 })
 
 test('plan from the last session, with an upgrade link and when it was seen', async () => {
@@ -89,13 +89,30 @@ test('log out asks first; cancel does nothing, confirm logs out', async () => {
   expect(api.logout).toHaveBeenCalledTimes(1)
 })
 
-test('switching the login method asks first, then starts agy sign-in', async () => {
-  const api = await openAccount()
-  await userEvent.click(await screen.findByRole('button', { name: 'Use this: Gemini API key' }))
+test("Google login opens agy's own login window after asking first, and shows its progress", async () => {
+  const api = accountApi()
+  api.agentInfo.mockResolvedValue({ info: INFO, loggedOut: true })
+  const subs: ((e: HostBroadcast) => void)[] = []
+  api.onHost.mockImplementation((cb: (e: HostBroadcast) => void) => {
+    subs.push(cb)
+    return () => {}
+  })
+  const push = (e: HostBroadcast): void => act(() => subs.forEach((cb) => cb(e)))
+  await openAccount(api)
+  await userEvent.click(await screen.findByRole('button', { name: 'Use this: Log in with Google' }))
   const dialog = screen.getByRole('dialog')
-  expect(dialog).toHaveTextContent(/Gemini API key/)
-  await userEvent.click(within(dialog).getByRole('button', { name: 'Switch' }))
-  expect(api.authenticate).toHaveBeenCalledWith('gemini-api-key')
+  expect(dialog).toHaveTextContent(/terminal window/)
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Open login window' }))
+  expect(api.loginWithGoogle).toHaveBeenCalledTimes(1)
+  expect(api.authenticate).not.toHaveBeenCalled()
+  push({ type: 'login', state: 'waiting' })
+  expect(screen.getByRole('status')).toHaveTextContent(/Finish signing in in the terminal window/)
+  push({ type: 'login', state: 'done' })
+  expect(screen.getByRole('status')).toHaveTextContent('Signed in.')
+  push({ type: 'login', state: 'failed' })
+  expect(screen.getByRole('status')).toHaveTextContent(/wasn't finished/)
+  push({ type: 'login', state: 'timeout' })
+  expect(screen.getByRole('status')).toHaveTextContent(/Stopped waiting/)
 })
 
 test('logged out: a banner with a way to log in, and sending is blocked', async () => {
