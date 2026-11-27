@@ -78,6 +78,7 @@ export function AskCard({
           </fieldset>
         )
       })}
+      {item.deferred && !done && <div className="card-sub ask-deferred">{t('askDeferred')}</div>}
       {done ? (
         <div className="card-result">
           {item.answers === 'cancelled' ? t('cancelled') : t('answered')}

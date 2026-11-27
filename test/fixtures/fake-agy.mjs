@@ -147,6 +147,22 @@ const scripts = {
     mcp.kill()
     return 'end_turn'
   },
+  // Like a real model after the host defers: logs what ask_choices returned, ends the turn.
+  async 'ask-then-end'(sessionId) {
+    const mcp = startMcp(sessions.get(sessionId).mcpServers[0])
+    await mcp.init()
+    const questions = [{ question: 'Red or Blue?', options: [{ label: 'Red' }, { label: 'Blue' }] }]
+    if (!(await permissionFor(sessionId, 'mcp_agyhost_ask_choices', { questions })))
+      return 'end_turn'
+    const answer = await mcp.callTool('ask_choices', { questions })
+    if (LOG)
+      appendFileSync(
+        LOG,
+        JSON.stringify({ method: 'fake/ask_result', params: answer.result }) + '\n'
+      )
+    mcp.kill()
+    return 'end_turn'
+  },
   async 'ask-then-hang'(sessionId) {
     const mcp = startMcp(sessions.get(sessionId).mcpServers[0])
     await mcp.init()

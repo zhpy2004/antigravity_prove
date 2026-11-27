@@ -59,7 +59,7 @@ const TOOLS = [
   {
     name: 'ask_choices',
     description:
-      'Ask the user 1-4 multiple-choice questions when you are blocked on a decision only they can make. Blocks until they answer; returns {"answers":{...}} keyed by question text, or {"cancelled":true}.',
+      'Ask the user 1-4 multiple-choice questions when you are blocked on a decision only they can make. Waits up to about 2.5 minutes; returns {"answers":{...}} keyed by question text, {"cancelled":true}, or {"deferred":true} if the user has not answered yet. On "deferred", end your turn without guessing: the answer will arrive as the user\'s next message.',
     inputSchema: {
       type: 'object',
       properties: {

@@ -115,6 +115,8 @@ export type HostEvent =
   | { kind: 'wrapup'; recap: string; actions: WrapUpAction[] }
   | { kind: 'ask'; askId: string; questions: AskQuestion[] }
   | { kind: 'ask_resolved'; askId: string; answers: AskAnswers | 'cancelled' }
+  /** Not answered within the in-turn wait: the turn goes on without it, the card stays open. */
+  | { kind: 'ask_deferred'; askId: string }
   | { kind: 'permission'; requestKey: string; params: RequestPermissionParams }
   | { kind: 'permission_resolved'; requestKey: string; resolution: PermissionResolution }
   | { kind: 'agent_exit'; code: number | null }
@@ -144,7 +146,14 @@ export type TranscriptItem =
       params: RequestPermissionParams
       resolution?: PermissionResolution
     }
-  | { type: 'ask'; id: string; questions: AskQuestion[]; answers?: AskAnswers | 'cancelled' }
+  | {
+      type: 'ask'
+      id: string
+      questions: AskQuestion[]
+      answers?: AskAnswers | 'cancelled'
+      /** The turn moved on; answering sends the answer as a new message. */
+      deferred?: boolean
+    }
   | { type: 'notice'; id: string; text: string }
 export interface SessionView {
   sessionId: string

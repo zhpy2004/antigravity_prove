@@ -103,6 +103,8 @@ const en = {
   question: 'Question',
   questions: '{count} questions',
   answered: 'Answered',
+  askDeferred:
+    'The agent stopped waiting and ended its turn. Your answer will be sent as a new message.',
   submit: 'Submit',
   // rail
   sessionRail: 'Session rail',
@@ -222,6 +224,7 @@ const zh: Record<MessageKey, string> = {
   question: '问题',
   questions: '{count} 个问题',
   answered: '已回答',
+  askDeferred: 'Agent 已停止等待并结束了本回合。你的回答会作为一条新消息发给它。',
   submit: '提交',
   sessionRail: '会话右栏',
   context: '上下文',

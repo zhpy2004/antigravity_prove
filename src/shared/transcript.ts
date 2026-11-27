@@ -195,6 +195,8 @@ export function applyHostEvent(v: SessionView, e: HostEvent): SessionView {
       return { ...v, items: [...v.items, { type: 'ask', id: e.askId, questions: e.questions }] }
     case 'ask_resolved':
       return patchItem(v, e.askId, 'ask', { answers: e.answers })
+    case 'ask_deferred':
+      return patchItem(v, e.askId, 'ask', { deferred: true })
     case 'permission':
       return {
         ...v,

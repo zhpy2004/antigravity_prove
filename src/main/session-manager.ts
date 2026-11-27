@@ -42,9 +42,34 @@ export interface SessionManagerDeps {
     list(raw: SessionSummary[]): SessionSummary[]
     recordOwn(sessionId: string): void
   }
+  /** How long ask_choices waits in-turn before deferring (default ASK_WAIT_MS). */
+  askWaitMs?: number
 }
 
 type AskResult = { answers: AskAnswers } | { cancelled: true }
+
+/**
+ * agy 1.5.9 cuts every MCP tool call off after 3 minutes (not configurable; measured
+ * 2026-11-27). ask_choices therefore waits 2.5 minutes in-turn; after that the tool returns
+ * DEFERRED, the model ends its turn, the card stays open, and a late answer is sent as the
+ * user's next message.
+ */
+export const ASK_WAIT_MS = 150_000
+const DEFERRED = {
+  deferred: true,
+  note:
+    'The user has not answered yet. The question stays open in the app. End your turn now ' +
+    "without guessing or asking again in text; the user's answer will arrive as their next message."
+}
+
+/** The message a late answer is sent as. */
+export function formatAskAnswers(questions: AskQuestion[], answers: AskAnswers): string {
+  const lines = questions.map((q) => {
+    const a = answers[q.question]
+    return `- ${q.question} → ${Array.isArray(a) ? a.join(', ') : (a ?? '')}`
+  })
+  return ['My answers to your earlier question:', ...lines].join('\n')
+}
 
 interface SessionState {
   sessionId: string
@@ -57,6 +82,8 @@ interface SessionState {
     { params: RequestPermissionParams; resolve: (o: PermissionOutcome) => void }
   >
   pendingAsks: Map<string, (r: AskResult) => void>
+  /** Asks whose tool call already returned DEFERRED: still open, answered by a new message. */
+  deferredAsks: Map<string, AskQuestion[]>
   sendNowId: string | null
   /** Esc was pressed this turn: never auto-continue the queue, whatever stopReason agy reports. */
   cancelRequested: boolean
@@ -285,11 +312,20 @@ export class SessionManager extends EventEmitter {
 
   answerAsk(sessionId: string, askId: string, answers: AskAnswers): void {
     const s = this.sessions.get(sessionId)
-    const resolve = s?.pendingAsks.get(askId)
-    if (!s || !resolve) return
-    s.pendingAsks.delete(askId)
-    resolve({ answers })
+    if (!s) return
+    const resolve = s.pendingAsks.get(askId)
+    if (resolve) {
+      s.pendingAsks.delete(askId)
+      resolve({ answers })
+      this.emitHost(sessionId, { kind: 'ask_resolved', askId, answers })
+      return
+    }
+    const questions = s.deferredAsks.get(askId)
+    if (!questions) return
+    s.deferredAsks.delete(askId)
     this.emitHost(sessionId, { kind: 'ask_resolved', askId, answers })
+    // Queued if a turn is running (or agy is gone), like any other message.
+    this.send(sessionId, formatAskAnswers(questions, answers))
   }
 
   // ---- bridge (agyhost MCP → host) ----
@@ -324,9 +360,20 @@ export class SessionManager extends EventEmitter {
           (Array.isArray(args.questions) ? args.questions : []) as AskQuestion[]
         )
         const askId = randomUUID()
-        const result = new Promise<AskResult>((resolve) => s.pendingAsks.set(askId, resolve))
+        const answered = new Promise<AskResult>((resolve) => s.pendingAsks.set(askId, resolve))
         this.emitHost(s.sessionId, { kind: 'ask', askId, questions })
-        return result
+        let timer: ReturnType<typeof setTimeout> | undefined
+        const waited = new Promise<'waited'>((resolve) => {
+          timer = setTimeout(() => resolve('waited'), this.deps.askWaitMs ?? ASK_WAIT_MS)
+        })
+        const first = await Promise.race([answered, waited])
+        clearTimeout(timer)
+        // Answered or cancelled in the meantime (even right at the deadline): report that.
+        if (first !== 'waited' || !s.pendingAsks.has(askId)) return answered
+        s.pendingAsks.delete(askId)
+        s.deferredAsks.set(askId, questions)
+        this.emitHost(s.sessionId, { kind: 'ask_deferred', askId })
+        return DEFERRED
       }
       default:
         throw new Error(`unknown tool: ${tool}`)
@@ -356,6 +403,7 @@ export class SessionManager extends EventEmitter {
       allow: prev?.allow ?? new Set(),
       pendingPerms: new Map(),
       pendingAsks: new Map(),
+      deferredAsks: new Map(),
       sendNowId: null,
       cancelRequested: false,
       fromQueue: null,
