@@ -1,6 +1,6 @@
 # 进度记录：Antigravity Desktop
 
-> 最后更新：2026-11-26（Claude Code，第二个会话）。状态：M1 Task 1–11 已实现、审查发现全部修复、界面已按 CCD 改版，全部在分支 `m1`；Task 12 真机验收未做（需用户同意）。
+> 最后更新：2026-11-26（Claude Code，第二个会话）。状态：M1 Task 1–11 完成，界面已按 CCD 改版；Task 12 真机验收 8 项里 5 项完成，3 项因 agy 额度用完待补测；全部在分支 `m1`。
 > 每完成一个任务或会话结束前，更新本文件的 “Done so far / Current state / Next steps” 三节。
 
 ## Goal
@@ -59,7 +59,14 @@
    - **之后加了真实窗口截图**（用户指出窗口不在前台也应该能截）：开发模式下设置 `AGY_DEV_CDP_PORT` 会在 127.0.0.1 上开 DevTools 协议端口，`scripts/dev-shot.mjs` 通过它截图，窗口在后台也行，还能切到预览页、指定窗口大小和深浅色。正式包里不会开这个端口。
    - 用截图看过真实窗口和预览页（运行中 / 回合结束 / 浅色），据此又修了：侧栏加载中显示 "Loading sessions…"；文件类工具行显示 "Read hello.txt" / "Edit out.txt"，不再是 agy 的 "File /C:/很长的路径"；细滚动条；输入框聚焦边框改得更克制。177 个测试通过，typecheck、lint 干净。
    - 截图只拍得到网页内容；右上角的最小化 / 最大化 / 关闭按钮是 Windows 自己画的，拍不进去。
-5. **关键取舍**（已写进计划）：
+6. **Task 12 真机验收（用户同意后做）**，结果见 `docs/m1-acceptance.md`，截图在 `docs/m1-acceptance/`：
+   - 通过：1（计划框推进、工具行逐个出现、recap）、6（队列跨应用重启保留）、7（杀 agy → Agent exited → Restart 恢复会话和队列）、8（侧栏打开会话完整回放）。
+   - 部分通过：2（命令审批卡片和"本会话放行"都正常；但这次 agy 写文件没发审批请求，带 diff 的审批卡片没在真机上出现）。
+   - **未测：3、4、5**。测试中途订阅额度用完（agy 回 `⚠ Individual quota reached`）。
+   - 验收中发现并修了：欢迎页加模式 / 模型选择（之前第一条消息总用默认的 Hydrogen / High）；宿主自己的计划 / 收尾工具行默认隐藏；回合开始 / 结束时刷新侧栏，让新会话出现；截图模式下窗口被遮挡也继续渲染。182 个测试通过。
+   - **未修**：重新打开会话后模型回到 agy 默认（Hydrogen / High），agy 加载会话时不保留模型设置。
+   - **环境坑**：从 Claude Code 沙箱 shell 启动的应用，对 `AppData` 的写入会被重定向，原子写 rename 报 `EXDEV`。验收必须在用户自己的终端里启动应用（`$env:AGY_DEV_CDP_PORT = '9333'; npm run dev`），Claude 可以用 Terminal 面板工具启动它。
+7. **关键取舍**（已写进计划）：
    - M1 只做"会话核心闭环"，界面用固定三栏，自由面板网格放到 M3。
    - 队列持久化用原子写 JSON 文件，不用 SQLite，避免在 Windows 上给 Electron 重编译原生模块。
    - 注入的 MCP 服务器名为 `agyhost`。agy 侧看到的工具名是 `mcp_agyhost_update_plan`、`mcp_agyhost_wrap_up`、`mcp_agyhost_ask_choices`，这三个由宿主自动放行。
@@ -72,12 +79,12 @@
 - 计划外补充：HostEvent 新增 `turn_error`；SessionManager 新增 `queueList`、`handleBridgeCall`；`HostBridgeServer` 新增 `url` getter；QueuedPrompt / QueueOp / ManagerEvent 类型移到 `src/shared/types.ts`；主进程加了 IPC 发送方校验和 `will-navigate` 拦截；IPC 调用会等 agy 启动/重启完成。
 - `src/main/index.ts`（Electron 胶水层）没有单元测试，只靠冒烟启动验证。
 - 审查修复后新增的行为：已打开的会话在侧栏点击只切换、不重新加载；会话正在运行时主进程拒绝重新加载它；agy 退出后发的消息进队列；Restart 会把已打开的会话清空重载；去掉了默认菜单。
-- **Task 12 真机验收没做**：会消耗 agy 额度，必须先征得用户同意。
+- **Task 12 真机验收做了 8 项里的 5 项**（3、4、5 因额度用完未测），详见 `docs/m1-acceptance.md`。
 
 ## Next steps
-1. 用户先自己看一下界面（`npm run dev`）。
-2. 征得用户同意后做 **Task 12 真机验收**（计划里 8 项，结果记到 `docs/m1-acceptance.md`），顺带确认：`session/load` 是否接受 `_meta.antigravity.systemPrompt.append`；ask_choices 挂 6 分钟后能否交回答案；界面目视效果。
-3. 验收通过后决定 `m1` 怎么并回 `main`（superpowers:finishing-a-development-branch）。
+1. 修"重新打开会话后模型回到默认值"：应用记住每个会话的模式 / 模型 / 思考强度，加载后重新设置（不耗额度，可以先做）。
+2. 额度恢复后（需用户同意）补测验收第 3、4、5 项，并确认 `session/load` 是否接受 `_meta.antigravity.systemPrompt.append`（加载后的会话里发一条消息，看计划框是否还工作）。
+3. 全部验收通过后决定 `m1` 怎么并回 `main`（superpowers:finishing-a-development-branch）。
 4. 再按 Roadmap 写 M2（Git 层）计划。
 
 ## Key files & references
