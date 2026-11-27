@@ -8,6 +8,7 @@ import type { PromptQueue } from './queue'
 import type {
   AcpSessionUpdate,
   AskAnswers,
+  ConfigOption,
   AskQuestion,
   HostEvent,
   ManagerEvent,
@@ -73,6 +74,13 @@ const LABEL_MAX = 24
  * the host-side prompt queue, permission routing and the agyhost bridge calls.
  * Emits 'event' with a ManagerEvent for the renderer.
  */
+/** Order to apply config in: the model changes which thinking levels are offered. */
+const CONFIG_ORDER = ['model', 'thought_level', 'mode']
+const configOrder = (id: string): number => {
+  const i = CONFIG_ORDER.indexOf(id)
+  return i < 0 ? CONFIG_ORDER.length : i
+}
+
 export class SessionManager extends EventEmitter {
   private sessions = new Map<string, SessionState>()
   private byHostKey = new Map<string, string>() // hostKey → sessionId
@@ -167,13 +175,19 @@ export class SessionManager extends EventEmitter {
     return this.deps.catalog ? this.deps.catalog.list(raw) : raw
   }
 
-  async setConfig(sessionId: string, configId: string, value: string): Promise<void> {
-    await this.deps.acp.setConfigOption(sessionId, configId, value)
+  /** Returns agy's updated option list (a model switch changes the thinking levels). */
+  async setConfig(
+    sessionId: string,
+    configId: string,
+    value: string
+  ): Promise<ConfigOption[] | undefined> {
+    const options = await this.deps.acp.setConfigOption(sessionId, configId, value)
     try {
       this.deps.configStore?.set(sessionId, configId, value)
     } catch {
       /* only means the choice is not restored after a reload */
     }
+    return options
   }
 
   /** agy reports its defaults after session/load; set the user's remembered choices again. */
@@ -181,12 +195,16 @@ export class SessionManager extends EventEmitter {
     const saved = this.deps.configStore?.get(init.sessionId)
     if (!saved) return init
     let options = init.configOptions
-    for (const [id, value] of Object.entries(saved)) {
+    // Model first: it decides which thinking levels exist. Each answer from agy replaces the
+    // list, so a level the new model doesn't offer is skipped instead of refused.
+    const ids = Object.keys(saved).sort((a, b) => configOrder(a) - configOrder(b))
+    for (const id of ids) {
+      const value = saved[id]
       const o = options.find((x) => x.id === id)
       if (!o || o.currentValue === value || !o.options.some((x) => x.value === value)) continue
       try {
-        await this.deps.acp.setConfigOption(init.sessionId, id, value)
-        options = options.map((x) => (x.id === id ? { ...x, currentValue: value } : x))
+        const next = await this.deps.acp.setConfigOption(init.sessionId, id, value)
+        options = next ?? options.map((x) => (x.id === id ? { ...x, currentValue: value } : x))
       } catch {
         /* keep agy's value; the pill shows what is really in effect */
       }

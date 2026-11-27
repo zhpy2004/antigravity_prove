@@ -4,15 +4,33 @@
   "agentCapabilities": {
     "loadSession": true,
     "promptCapabilities": { "image": true, "audio": false, "embeddedContext": true },
-    "sessionCapabilities": { "resume": {}, "close": {}, "load": {}, "list": {}, "additionalDirectories": {} },
+    "sessionCapabilities": {
+      "resume": {},
+      "close": {},
+      "load": {},
+      "list": {},
+      "additionalDirectories": {}
+    },
     "auth": { "logout": {} },
     "_meta": { "antigravity": { "tier": true, "systemPrompt": { "append": true } } }
   },
   "agentInfo": { "name": "Antigravity ACP Server", "version": "1.5.9" },
   "authMethods": [
-    { "id": "oauth-personal", "name": "Log in with Google", "description": "Log in with your Google account" },
-    { "id": "oauth-business", "name": "Log in with Gemini Enterprise", "description": "Log in with your Gemini Enterprise account" },
-    { "id": "gemini-api-key", "name": "Gemini API key", "description": "Use an API key with Gemini Developer API" },
+    {
+      "id": "oauth-personal",
+      "name": "Log in with Google",
+      "description": "Log in with your Google account"
+    },
+    {
+      "id": "oauth-business",
+      "name": "Log in with Gemini Enterprise",
+      "description": "Log in with your Gemini Enterprise account"
+    },
+    {
+      "id": "gemini-api-key",
+      "name": "Gemini API key",
+      "description": "Use an API key with Gemini Developer API"
+    },
     {
       "id": "agent-platform",
       "name": "Gemini Enterprise Agent Platform",
@@ -21,7 +39,11 @@
   ],
   "sessionNewMeta": {
     "antigravity": {
-      "tier": { "name": "Antigravity Starter Quota", "id": "g1-plus-tier", "upgradeUri": "https://antigravity.google/g1-upgrade" }
+      "tier": {
+        "name": "Antigravity Starter Quota",
+        "id": "g1-plus-tier",
+        "upgradeUri": "https://antigravity.google/g1-upgrade"
+      }
     }
   }
 }

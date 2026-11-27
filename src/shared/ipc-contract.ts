@@ -1,5 +1,6 @@
 import type {
   AskAnswers,
+  ConfigOption,
   ManagerEvent,
   QueueOp,
   QueuedPrompt,
@@ -59,7 +60,8 @@ export interface AgyApi {
     remember: boolean
   ): Promise<void>
   answerAsk(id: string, askId: string, answers: AskAnswers): Promise<void>
-  setConfig(id: string, configId: string, value: string): Promise<void>
+  /** agy's updated option list, when it sends one. */
+  setConfig(id: string, configId: string, value: string): Promise<ConfigOption[] | undefined>
   queueOp(op: QueueOp): Promise<void>
   queueList(id: string): Promise<QueuedPrompt[]>
   pickFolder(): Promise<string | null>

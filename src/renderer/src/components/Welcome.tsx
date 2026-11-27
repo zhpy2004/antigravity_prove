@@ -8,7 +8,8 @@ import { useI18n } from '../i18n'
 
 const LAST_FOLDER = 'welcome.lastFolder'
 const LAST_CONFIG = 'welcome.config'
-const CONFIG_IDS = ['mode', 'model', 'thought_level'] as const
+// Model before thinking level: the model decides which levels exist.
+const CONFIG_IDS = ['model', 'thought_level', 'mode'] as const
 
 function readStorage(key: string): string | null {
   try {
@@ -140,8 +141,9 @@ export function Welcome({
         const o = options.find((x) => x.id === id)
         if (!want || !o || want === o.currentValue || !o.options.some((x) => x.value === want))
           continue
-        await api.setConfig(created.sessionId, id, want)
-        options = options.map((x) => (x.id === id ? { ...x, currentValue: want } : x))
+        // agy answers with the updated list; a level the new model lacks is then skipped.
+        const next = await api.setConfig(created.sessionId, id, want)
+        options = next ?? options.map((x) => (x.id === id ? { ...x, currentValue: want } : x))
       }
       onCreated({ ...created, configOptions: options }, cwd)
       setText('')

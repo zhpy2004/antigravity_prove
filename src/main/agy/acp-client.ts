@@ -130,8 +130,20 @@ export class AcpClient extends EventEmitter {
     this.peer.notify('session/cancel', { sessionId })
   }
 
-  async setConfigOption(sessionId: string, configId: string, value: string): Promise<void> {
-    await this.peer.request('session/set_config_option', { sessionId, configId, value })
+  /**
+   * agy answers with the full updated option list. It matters: switching the model changes
+   * which thinking levels exist. Undefined if agy sent none.
+   */
+  async setConfigOption(
+    sessionId: string,
+    configId: string,
+    value: string
+  ): Promise<ConfigOption[] | undefined> {
+    const r = await this.peer.request<{ configOptions?: unknown } | null>(
+      'session/set_config_option',
+      { sessionId, configId, value }
+    )
+    return Array.isArray(r?.configOptions) ? (r.configOptions as ConfigOption[]) : undefined
   }
 
   async closeSession(sessionId: string): Promise<void> {

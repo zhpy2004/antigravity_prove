@@ -176,7 +176,9 @@ const api: AgyApi = {
   sendNow: ok,
   resolvePermission: ok,
   answerAsk: ok,
-  setConfig: ok,
+  async setConfig() {
+    return undefined
+  },
   queueOp: ok,
   async queueList() {
     return queue

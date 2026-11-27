@@ -39,6 +39,41 @@ test('welcome offers mode and model before the session exists, and applies them 
   )
 })
 
+test('welcome follows the option list agy returns: a thinking level the new model lacks is not sent', async () => {
+  const api = fakeApi()
+  const calls: string[] = []
+  api.newSession.mockResolvedValue({ sessionId: 'n1', configOptions: OPTIONS })
+  api.setConfig.mockImplementation(async (_id: string, k: string, v: string) => {
+    calls.push(`set ${k}=${v}`)
+    // like agy after switching to Claude: only "high" is offered
+    return OPTIONS.map((o: { id: string; options: { value: string }[] }) =>
+      o.id === 'model'
+        ? { ...o, currentValue: v }
+        : o.id === 'thought_level'
+          ? { ...o, currentValue: 'high', options: o.options.filter((x) => x.value === 'high') }
+          : o
+    )
+  })
+  api.send.mockImplementation(async (_id: string, t: string) => {
+    calls.push(`send ${t}`)
+    return 'sent'
+  })
+  localStorage.setItem('welcome.lastFolder', 'C:\\proj')
+  localStorage.setItem(
+    'welcome.config',
+    JSON.stringify({ model: 'claude-sonnet-4-6', thought_level: 'low' })
+  )
+  const onCreated = vi.fn()
+  render(<Welcome api={api} onCreated={onCreated} configOptions={OPTIONS} />)
+  await userEvent.type(screen.getByRole('textbox', { name: 'Message' }), 'go{Enter}')
+  await waitFor(() => expect(calls).toContain('send go'))
+  expect(calls).toEqual(['set model=claude-sonnet-4-6', 'send go'])
+  const [init] = onCreated.mock.calls[0]
+  expect(
+    init.configOptions.find((o: { id: string }) => o.id === 'thought_level').currentValue
+  ).toBe('high')
+})
+
 test('the chosen model is remembered for the next new session', async () => {
   const api = fakeApi()
   api.newSession.mockResolvedValue({ sessionId: 'n1', configOptions: OPTIONS })

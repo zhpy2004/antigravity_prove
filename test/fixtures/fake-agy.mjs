@@ -18,6 +18,7 @@ const LOG = process.env.FAKE_AGY_LOG
 let nextOutId = 1
 let sessionCount = 0
 const sessions = new Map() // sessionId -> { mcpServers, cancel?: () => void }
+const configBySession = new Map() // sessionId -> configOptions after set_config_option
 const outPending = new Map() // our request id -> resolve
 
 const send = (msg) => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...msg }) + '\n')
@@ -189,8 +190,23 @@ async function handleRequest(id, method, params) {
     }
     case 'session/list':
       return { sessions: [{ sessionId: 's-old', title: 'Old one', cwd: 'C:\\w' }] }
-    case 'session/set_config_option':
-      return { configOptions: SESSION_NEW.configOptions }
+    case 'session/set_config_option': {
+      // Like real agy: answers with the full updated list. Switching to a Claude model changes
+      // which thinking levels exist (here: only "high"), as seen on 2026-11-27.
+      const opts = (configBySession.get(params.sessionId) ?? SESSION_NEW.configOptions).map((o) =>
+        o.id === params.configId ? { ...o, currentValue: params.value } : o
+      )
+      const claude = params.configId === 'model' && String(params.value).startsWith('claude')
+      const next = claude
+        ? opts.map((o) =>
+            o.id === 'thought_level'
+              ? { ...o, currentValue: 'high', options: o.options.filter((x) => x.value === 'high') }
+              : o
+          )
+        : opts
+      configBySession.set(params.sessionId, next)
+      return { configOptions: next }
+    }
     case 'session/close':
       sessions.delete(params.sessionId)
       return {}

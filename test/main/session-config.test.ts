@@ -90,6 +90,24 @@ describe('SessionManager re-applies remembered config after session/load', () =>
     expect(init.configOptions.find((o) => o.id === 'model')?.currentValue).toBe('gemini-3.8-flash')
   })
 
+  test('setConfig hands back the option list agy answers with', async () => {
+    const { sessionId } = await manager.newSession('C:\\w')
+    const opts = await manager.setConfig(sessionId, 'model', 'claude-sonnet-4-6')
+    const thought = opts?.find((o) => o.id === 'thought_level')
+    expect(thought?.options.map((x) => x.value)).toEqual(['high'])
+    expect(opts?.find((o) => o.id === 'model')?.currentValue).toBe('claude-sonnet-4-6')
+  })
+
+  test('after load, the model is set before the thinking level, and a level the new model lacks is skipped', async () => {
+    // saved in the "wrong" order on purpose: thinking level first
+    store.set('s-old', 'thought_level', 'low')
+    store.set('s-old', 'model', 'claude-sonnet-4-6')
+    const init = await manager.loadSession('s-old', 'C:\\w')
+    const sets = methods().filter((m) => m.method === 'session/set_config_option')
+    expect(sets.map((m) => m.params.configId)).toEqual(['model'])
+    expect(init.configOptions.find((o) => o.id === 'thought_level')?.currentValue).toBe('high')
+  })
+
   test('a remembered value agy no longer offers is skipped', async () => {
     store.set('s-old', 'model', 'retired-model')
     await manager.loadSession('s-old', 'C:\\w')
