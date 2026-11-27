@@ -1,6 +1,6 @@
 # 进度记录：Antigravity Desktop
 
-> 最后更新：2026-11-27（Claude Code，第二个会话）。状态：M1 Task 1–11 完成，界面已按 CCD 改版、打磨并汉化；Task 12 真机验收 8 项全部通过（第 2 项的带 diff 审批卡片未在真机出现过，见验收记录）；第 1 块（设置 / 账户 / 用量 / 输入框）已实现、真机验收、最终审查的 Critical/Important 已修完，在分支 `block1`（从 `m1` 切出）；还差两项需用户在场的真机确认（系统通知、退出登录 / 切换登录方式）。M1 在分支 `m1`。
+> 最后更新：2026-11-27（Claude Code，第二个会话）。状态：M1 Task 1–11 完成，界面已按 CCD 改版、打磨并汉化；Task 12 真机验收 8 项全部通过（第 2 项的带 diff 审批卡片未在真机出现过，见验收记录）；第 1 块（设置 / 账户 / 用量 / 输入框，加应用内 Google 登录）已实现、真机验收、最终审查的 Critical/Important 已修完，用户在场的确认（系统通知、退出登录、应用内登录）也都通过。M1 和第 1 块已于 11-27 快进合并进 `main`（`m1`、`block1` 分支已删除），下一步是第 2 块（Git）。
 > 每完成一个任务或会话结束前，更新本文件的 “Done so far / Current state / Next steps” 三节。
 
 ## Goal
@@ -80,7 +80,7 @@
    - "本会话放行"由宿主维护白名单；对命令类工具，按"工具名 + 命令首词"区分。
 
 ## Current state
-- 代码在分支 `m1`。结构按计划的 File Structure：`src/shared`（types、paths、transcript reducer、ipc-contract）、`src/main`（agy 定位、JSON-RPC、ACP 客户端、宿主桥、权限、队列、SessionManager、入口）、`src/preload`、`src/renderer/src`（store + 组件 + styles.css）、`resources/agyhost-mcp.mjs`、`test/`（fixtures + `fake-agy.mjs` 替身）。
+- 代码在 `main`（M1 和第 1 块已合并，362 个测试通过，typecheck、lint 干净）。结构按计划的 File Structure：`src/shared`（types、paths、transcript reducer、ipc-contract）、`src/main`（agy 定位、JSON-RPC、ACP 客户端、宿主桥、权限、队列、SessionManager、入口）、`src/preload`、`src/renderer/src`（store + 组件 + styles.css）、`resources/agyhost-mcp.mjs`、`test/`（fixtures + `fake-agy.mjs` 替身）。
 - 依赖版本跟模板走：Electron 44、React 19、Vite 8、Vitest 5（计划写的是 React 18，已记 Ruling）。
 - fixture `test/fixtures/turn1-updates.json`：工具调用和 usage 是 Phase 1 抓包原文；agent 文本是把抓包里的 `fullText` 重新切成 14 块放在工具调用之后（抓包没保留逐块顺序）。细节见 `test/fixtures/extract-fixtures.py` 顶部说明。
 - 计划外补充：HostEvent 新增 `turn_error`；SessionManager 新增 `queueList`、`handleBridgeCall`；`HostBridgeServer` 新增 `url` getter；QueuedPrompt / QueueOp / ManagerEvent 类型移到 `src/shared/types.ts`；主进程加了 IPC 发送方校验和 `will-navigate` 拦截；IPC 调用会等 agy 启动/重启完成。
@@ -89,10 +89,9 @@
 - **Task 12 真机验收做了 8 项里的 5 项**（3、4、5 因额度用完未测），详见 `docs/m1-acceptance.md`。
 
 ## Next steps
-1. 用户在场时补两项真机确认（`docs/block1-acceptance.md` 末尾"待用户确认"）：窗口在后台时系统通知是否弹出、点击是否回到该会话；设置 · 账户里退出登录 / 切换登录方式（会让本机 agy 真的退出，用户自己重新登录），顺便记下 agy 的登录提示出现在 stdout 还是 stderr、`authenticate` 是否等登录完成才返回。
-2. 决定 `m1`、`block1` 怎么并回 `main`（superpowers:finishing-a-development-branch，先问用户）。
-3. 第 1 块延后的次要问题见实施记录 `docs/block1-ledger.md` 的 `minor (deferred)` 行（如发送失败时附件丢失、额度百分比取整、设置写入没有重试等），按需再修。
-4. 之后按用户确认的顺序做第 2 块（Git，原 M2）、第 3 块（面板，原 M3）、第 4 块（agy 高级功能）。
+1. 开始第 2 块（Git，原 M2）：先走 brainstorming 出设计书，再写计划。从 `main` 切新分支。
+2. 第 1 块延后的次要问题见实施记录 `docs/block1-ledger.md` 的 `minor (deferred)` 行（如发送失败时附件丢失、额度百分比取整、设置写入没有重试等），按需再修。
+3. 之后按用户确认的顺序做第 3 块（面板，原 M3）、第 4 块（agy 高级功能）。
 
 ## Key files & references
 - `docs/superpowers/plans/2026-11-26-antigravity-desktop-m1.md`：**M1 实施计划，开工从这里读起**。内含 Global Constraints、Review Focus 和全部任务接口。
@@ -130,7 +129,7 @@
 - 设计书 §2.1 写的"plan 双来源合并"已被 Phase 1 报告推翻，不要照着做。
 
 ## How to verify / run
-在分支 `m1` 上（`npm run dev` 会真的拉起 agy，但只要不发消息就不耗额度）：
+在 `main` 上（`npm run dev` 会真的拉起 agy，但只要不发消息就不耗额度）：
 ```bash
 npm install
 npm test
