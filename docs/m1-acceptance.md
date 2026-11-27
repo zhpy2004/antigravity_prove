@@ -12,9 +12,9 @@
 |---|---|---|---|
 | 1 | 多步任务：计划框出现并推进；工具行逐个出现；回合结束有 recap | ✅ 通过 | `01-running-permission.png`、`02-turn-end-recap.png` |
 | 2 | Default 模式审批卡片；`Allow for this session` 后同类操作不再询问 | ⚠️ 部分通过 | `01-running-permission.png` |
-| 3 | 运行中再发一条 → 进队列；回合结束后自动发出 | ⛔ 未测（额度用完） | `03-quota-reached.png` |
-| 4 | 运行中按 Esc → 立即停止，显示 Interrupted，下一条正常 | ⛔ 未测（额度用完） | — |
-| 5 | `ask_choices` 卡片等 6 分钟后作答，模型收到答案 | ⛔ 未测（额度用完） | — |
+| 3 | 运行中再发一条 → 进队列；回合结束后自动发出 | ✅ 通过（11-27，Claude Sonnet 4.6） | — |
+| 4 | 运行中按 Esc → 立即停止，显示 Interrupted，下一条正常 | ✅ 通过（11-27，见细节） | — |
+| 5 | `ask_choices` 卡片等 6 分钟后作答，模型收到答案 | ❌ 失败：agy 对 MCP 工具调用固定 3 分钟超时 | — |
 | 6 | 关闭应用前队列里留一条 → 重启后仍在 | ✅ 通过 | `06-queue-after-app-restart.png` |
 | 7 | 结束 agy 进程 → `Agent exited`；`Restart` 后能继续 | ✅ 通过 | `04-agent-exited.png`、`05-after-restart.png` |
 | 8 | 侧栏打开第 1 步的会话 → 历史完整回放 | ✅ 通过 | `07-history-replay.png` |
@@ -28,6 +28,13 @@
 7. 用任务管理器式的强制结束杀掉 4 个 agy 进程：界面显示 `Agent exited` 和 `Restart`；此时发消息进入队列而不是丢失；点 `Restart` 后 agy 重新启动（3 个进程），已打开的会话被重新加载、历史回放、队列保留。关闭应用后没有残留 agy 进程。
 8. 打开第 1 步的会话：两轮用户消息、agent 回复和 3 次工具调用完整回放。计划框、recap、审批卡片不会回放（这些是宿主事件，agy 不保存），属预期。
 
+### 11-27 补测（Gemini 组周额度为 0%，改用 Claude Sonnet 4.6；用户 11-27 同意）
+
+3. 在欢迎页选 Claude Sonnet 4.6 发第一条（14 行诗），运行中再发 `Reply with exactly: QUEUED-B-OK`：第二条进了队列；第一条结束后自动发出，回复正好是 `QUEUED-B-OK`。
+4. 发 60 行故事，流式输出中按 Esc：290 毫秒内停止，显示 Interrupted；接着发 `Reply with exactly: AFTER-ESC-OK` 正常回复。**观察**：下一回合 agy / 模型先把被打断的故事从头完整写了一遍（3921 字符），最后才回 `AFTER-ESC-OK`。被打断的回合确实停了（之后没有再来文字），这是 agy 对"被中断任务"的处理方式，不是界面问题。
+5. 让模型用选择题问"Red 还是 Blue"，卡片出现后不答，等 6 分钟：卡片变成"已取消"，模型改用纯文字提问并结束回合。agy 日志显示工具 00:13:17 开始、00:16:21 模型继续，约 3 分钟。**单独实验确认**（临时目录里起 agy acp，两个会话各调一个会等 5 分钟的测试 MCP 工具）：两者都在 `3m0s` 报 `MCP tool call to server "slow" timed out after 3m0s: context deadline exceeded`；在 ACP `mcpServers` 里加 `timeoutSeconds: 600` 无效，工具每 20 秒发 `notifications/progress` 也无效。结论：agy 1.5.9 对每次 MCP 工具调用有不可配置的 3 分钟上限，`ask_choices` 的设计要绕开它。
+- **加载后的会话（`session/load`）**：重启应用后打开第 1 步的会话，历史完整回放；切到 Claude Sonnet 4.6 发两步任务：计划框出现（3 步）、工具前有一句说明、执行命令弹审批卡片、结束有 recap。说明 `session/load` 时追加的系统提示词和注入的 agyhost 工具都生效；Gemini 组额度为 0% 而回答正常，说明切换后的模型确实在用。
+
 ## 验收中发现并已修复的问题
 
 | 问题 | 修复 | 提交 |
@@ -35,6 +42,7 @@
 | 欢迎页没有模型选择，第一条消息总是用 agy 默认的 Gemini 4 Hydrogen / High（更耗额度） | 欢迎页加上模式和模型 / 思考强度选择，新会话在第一条消息前应用 | `feat(renderer): mode and model pickers on the welcome screen` |
 | `update_plan` / `wrap_up` 的调用在对话里显示成工具行，和计划框、recap 重复 | 宿主工具行默认隐藏，Verbose 视图才显示 | `fix(renderer): hide host tool rows; …` |
 | 新会话不出现在侧栏（agy 要在第一条消息之后才列出它） | 有回合开始或结束时重新读取会话列表 | 同上 |
+| 欢迎页选 Claude 后第一条消息发不出去（`Thinking level "low" is not offered for model "Claude Sonnet 4.6 (Thinking)"`）：换模型会改变可选的思考强度，agy 在 `set_config_option` 的返回里给了新列表，我们丢掉了 | 用 agy 返回的列表；先设模型再设思考强度，新模型不支持的档位跳过；加载会话后重新应用设置时同理 | `fix: follow agy's updated option list after set_config_option` |
 | 截图在窗口最小化 / 被遮挡时卡住 | 开发截图模式下关闭 Chromium 的遮挡检测和后台节流（最小化仍无法截图） | `chore(dev): keep painting while covered in screenshot mode` |
 
 ## 仍未解决的发现
@@ -49,5 +57,6 @@
 
 ## 待办
 
-1. 额度恢复后补测第 3、4、5 项，并确认 `session/load` 的系统提示词。
+1. ~~补测第 3、4、5 项，确认 `session/load` 的系统提示词~~（11-27 已做：3、4 通过，5 失败待改设计，系统提示词确认生效）。
+3. 第 5 项：改 `ask_choices` 的设计以绕开 agy 的 3 分钟工具上限，改完再测。
 2. ~~修"重新打开会话后模型回到默认值"~~（已修）。

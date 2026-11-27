@@ -1,6 +1,6 @@
 # 进度记录：Antigravity Desktop
 
-> 最后更新：2026-11-26（Claude Code，第二个会话）。状态：M1 Task 1–11 完成，界面已按 CCD 改版、做了三轮细节打磨并完成汉化；Task 12 真机验收 8 项里 5 项完成，3 项因 agy 额度用完待补测；全部在分支 `m1`。
+> 最后更新：2026-11-27（Claude Code，第二个会话）。状态：M1 Task 1–11 完成，界面已按 CCD 改版、打磨并汉化；Task 12 真机验收 8 项里 7 项通过，第 5 项（选择题等 6 分钟）因 agy 的 3 分钟 MCP 工具上限失败、待改设计；第 1 块（设置 / 账户 / 用量 / 输入框）设计文档待用户最终确认；全部在分支 `m1`。
 > 每完成一个任务或会话结束前，更新本文件的 “Done so far / Current state / Next steps” 三节。
 
 ## Goal
@@ -69,6 +69,7 @@
    - 第二轮打磨（侧栏和标题栏，同样只用预览页截图验证）：侧栏顶部加了按标题过滤会话的输入框（Esc 清空，过滤时折叠的文件夹也会搜到，没结果时有提示）；每个项目文件夹标题右侧悬停出现 "+"，点了打开欢迎页并预选这个文件夹；折叠的文件夹显示会话数；侧栏右边缘可以拖动调宽（200–420px，双击恢复 260，键盘方向键也能调），宽度记在 localStorage；标题栏左块跟着侧栏宽度走，隐藏侧栏后面包屑紧跟应用名；会话运行时标题后面有转圈。欢迎页发出第一条消息后才把文件夹记为"上次使用"。新增 `test/renderer/sidebar-titlebar.test.tsx` 8 个测试，共 203 个通过，typecheck、lint 干净。
    - 第三轮打磨（输入框和右栏，预览页截图验证）：输入框里没发出的草稿按会话保存在 localStorage（`draft.<sessionId>`），切换会话或重启都不丢，发出后清除；输入框为空时按 ↑ 取回本会话上一条消息；权限模式不是 Default 时模式按钮带颜色（Accept edits / Auto 用橙色，Plan 用蓝色），欢迎页同样；排队消息上方有一行说明"2 queued, sent in order when this turn ends"（agy 不在时说 "when the agent is back"）。右栏 Context 卡片显示剩余 token，用量 ≥70% 进度条变黄、≥90% 变红；新增 Session 卡片（文件夹、模型和思考强度、模式、会话 ID，文件夹和 ID 可一键复制）和 Files 卡片（本会话改过 / 读过的文件，改过的在前，来自工具调用，不读文件内容）。新增 `test/renderer/composer-rail.test.tsx` 10 个测试，共 213 个通过，typecheck、lint 干净。
    - 汉化：不加依赖，`src/renderer/src/i18n.ts` 里放中英两份字典（类型保证中文不缺键，测试检查占位符一致）和 `useI18n()`，`I18nProvider.tsx` 管语言状态。默认跟随系统语言（zh 开头即中文），标题栏右侧 "中 / EN" 按钮切换并记在 localStorage `ui.lang`；`<html lang>` 跟着变。界面文字、相对时间（"5 分钟"）、计时（"2 秒"）、reducer 写的 "Interrupted" / "Error:" 提示都按语言显示；agy 自己的内容（模型名、回复、工具输出、问题文本）原样显示，只把已知的模式（默认 / 自动接受编辑 / 自动 / 计划）和思考强度（低 / 中 / 高 / 极高）翻成中文。主进程的"无法启动 agy"错误页按 `app.getLocale()` 显示中文或英文。测试环境 jsdom 是 en-US，原有英文断言不变；新增 `test/renderer/i18n.test.tsx` 6 个测试，共 219 个通过，typecheck、lint 干净。真实应用（系统 zh-CN）已确认默认显示中文。
+   - 11-27 用 Claude Sonnet 4.6 补测（Gemini 组周额度 0%，用户同意用 Claude 组）：第 3 项（排队）、第 4 项（Esc 中断）通过；`session/load` 后系统提示词和 agyhost 工具都生效；第 5 项失败——agy 对每次 MCP 工具调用固定 3 分钟超时（单独实验确认，`timeoutSeconds` 和进度通知都延长不了）。补测中还发现并修了：欢迎页选 Claude 后第一条消息发不出去（换模型后可选思考强度变了，`set_config_option` 返回的新列表被丢掉）。222 个测试通过。详见 `docs/m1-acceptance.md`。
    - **环境坑**：从 Claude Code 沙箱 shell 启动的应用，对 `AppData` 的写入会被重定向，原子写 rename 报 `EXDEV`。验收必须在用户自己的终端里启动应用（`$env:AGY_DEV_CDP_PORT = '9333'; npm run dev`），Claude 可以用 Terminal 面板工具启动它。
 7. **关键取舍**（已写进计划）：
    - M1 只做"会话核心闭环"，界面用固定三栏，自由面板网格放到 M3。
@@ -86,9 +87,10 @@
 - **Task 12 真机验收做了 8 项里的 5 项**（3、4、5 因额度用完未测），详见 `docs/m1-acceptance.md`。
 
 ## Next steps
-1. 额度恢复后（需用户同意）补测验收第 3、4、5 项，并确认 `session/load` 是否接受 `_meta.antigravity.systemPrompt.append`（加载后的会话里发一条消息，看计划框是否还工作）。
-2. 全部验收通过后决定 `m1` 怎么并回 `main`（superpowers:finishing-a-development-branch）。
-3. 再按 Roadmap 写 M2（Git 层）计划。
+1. 改 `ask_choices`，绕开 agy 对 MCP 工具调用的 3 分钟上限（方案待用户确认），再用 Claude 组补测第 5 项。
+2. 用户确认第 1 块设计文档 `docs/superpowers/specs/2026-11-26-block1-settings-account-usage-composer-design.md` 后，用 superpowers:writing-plans 写实施计划。
+3. 验收全部通过后决定 `m1` 怎么并回 `main`（superpowers:finishing-a-development-branch）。
+4. 之后按用户确认的顺序做第 2 块（Git，原 M2）、第 3 块（面板，原 M3）、第 4 块（agy 高级功能）。
 
 ## Key files & references
 - `docs/superpowers/plans/2026-11-26-antigravity-desktop-m1.md`：**M1 实施计划，开工从这里读起**。内含 Global Constraints、Review Focus 和全部任务接口。
@@ -107,6 +109,7 @@
 - **`npm run dev` 的日志里会有一行 `[dev] window.agy = object:14`**：这是开发模式下的自检，确认 sandbox 下 preload 正常；生产包里没有这行。
 - **审查子代理没能判断、要靠 Task 12 真机确认的**：agy 自己对 MCP 工具调用有没有超过 5 分钟的超时；对已加载的会话再发 `session/load` 时 agy 怎么处理；agy 回显用户消息时会不会改空白或 CRLF（会影响去重）；`set_config_option` 之后 agy 会不会推送 `config_option_update`（不推的话下拉框会跳回旧值）；agy 启动 MCP 子进程时会不会继承它自己的环境变量（决定 `ELECTRON_RUN_AS_NODE` 能否生效）。
 - **剩余额度的合规来源（2026-11-26 查明）**：ACP 里没有额度，但 agy 官方支持 `agy -p "/usage" --output-format json`（还有 `/quota`、`/credits`、`/model`、`/effort`、`/skills`、`/permissions`、`/hooks`、`/help`、`/config`），按 changelog 原话"不启动 agent 回合、不消耗额度"，返回结构化 JSON：按模型组（Gemini / Claude 和 GPT）给每个额度桶的 `remaining_fraction`、`reset_time`（UTC）、`window`（weekly / 5h）。实测当天 Gemini 组周额度 0%（12-03 10:47 UTC 重置），Claude 和 GPT 组 100%。额度用完时的报错文字里也带 "Resets in 147h10m53s"。用量页、设置页的数据可以走这条路。
+- **agy 对每次 MCP 工具调用有固定 3 分钟上限（2026-11-27 实验确认）**：超时报 `MCP tool call to server "…" timed out after 3m0s: context deadline exceeded`。在 ACP `session/new` 的 `mcpServers` 条目里加 `timeoutSeconds` 无效；工具在等待期间发 `notifications/progress` 也无效。`ask_choices` 不能靠一次调用等用户几分钟。实验脚本在会话草稿目录 `mcpto/`，结论见 `docs/m1-acceptance.md`。
 - **从 Git Bash 调 agy 时，以 `/` 开头的参数会被改写成 Windows 路径**（`/usage` 变成 `C:/Program Files/Git/usage`），agy 会把它当普通 prompt 发出去。2026-11-26 因此误建了一个失败的 CLI 会话 `00000001…`（额度已用完，0 token）。调 agy 的斜杠命令要用 PowerShell，或者设 `MSYS_NO_PATHCONV=1`；应用里用 `spawn` 传参数组不受影响。
 - **本机 Bash 工具的 heredoc 会吞反斜杠、并可能把中文弄乱**：写源文件或文档请用 Write / Edit 工具，不要用 `cat <<EOF`。
 - **`npm run dev` 冒烟后要手动结束 electron 进程**：`timeout` 只杀掉 npm，electron 会留着。
