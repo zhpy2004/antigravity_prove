@@ -22,7 +22,8 @@ export function PillMenu({
   open,
   onOpenChange,
   focusGroup,
-  control
+  control,
+  tone
 }: {
   label: string
   icon?: IconName
@@ -32,6 +33,8 @@ export function PillMenu({
   onOpenChange: (open: boolean) => void
   focusGroup?: string
   control: string
+  /** Styling hook for a non-default state (e.g. a permissive permission mode). */
+  tone?: string
 }): React.JSX.Element {
   const anchorRef = useRef<HTMLSpanElement>(null)
   const buttonRef = useRef<HTMLButtonElement>(null)
@@ -86,6 +89,7 @@ export function PillMenu({
         ref={buttonRef}
         type="button"
         className="pill"
+        data-tone={tone}
         aria-label={label}
         aria-haspopup="menu"
         aria-expanded={open}

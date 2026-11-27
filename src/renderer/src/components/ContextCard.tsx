@@ -31,12 +31,18 @@ export function ContextCard({
         <div className="rail-card-body">
           {usage && pct !== null ? (
             <>
-              <div className="context-bar" aria-hidden="true">
+              <div
+                className={`context-bar${pct >= 90 ? ' danger' : pct >= 70 ? ' warn' : ''}`}
+                aria-hidden="true"
+              >
                 <span
                   style={{ width: `${Math.min(100, Math.max(pct, usage.used > 0 ? 1 : 0))}%` }}
                 />
               </div>
-              <div>{`${fmt(usage.used)} / ${fmt(usage.size)} tokens`}</div>
+              <div className="context-numbers">
+                <span>{`${fmt(usage.used)} / ${fmt(usage.size)} tokens`}</span>
+                <span className="context-left">{`${fmt(Math.max(0, usage.size - usage.used))} tokens left`}</span>
+              </div>
             </>
           ) : (
             <div>—</div>

@@ -6,6 +6,23 @@ import { Icon } from './Icon'
 import { PillMenu } from './PillMenu'
 import { QueueList } from './QueueList'
 
+const draftKey = (sessionId: string): string => `draft.${sessionId}`
+function readDraft(sessionId: string): string {
+  try {
+    return localStorage.getItem(draftKey(sessionId)) ?? ''
+  } catch {
+    return ''
+  }
+}
+function writeDraft(sessionId: string, text: string): void {
+  try {
+    if (text) localStorage.setItem(draftKey(sessionId), text)
+    else localStorage.removeItem(draftKey(sessionId))
+  } catch {
+    /* storage unavailable: the draft just isn't kept */
+  }
+}
+
 type OpenMenu = null | { which: 'mode' } | { which: 'model'; focus: 'model' | 'thought' }
 
 /** Grow the textarea with its content, up to the CSS max-height. */
@@ -29,7 +46,9 @@ export function Composer({
   api: AgyApi
   queue: QueuedPrompt[]
 }): React.JSX.Element {
-  const [text, setText] = useState('')
+  // Unsent text is kept per session, so switching sessions (or restarting) doesn't lose it.
+  const [text, setText] = useState(() => readDraft(sessionId))
+  useEffect(() => writeDraft(sessionId, text), [sessionId, text])
   const [error, setError] = useState<string | null>(null)
   const [menu, setMenu] = useState<OpenMenu>(null)
   const inputRef = useRef<HTMLTextAreaElement>(null)
@@ -93,6 +112,14 @@ export function Composer({
     })
   }
 
+  const lastSent = (): string | undefined => {
+    for (let i = view.items.length - 1; i >= 0; i--) {
+      const it = view.items[i]
+      if (it.type === 'user') return it.text
+    }
+    return undefined
+  }
+
   const empty = !text.trim()
   const showStop = running && empty
 
@@ -102,6 +129,7 @@ export function Composer({
         sessionId={sessionId}
         items={queue}
         api={api}
+        running={running}
         onEdit={(t) => {
           setText(t)
           inputRef.current?.focus()
@@ -118,6 +146,13 @@ export function Composer({
           if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
             e.preventDefault()
             submit()
+          } else if (e.key === 'ArrowUp' && text === '' && !e.nativeEvent.isComposing) {
+            // Like a shell: Up in an empty box brings back the last message to edit and resend.
+            const prev = lastSent()
+            if (prev) {
+              e.preventDefault()
+              setText(prev)
+            }
           }
         }}
       />
@@ -135,6 +170,7 @@ export function Composer({
           control="mode"
           label="Permission mode"
           icon="shield"
+          tone={mode && mode.currentValue !== 'default' ? mode.currentValue : undefined}
           open={menu?.which === 'mode'}
           onOpenChange={(o) => setMenu(o ? { which: 'mode' } : null)}
           groups={

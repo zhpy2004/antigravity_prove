@@ -17,6 +17,8 @@
   --accent-soft: rgba(217, 119, 87, 0.14);
   --danger: #e5675b;
   --ok: #73b57d;
+  --warn: #d9a84e;
+  --plan: #7aa7e0;
   --diff-add: rgba(115, 181, 125, 0.14);
   --diff-del: rgba(229, 103, 91, 0.14);
   --shadow: 0 8px 28px rgba(0, 0, 0, 0.35);
@@ -41,6 +43,8 @@
     --accent-soft: rgba(217, 119, 87, 0.12);
     --danger: #c4453a;
     --ok: #3f8a4b;
+    --warn: #a8741a;
+    --plan: #3b6fb6;
     --shadow: 0 8px 28px rgba(0, 0, 0, 0.1);
     color-scheme: light;
   }
@@ -1030,6 +1034,19 @@ body.resizing .sidebar-resize {
 .pill .sub {
   color: var(--faint);
 }
+/* permission modes that ask less (or only plan) are visible at a glance */
+.pill[data-tone='accept-edits'],
+.pill[data-tone='auto'] {
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+.pill[data-tone='plan'] {
+  color: var(--plan);
+  background: color-mix(in srgb, var(--plan) 14%, transparent);
+}
+.pill[data-tone]:hover:not(:disabled) {
+  filter: brightness(1.1);
+}
 .tier-badge {
   font-size: 11.5px;
   color: var(--faint);
@@ -1111,10 +1128,19 @@ body.resizing .sidebar-resize {
 }
 
 /* queue */
+.queue {
+  padding: 8px 6px 0;
+  border-bottom: 1px solid var(--border);
+}
+.queue-head {
+  padding: 0 8px 4px;
+  font-size: 11.5px;
+  color: var(--faint);
+}
 .queue-list {
   list-style: none;
   margin: 0;
-  padding: 6px 6px 0;
+  padding: 0 0 4px;
 }
 .queue-row {
   display: flex;
@@ -1266,7 +1292,99 @@ body.resizing .sidebar-resize {
 .context-bar > span {
   display: block;
   height: 100%;
-  background: var(--accent);
+  background: var(--muted);
+}
+.context-bar.warn > span {
+  background: var(--warn);
+}
+.context-bar.danger > span {
+  background: var(--danger);
+}
+.context-numbers {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 2px 8px;
+}
+.context-left {
+  color: var(--faint);
+}
+.rail-facts {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 6px 12px;
+  margin: 0;
+  align-items: center;
+}
+.rail-facts dt {
+  color: var(--faint);
+}
+.rail-facts dd {
+  margin: 0;
+  min-width: 0;
+  color: var(--text);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.fact-sub {
+  color: var(--faint);
+}
+.fact-path {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  direction: rtl; /* cut the start, keep the folder name */
+  text-align: left;
+}
+.fact-path.mono {
+  direction: ltr;
+  font-family: var(--mono);
+  font-size: 11.5px;
+  color: var(--muted);
+}
+.copy-button {
+  width: 22px;
+  height: 22px;
+  flex: none;
+}
+.rail-empty {
+  color: var(--faint);
+}
+.rail-files {
+  list-style: none;
+  margin: 0 -4px;
+  padding: 0;
+  max-height: 260px;
+  overflow-y: auto;
+}
+.rail-files li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 4px;
+  border-radius: 6px;
+}
+.rail-files li:hover {
+  background: var(--hover);
+}
+.file-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text);
+}
+.file-badge {
+  flex: none;
+  font-size: 11px;
+  color: var(--faint);
+}
+.file-badge.changed {
+  color: var(--ok);
 }
 
 @media (prefers-reduced-motion: reduce) {

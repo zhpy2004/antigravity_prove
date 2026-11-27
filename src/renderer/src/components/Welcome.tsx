@@ -196,6 +196,7 @@ export function Welcome({
                 control="mode"
                 label="Permission mode"
                 icon="shield"
+                tone={valueOf('mode') !== 'default' ? valueOf('mode') : undefined}
                 open={menu === 'mode'}
                 onOpenChange={(o) => setMenu(o ? 'mode' : null)}
                 groups={[
