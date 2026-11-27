@@ -4,6 +4,7 @@ import type { UsageEntry } from './usage-summary'
 import type {
   AgentInfo,
   AskAnswers,
+  Attachment,
   ConfigOption,
   ManagerEvent,
   QueueOp,
@@ -47,6 +48,8 @@ export type AgyMethod =
   | 'openExternal'
   | 'authSelected'
   | 'appInfo'
+  | 'saveAttachment'
+  | 'pickFiles'
 
 const METHODS: ReadonlySet<string> = new Set<AgyMethod>([
   'newSession',
@@ -72,7 +75,9 @@ const METHODS: ReadonlySet<string> = new Set<AgyMethod>([
   'authenticate',
   'openExternal',
   'authSelected',
-  'appInfo'
+  'appInfo',
+  'saveAttachment',
+  'pickFiles'
 ])
 
 /** The main process dispatches only these names, so the renderer can't reach arbitrary properties. */
@@ -84,7 +89,7 @@ export interface AgyApi {
   newSession(cwd: string): Promise<SessionInit>
   loadSession(id: string, cwd: string): Promise<SessionInit>
   listSessions(): Promise<SessionSummary[]>
-  send(id: string, text: string): Promise<'sent' | 'queued'>
+  send(id: string, text: string, attachments?: Attachment[]): Promise<'sent' | 'queued'>
   cancel(id: string): Promise<void>
   sendNow(id: string, queueId: string): Promise<void>
   resolvePermission(
@@ -117,5 +122,11 @@ export interface AgyApi {
   /** agy's configured login method id (from its settings.json), or null. */
   authSelected(): Promise<string | null>
   appInfo(): Promise<{ appVersion: string; agyPath: string }>
+  /** Stores pasted bytes (base64) as a file for a message attachment. */
+  saveAttachment(name: string, mimeType: string, base64: string): Promise<Attachment>
+  /** Native multi-file picker; [] when cancelled. */
+  pickFiles(): Promise<string[]>
+  /** Local path of a dropped file (preload only, no IPC). */
+  pathForFile(file: File): string
   onHost(cb: (e: HostBroadcast) => void): () => void
 }

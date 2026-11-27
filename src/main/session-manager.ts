@@ -5,10 +5,12 @@ import type { HostBridgeServer } from './bridge/bridge-server'
 import { SYSTEM_PROMPT_APPEND, buildAgyhostServer } from './bridge/system-prompt'
 import { outcomeFor, permissionKey, routePermission } from './permissions'
 import type { PromptQueue } from './queue'
+import { toPromptBlocks } from './attachments'
 import type { UsageEntry } from '../shared/usage-summary'
 import type {
   AcpSessionUpdate,
   AskAnswers,
+  Attachment,
   ConfigOption,
   Tier,
   AskQuestion,
@@ -279,16 +281,16 @@ export class SessionManager extends EventEmitter {
 
   // ---- turns & queue ----
 
-  send(sessionId: string, text: string): 'sent' | 'queued' {
+  send(sessionId: string, text: string, attachments?: Attachment[]): 'sent' | 'queued' {
     const s = this.state(sessionId)
     if (s.running || this.agentGone) {
       // Never forward to agy while running: it would queue silently and we'd lose control.
       // With agy gone the prompt would fail at once; keep the text until Restart.
-      this.deps.queue.enqueue(sessionId, text)
+      this.deps.queue.enqueue(sessionId, text, attachments)
       this.emitQueue(sessionId)
       return 'queued'
     }
-    this.startTurn(s, text)
+    this.startTurn(s, text, null, attachments)
     return 'sent'
   }
 
@@ -460,7 +462,12 @@ export class SessionManager extends EventEmitter {
     return s
   }
 
-  private startTurn(s: SessionState, text: string, fromQueue: QueuedPrompt | null = null): void {
+  private startTurn(
+    s: SessionState,
+    text: string,
+    fromQueue: QueuedPrompt | null = null,
+    attachments: Attachment[] = fromQueue?.attachments ?? []
+  ): void {
     s.running = true
     s.cancelRequested = false
     s.fromQueue = fromQueue
@@ -468,8 +475,15 @@ export class SessionManager extends EventEmitter {
     s.turnStartedAt = Date.now()
     s.turnToolCalls = 0
     s.turnQuotaError = false
-    this.emitHost(s.sessionId, { kind: 'turn_start', text })
-    this.deps.acp.prompt(s.sessionId, text).then(
+    const { blocks, missing } = toPromptBlocks(text, attachments)
+    this.emitHost(s.sessionId, {
+      kind: 'turn_start',
+      text,
+      ...(attachments.length ? { attachments } : {})
+    })
+    for (const name of missing)
+      this.emitHost(s.sessionId, { kind: 'notice', text: `Attachment not found: ${name}` })
+    this.deps.acp.prompt(s.sessionId, attachments.length ? blocks : text).then(
       (result) => this.endTurn(s, result),
       (err: Error) => {
         s.running = false

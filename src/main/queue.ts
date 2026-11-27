@@ -2,7 +2,7 @@ import * as fs from 'node:fs'
 import { dirname } from 'node:path'
 import { randomUUID } from 'node:crypto'
 
-import type { QueuedPrompt } from '../shared/types'
+import type { Attachment, QueuedPrompt } from '../shared/types'
 
 export type { QueuedPrompt }
 
@@ -77,8 +77,14 @@ export class PromptQueue {
     return this.items.filter((i) => i.sessionId === sessionId).map((i) => ({ ...i }))
   }
 
-  enqueue(sessionId: string, text: string): QueuedPrompt {
-    const item: QueuedPrompt = { id: randomUUID(), sessionId, text, createdAt: Date.now() }
+  enqueue(sessionId: string, text: string, attachments?: Attachment[]): QueuedPrompt {
+    const item: QueuedPrompt = {
+      id: randomUUID(),
+      sessionId,
+      text,
+      createdAt: Date.now(),
+      ...(attachments?.length ? { attachments } : {})
+    }
     this.commit([...this.items, item])
     return { ...item }
   }

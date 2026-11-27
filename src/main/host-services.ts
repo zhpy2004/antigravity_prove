@@ -1,10 +1,11 @@
 import { readFileSync } from 'node:fs'
+import { saveAttachment } from './attachments'
 import type { AgyCli } from './agy/agy-cli'
 import type { AppSettingsStore } from './app-settings'
 import type { AgyCliCommand, AgyCliResult } from '../shared/agy-cli-data'
 import type { AppSettings } from '../shared/app-settings'
 import type { HostBroadcast } from '../shared/ipc-contract'
-import type { AgentInfo, ManagerEvent, Tier } from '../shared/types'
+import type { AgentInfo, Attachment, ManagerEvent, Tier } from '../shared/types'
 import type { UsageEntry } from '../shared/usage-summary'
 
 /** IPC methods served here rather than by the SessionManager (see index.ts dispatch). */
@@ -19,7 +20,8 @@ export const HOST_METHODS = [
   'authenticate',
   'openExternal',
   'authSelected',
-  'appInfo'
+  'appInfo',
+  'saveAttachment'
 ] as const
 export type HostMethod = (typeof HOST_METHODS)[number]
 export const isHostMethod = (m: string): m is HostMethod =>
@@ -47,6 +49,8 @@ export class HostServices {
       /** agy's own ~/.gemini/settings.json; only security.auth.selectedType is read. */
       authSettingsFile?: string
       appInfo?: { appVersion: string; agyPath: string }
+      /** Where pasted attachments are stored (userData/attachments). */
+      attachmentsDir?: string
     }
   ) {}
 
@@ -133,6 +137,11 @@ export class HostServices {
   /** A notification for this session was clicked: the renderer brings it to front. */
   activate(sessionId: string): void {
     this.d.broadcast({ type: 'activate', sessionId })
+  }
+
+  saveAttachment(name: string, mimeType: string, base64: string): Attachment {
+    if (!this.d.attachmentsDir) throw new Error('No attachments folder')
+    return saveAttachment(this.d.attachmentsDir, name, mimeType, base64)
   }
 
   /** For the About page. */

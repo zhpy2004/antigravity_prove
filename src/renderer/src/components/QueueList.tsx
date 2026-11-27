@@ -49,6 +49,15 @@ export function QueueList({
             <span className="queue-text" title={q.text}>
               {q.text}
             </span>
+            {q.attachments?.length ? (
+              <span
+                className="queue-att"
+                aria-label={t('attachmentCount', { count: q.attachments.length })}
+              >
+                <Icon name="paperclip" size={12} />
+                {q.attachments.length}
+              </span>
+            ) : null}
             <span className="queue-actions">
               <button
                 type="button"

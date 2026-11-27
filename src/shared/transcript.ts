@@ -178,7 +178,21 @@ export function applyHostEvent(v: SessionView, e: HostEvent): SessionView {
         running: true,
         wrapup: null,
         plan: [], // a new turn starts without the previous turn's plan
-        items: [...v.items, { type: 'user', id: nextId(v, 'user'), text: e.text, echo: '' }]
+        items: [
+          ...v.items,
+          {
+            type: 'user',
+            id: nextId(v, 'user'),
+            text: e.text,
+            echo: '',
+            ...(e.attachments?.length ? { attachments: e.attachments } : {})
+          }
+        ]
+      }
+    case 'notice':
+      return {
+        ...v,
+        items: [...v.items, { type: 'notice', id: nextId(v, 'notice'), text: e.text }]
       }
     case 'turn_end': {
       const ended = { ...v, running: false }

@@ -1,4 +1,4 @@
-import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
+import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from 'electron'
 import { IPC, type AgyApi, type HostBroadcast } from '../shared/ipc-contract'
 import type { ManagerEvent } from '../shared/types'
 
@@ -33,6 +33,10 @@ const api: AgyApi = {
   openExternal: call('openExternal'),
   authSelected: call('authSelected'),
   appInfo: call('appInfo'),
+  saveAttachment: call('saveAttachment'),
+  pickFiles: call('pickFiles'),
+  // Sandboxed renderers no longer get File.path; Electron's webUtils gives the real path.
+  pathForFile: (file) => webUtils.getPathForFile(file),
   onHost(cb) {
     const listener = (_e: IpcRendererEvent, ev: HostBroadcast): void => cb(ev)
     ipcRenderer.on(IPC.host, listener)

@@ -249,6 +249,7 @@ function Shell({ api, host }: { api: AgyApi; host: HostState }): React.JSX.Eleme
                     queue={s.queues[view.sessionId] ?? NO_QUEUE}
                     blockedReason={host.agent.loggedOut ? t('loggedOutBody') : undefined}
                     usage={host.cli.usage}
+                    imagesAllowed={host.agent.info?.promptCapabilities.image ?? true}
                   />
                 </div>
               </div>
@@ -261,6 +262,7 @@ function Shell({ api, host }: { api: AgyApi; host: HostState }): React.JSX.Eleme
               defaults={host.settings.newSession}
               usage={host.cli.usage}
               commands={host.settings.lastCommands}
+              imagesAllowed={host.agent.info?.promptCapabilities.image ?? true}
               onDefaultsChange={(newSession) => void host.updateSettings({ newSession })}
               api={api}
               onCreated={(init, cwd) => {

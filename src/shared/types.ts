@@ -125,7 +125,9 @@ export interface WrapUpAction {
 }
 export type PermissionResolution = 'allowed' | 'denied' | 'cancelled' | 'auto'
 export type HostEvent =
-  | { kind: 'turn_start'; text: string }
+  | { kind: 'turn_start'; text: string; attachments?: Attachment[] }
+  /** An informational line in the transcript (e.g. a missing attachment); the turn goes on. */
+  | { kind: 'notice'; text: string }
   | { kind: 'turn_end'; result: PromptResult }
   | { kind: 'plan'; steps: PlanStep[] }
   | { kind: 'wrapup'; recap: string; actions: WrapUpAction[] }
@@ -154,7 +156,14 @@ export interface ToolItem {
 }
 export type TranscriptItem =
   // `echo` (user items only): live echo of a host-sent prompt seen so far, so it is not shown twice.
-  | { type: 'user' | 'agent' | 'thought'; id: string; text: string; echo?: string }
+  | {
+      type: 'user' | 'agent' | 'thought'
+      id: string
+      text: string
+      echo?: string
+      /** user items: images / files sent with the message (shown by the host). */
+      attachments?: Attachment[]
+    }
   | ToolItem
   | {
       type: 'permission'
@@ -197,7 +206,20 @@ export interface QueuedPrompt {
   sessionId: string
   text: string
   createdAt: number
+  /** Only paths are kept (never file contents), read again when the message is sent. */
+  attachments?: Attachment[]
 }
+
+/** A file sent with a message. Images go inline; other files as links agy reads itself. */
+export type Attachment =
+  | { kind: 'image'; path: string; name: string; mimeType: string }
+  | { kind: 'file'; path: string; name: string }
+
+/** ACP session/prompt content blocks this app sends. */
+export type PromptBlock =
+  | { type: 'text'; text: string }
+  | { type: 'image'; data: string; mimeType: string }
+  | { type: 'resource_link'; uri: string; name: string }
 export type QueueOp =
   | { kind: 'edit'; id: string; text: string }
   | { kind: 'remove'; id: string }

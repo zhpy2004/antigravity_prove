@@ -56,6 +56,14 @@ export function fakeApi(): AgyApi & { [K in keyof AgyApi]: ReturnType<typeof vi.
     openExternal: vi.fn(async () => {}),
     authSelected: vi.fn(async () => null),
     appInfo: vi.fn(async () => ({ appVersion: '0.1.0', agyPath: 'C:\\agy.exe' })),
+    saveAttachment: vi.fn(async (name: string, mimeType: string) => ({
+      kind: mimeType.startsWith('image/') ? 'image' : 'file',
+      path: `C:\\att\\${name}`,
+      name,
+      mimeType
+    })),
+    pickFiles: vi.fn(async () => []),
+    pathForFile: vi.fn((f: File) => `C:\\drop\\${f.name}`),
     onHost: vi.fn(() => () => {})
   } as never
 }

@@ -204,6 +204,13 @@ const api: AgyApi = {
   async authSelected() {
     return 'oauth-personal'
   },
+  async saveAttachment(name, mimeType) {
+    return { kind: 'image', path: name, name, mimeType }
+  },
+  async pickFiles() {
+    return []
+  },
+  pathForFile: (f) => f.name,
   async appInfo() {
     return { appVersion: '1.0.0', agyPath: 'C:\\Users\\you\\.gemini\\bin\\agy.exe' }
   },

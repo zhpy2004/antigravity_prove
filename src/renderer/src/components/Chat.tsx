@@ -6,6 +6,7 @@ import { AskCard } from './AskCard'
 import { Markdown } from './Markdown'
 import { PermissionCard } from './PermissionCard'
 import { ToolRow } from './ToolRow'
+import { AttachmentChips } from './AttachmentTray'
 import { useI18n, type Translate } from '../i18n'
 
 /** The reducer writes these notices in English; show them in the UI language. */
@@ -34,7 +35,12 @@ function Item({
   const { t } = useI18n()
   switch (item.type) {
     case 'user':
-      return <div className="msg user">{item.text}</div>
+      return (
+        <div className="msg user">
+          {item.text}
+          {item.attachments && <AttachmentChips items={item.attachments} />}
+        </div>
+      )
     case 'agent':
       return (
         <div className="msg agent">

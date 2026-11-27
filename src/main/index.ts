@@ -170,7 +170,8 @@ async function boot(): Promise<void> {
     acp: () => acp,
     openExternal: (url) => shell.openExternal(url),
     authSettingsFile: join(app.getPath('home'), '.gemini', 'settings.json'),
-    appInfo: { appVersion: app.getVersion(), agyPath: found.path }
+    appInfo: { appVersion: app.getVersion(), agyPath: found.path },
+    attachmentsDir: join(app.getPath('userData'), 'attachments')
   })
   queue = new PromptQueue(join(app.getPath('userData'), 'queue.json'))
   queue.load()
@@ -208,6 +209,15 @@ async function dispatch(method: string, args: unknown[]): Promise<unknown> {
       ? await dialog.showOpenDialog(mainWindow, { properties: ['openDirectory'] })
       : await dialog.showOpenDialog({ properties: ['openDirectory'] })
     return r.canceled || r.filePaths.length === 0 ? null : r.filePaths[0]
+  }
+  if (method === 'pickFiles') {
+    const opts = {
+      properties: ['openFile', 'multiSelections'] as ('openFile' | 'multiSelections')[]
+    }
+    const r = mainWindow
+      ? await dialog.showOpenDialog(mainWindow, opts)
+      : await dialog.showOpenDialog(opts)
+    return r.canceled ? [] : r.filePaths
   }
   if (isHostMethod(method)) {
     if (!host) await agentReady.catch(() => {}) // created early in boot

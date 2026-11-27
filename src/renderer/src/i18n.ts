@@ -227,6 +227,11 @@ const en = {
   // slash menu
   commands: 'Commands',
   quotaHeavy: 'Uses a lot of quota',
+  // attachments
+  attachments: 'Attachments',
+  removeAttachment: 'Remove attachment',
+  attachFiles: 'Attach files',
+  attachmentCount: '{count} attachments',
   // relative time
   timeNow: 'now',
   timeMinutes: '{n}m',
@@ -438,6 +443,10 @@ const zh: Record<MessageKey, string> = {
   resetAtLocal: '（额度将于本地时间 {at} 重置。）',
   commands: '命令',
   quotaHeavy: '耗额度',
+  attachments: '附件',
+  removeAttachment: '移除附件',
+  attachFiles: '添加文件',
+  attachmentCount: '{count} 个附件',
   timeNow: '刚刚',
   timeMinutes: '{n} 分钟',
   timeHours: '{n} 小时',

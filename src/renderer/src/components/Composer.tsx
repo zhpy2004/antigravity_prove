@@ -8,6 +8,8 @@ import { QueueList } from './QueueList'
 import { QuotaBadge, QuotaBanner } from './QuotaHint'
 import { SlashMenu } from './SlashMenu'
 import { useSlash } from '../slash'
+import { useAttachments } from '../attachments'
+import { AttachmentChips } from './AttachmentTray'
 import type { AgyCliResult } from '../../../shared/agy-cli-data'
 import { useI18n } from '../i18n'
 
@@ -46,7 +48,8 @@ export function Composer({
   api,
   queue,
   blockedReason,
-  usage
+  usage,
+  imagesAllowed = true
 }: {
   view: SessionView
   sessionId: string
@@ -56,10 +59,13 @@ export function Composer({
   blockedReason?: string
   /** Latest agy /usage result, for the quota figure and the 0% banner. */
   usage?: AgyCliResult
+  /** agy's promptCapabilities.image: false refuses pasted / dropped images. */
+  imagesAllowed?: boolean
 }): React.JSX.Element {
   // Unsent text is kept per session, so switching sessions (or restarting) doesn't lose it.
   const [text, setText] = useState(() => readDraft(sessionId))
   const slash = useSlash(text, view.commands)
+  const att = useAttachments(api, imagesAllowed)
   useEffect(() => writeDraft(sessionId, text), [sessionId, text])
   const [error, setError] = useState<string | null>(null)
   const [menu, setMenu] = useState<OpenMenu>(null)
@@ -117,14 +123,18 @@ export function Composer({
 
   const submit = (): void => {
     const sent = text
-    if (!sent.trim() || blockedReason) return
+    const files = att.items
+    if ((!sent.trim() && files.length === 0) || blockedReason) return
     setText('')
+    att.clear()
     setError(null)
-    api.send(sessionId, sent).catch((e: unknown) => {
-      // Never lose what the user typed: put it back unless they've started typing again.
-      setText((cur) => (cur === '' ? sent : cur))
-      setError(e instanceof Error ? e.message : String(e))
-    })
+    ;(files.length ? api.send(sessionId, sent, files) : api.send(sessionId, sent)).catch(
+      (e: unknown) => {
+        // Never lose what the user typed: put it back unless they've started typing again.
+        setText((cur) => (cur === '' ? sent : cur))
+        setError(e instanceof Error ? e.message : String(e))
+      }
+    )
   }
 
   const lastSent = (): string | undefined => {
@@ -135,13 +145,23 @@ export function Composer({
     return undefined
   }
 
-  const empty = !text.trim()
+  const empty = !text.trim() && att.items.length === 0
   const showStop = running && empty
 
   const modelName = model?.options.find((x) => x.value === model.currentValue)?.name
 
   return (
-    <div className="composer">
+    <div
+      className="composer"
+      data-testid="composer"
+      onDragOver={(e) => e.preventDefault()}
+      onDrop={(e) => {
+        const files = [...(e.dataTransfer?.files ?? [])]
+        if (!files.length) return
+        e.preventDefault()
+        void att.addDropped(files)
+      }}
+    >
       <QuotaBanner
         usage={usage}
         modelName={modelName}
@@ -165,8 +185,15 @@ export function Composer({
           onPick={(i) => setText(`/${slash.items[i].name} `)}
         />
       )}
+      <AttachmentChips items={att.items} onRemove={att.remove} />
       <textarea
         ref={inputRef}
+        onPaste={(e) => {
+          const files = [...(e.clipboardData?.files ?? [])]
+          if (!files.some((f) => f.type.startsWith('image/'))) return
+          e.preventDefault()
+          void att.addPasted(files)
+        }}
         aria-label={t('message')}
         placeholder={running ? t('queuePlaceholder') : t('replyPlaceholder')}
         value={text}
@@ -272,6 +299,15 @@ export function Composer({
           <span className="label">{nameOf(model) ?? t('model')}</span>
           {thought && <span className="sub">{nameOf(thought)}</span>}
         </PillMenu>
+        <button
+          type="button"
+          className="icon-button attach-button"
+          aria-label={t('attachFiles')}
+          title={t('attachFiles')}
+          onClick={() => void att.pick()}
+        >
+          <Icon name="paperclip" size={15} />
+        </button>
         <span className="spacer" />
         <QuotaBadge usage={usage} modelName={modelName} fallback={view.tierName} />
         {showStop ? (

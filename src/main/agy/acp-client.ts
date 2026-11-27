@@ -7,6 +7,7 @@ import type {
   ConfigOption,
   McpServerSpec,
   PermissionOutcome,
+  PromptBlock,
   PromptResult,
   RequestPermissionParams,
   SessionInit,
@@ -134,10 +135,11 @@ export class AcpClient extends EventEmitter {
     }))
   }
 
-  prompt(sessionId: string, text: string): Promise<PromptResult> {
+  /** A plain string is sent as one text block. */
+  prompt(sessionId: string, content: string | PromptBlock[]): Promise<PromptResult> {
     return this.peer.request<PromptResult>('session/prompt', {
       sessionId,
-      prompt: [{ type: 'text', text }]
+      prompt: typeof content === 'string' ? [{ type: 'text', text: content }] : content
     })
   }
 

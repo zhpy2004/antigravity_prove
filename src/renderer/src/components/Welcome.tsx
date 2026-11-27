@@ -7,6 +7,8 @@ import { PillMenu } from './PillMenu'
 import { QuotaBanner } from './QuotaHint'
 import { SlashMenu } from './SlashMenu'
 import { useSlash, type SlashCommand } from '../slash'
+import { useAttachments } from '../attachments'
+import { AttachmentChips } from './AttachmentTray'
 import type { AgyCliResult } from '../../../shared/agy-cli-data'
 import { useI18n } from '../i18n'
 
@@ -59,7 +61,8 @@ export function Welcome({
   defaults,
   onDefaultsChange,
   usage,
-  commands = []
+  commands = [],
+  imagesAllowed = true
 }: {
   api: AgyApi
   onCreated: (init: SessionInit, cwd: string) => void
@@ -74,6 +77,7 @@ export function Welcome({
   usage?: AgyCliResult
   /** The last slash-command list a session received (no session exists here yet). */
   commands?: SlashCommand[]
+  imagesAllowed?: boolean
 }): React.JSX.Element {
   const [folder, setFolder] = useState<string | null>(
     () => initialFolder ?? readStorage(LAST_FOLDER)
@@ -83,6 +87,7 @@ export function Welcome({
   const [menu, setMenu] = useState<null | 'mode' | 'model'>(null)
   const [text, setText] = useState('')
   const slash = useSlash(text, commands)
+  const att = useAttachments(api, imagesAllowed)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const inputRef = useRef<HTMLTextAreaElement>(null)
@@ -134,7 +139,8 @@ export function Welcome({
 
   const start = async (): Promise<void> => {
     const message = text
-    if (!message.trim() || busy) return
+    const files = att.items
+    if ((!message.trim() && files.length === 0) || busy) return
     setError(null)
     const cwd = folder ?? (await choose())
     if (!cwd) return // picker cancelled: keep the draft
@@ -155,7 +161,10 @@ export function Welcome({
       }
       onCreated({ ...created, configOptions: options }, cwd)
       setText('')
-      await api.send(created.sessionId, message)
+      att.clear()
+      await (files.length
+        ? api.send(created.sessionId, message, files)
+        : api.send(created.sessionId, message))
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
     } finally {
@@ -171,7 +180,17 @@ export function Welcome({
     <div className="welcome">
       <div className="column">
         <h1 className="welcome-title">{t('welcomeTitle')}</h1>
-        <div className="composer">
+        <div
+          className="composer"
+          data-testid="composer"
+          onDragOver={(e) => e.preventDefault()}
+          onDrop={(e) => {
+            const files = [...(e.dataTransfer?.files ?? [])]
+            if (!files.length) return
+            e.preventDefault()
+            void att.addDropped(files)
+          }}
+        >
           <QuotaBanner
             usage={usage}
             modelName={nameOf('model')}
@@ -185,9 +204,16 @@ export function Welcome({
               onPick={(i) => setText(`/${slash.items[i].name} `)}
             />
           )}
+          <AttachmentChips items={att.items} onRemove={att.remove} />
           <textarea
             ref={inputRef}
             autoFocus
+            onPaste={(e) => {
+              const files = [...(e.clipboardData?.files ?? [])]
+              if (!files.some((f) => f.type.startsWith('image/'))) return
+              e.preventDefault()
+              void att.addPasted(files)
+            }}
             aria-label={t('message')}
             placeholder={t('welcomePlaceholder')}
             value={text}
@@ -291,13 +317,22 @@ export function Welcome({
                 {thought && <span className="sub">{nameOf('thought_level')}</span>}
               </PillMenu>
             )}
+            <button
+              type="button"
+              className="icon-button attach-button"
+              aria-label={t('attachFiles')}
+              title={t('attachFiles')}
+              onClick={() => void att.pick()}
+            >
+              <Icon name="paperclip" size={15} />
+            </button>
             <span className="spacer" />
             <button
               type="button"
               className="send-button"
               aria-label={t('send')}
               title={t('sendTip')}
-              disabled={!text.trim() || busy}
+              disabled={(!text.trim() && att.items.length === 0) || busy}
               onClick={() => void start()}
             >
               <Icon name="arrowUp" size={16} />
