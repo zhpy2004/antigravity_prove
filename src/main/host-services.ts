@@ -61,6 +61,8 @@ export class HostServices {
       openLoginWindow?: () => { done: Promise<number | null>; close(): void }
       /** Restarts the ACP connection so it picks up a new login. */
       restartAgent?: () => Promise<void>
+      /** Brings the app window to the front (the user is usually still in the browser). */
+      focusApp?: () => void
     }
   ) {}
 
@@ -161,6 +163,9 @@ export class HostServices {
     }
     const succeed = async (): Promise<void> => {
       stop()
+      // agy usually gets the login straight from the browser redirect, before the page even
+      // shows a code: show the user it's done before their login window disappears.
+      this.d.focusApp?.()
       win.close()
       try {
         await this.d.restartAgent?.()

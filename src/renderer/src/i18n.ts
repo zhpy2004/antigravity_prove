@@ -236,11 +236,11 @@ const en = {
   setUpInCli: 'Set this up in the agy command line',
   googleLoginTitle: 'Log in with Google',
   googleLoginConfirm:
-    "A terminal window opens with agy's own login. Open the link it shows, sign in, and paste the code back into that window. This app notices when you're logged in and closes the window. The login applies to every place on this computer that uses agy.",
+    "A terminal window opens with agy's own login. Open the link it shows and sign in with Google. That usually finishes the login by itself, with no code to paste: this app notices, closes the window and tells you. Only if nothing happens after you've signed in, paste the code from the browser into that window. The login applies to every place on this computer that uses agy.",
   openLoginWindow: 'Open login window',
   loginWaiting:
-    'Finish signing in in the terminal window that opened. This page continues by itself.',
-  loginDone: 'Signed in.',
+    'Open the link in the terminal window and sign in with Google. It usually finishes by itself, with no code needed. Only if nothing happens, paste the code into that window.',
+  loginDone: 'Signed in. The login window was closed.',
   loginFailed: "The login window was closed and the sign-in wasn't finished.",
   loginTimeout: 'Stopped waiting after 10 minutes. If you finish signing in, restart the app.',
   // relative time
@@ -461,10 +461,11 @@ const zh: Record<MessageKey, string> = {
   setUpInCli: '请在 agy 命令行里设置',
   googleLoginTitle: '用 Google 登录',
   googleLoginConfirm:
-    '会打开一个终端窗口运行 agy 自己的登录。打开窗口里显示的链接登录，再把授权码粘贴回那个窗口。应用会自动发现登录完成并关闭窗口。登录对本机所有使用 agy 的地方生效。',
+    '会打开一个终端窗口运行 agy 自己的登录。打开窗口里显示的链接，用 Google 登录即可。一般会自动完成，不用粘贴授权码：应用会发现登录完成，关闭窗口并告诉你。只有浏览器登录后一直没有反应，才需要把浏览器给的授权码粘贴到那个窗口。登录对本机所有使用 agy 的地方生效。',
   openLoginWindow: '打开登录窗口',
-  loginWaiting: '请在弹出的终端窗口里完成登录，这里会自动继续。',
-  loginDone: '已登录。',
+  loginWaiting:
+    '请打开终端窗口里的链接，用 Google 登录。一般会自动完成，不需要授权码；只有一直没有反应时，才把授权码粘贴到那个窗口。',
+  loginDone: '已登录，登录窗口已自动关闭。',
   loginFailed: '登录窗口已关闭，登录没有完成。',
   loginTimeout: '已等待 10 分钟，停止检查。如果之后完成了登录，请重启应用。',
   timeNow: '刚刚',

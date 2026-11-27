@@ -55,7 +55,8 @@ function Shell({ api, host }: { api: AgyApi; host: HostState }): React.JSX.Eleme
   const [mode, setMode] = useState<ViewMode>('normal')
   const [page, setPage] = useState<'chat' | 'settings'>('chat')
   const [section, setSection] = useState<SettingsSection>('general')
-  const [loginRequest, setLoginRequest] = useState(0)
+  // The banner's "Log in" asks the account page for the login step, once per click.
+  const [loginAsk, setLoginAsk] = useState({ asked: 0, shown: 0 })
   const inSettings = page === 'settings'
   // Start in the preferred transcript view once the settings file has been read.
   const { loaded, settings } = host
@@ -202,7 +203,8 @@ function Shell({ api, host }: { api: AgyApi; host: HostState }): React.JSX.Eleme
             onSettings={() => setPage('settings')}
             settingsOpen={inSettings}
             // also re-read when any turn starts/ends: agy lists a session only after its first message
-            refreshKey={`${listVersion}:${runningIds}`}
+            // and after a login: what agy said while logged out was an auth error
+            refreshKey={`${listVersion}:${runningIds}:${host.agent.loggedOut}:${host.login}`}
           />
         )}
         <main className="main">
@@ -215,7 +217,7 @@ function Shell({ api, host }: { api: AgyApi; host: HostState }): React.JSX.Eleme
                 onClick={() => {
                   setSection('account')
                   setPage('settings')
-                  setLoginRequest((n) => n + 1)
+                  setLoginAsk((a) => ({ ...a, asked: a.asked + 1 }))
                 }}
               >
                 {t('logIn')}
@@ -230,7 +232,11 @@ function Shell({ api, host }: { api: AgyApi; host: HostState }): React.JSX.Eleme
               onSection={setSection}
               onClose={() => setPage('chat')}
               configOptions={liveOptions ?? cachedOptions}
-              loginRequest={loginRequest}
+              loginRequest={loginAsk.asked}
+              startLogin={loginAsk.asked > loginAsk.shown}
+              onLoginShown={() =>
+                setLoginAsk((a) => (a.shown === a.asked ? a : { ...a, shown: a.asked }))
+              }
             />
           ) : view ? (
             <>

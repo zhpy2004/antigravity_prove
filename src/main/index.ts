@@ -177,7 +177,13 @@ async function boot(): Promise<void> {
     appInfo: { appVersion: app.getVersion(), agyPath: found.path },
     attachmentsDir: join(app.getPath('userData'), 'attachments'),
     openLoginWindow: () => openLoginWindow({ agyPath: found.path, cwd: agyHome }),
-    restartAgent: () => restartAgent()
+    restartAgent: () => restartAgent(),
+    focusApp: () => {
+      if (!mainWindow || mainWindow.isDestroyed()) return
+      if (mainWindow.isMinimized()) mainWindow.restore()
+      mainWindow.show()
+      mainWindow.focus()
+    }
   })
   queue = new PromptQueue(join(app.getPath('userData'), 'queue.json'))
   queue.load()

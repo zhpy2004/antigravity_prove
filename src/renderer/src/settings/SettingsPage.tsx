@@ -27,7 +27,9 @@ export function SettingsPage({
   onSection,
   onClose,
   configOptions,
-  loginRequest = 0
+  loginRequest = 0,
+  startLogin = false,
+  onLoginShown
 }: {
   api: AgyApi
   host: HostState
@@ -36,8 +38,11 @@ export function SettingsPage({
   onClose: () => void
   /** Last known mode / model / thinking lists (for the new-session defaults). */
   configOptions: ConfigOption[]
-  /** Bumped by the banner's "Log in": the account page opens on the Google login step. */
+  /** Bumped by the banner's "Log in" (a new click starts the account page afresh). */
   loginRequest?: number
+  /** The account page opens on the Google login step (until it has been shown once). */
+  startLogin?: boolean
+  onLoginShown?: () => void
 }): React.JSX.Element {
   const { t } = useI18n()
   return (
@@ -88,7 +93,8 @@ export function SettingsPage({
               key={loginRequest}
               api={api}
               host={host}
-              startLogin={loginRequest > 0}
+              startLogin={startLogin}
+              onLoginShown={onLoginShown}
             />
           )}
           {section === 'usage' && <UsageSection api={api} host={host} />}

@@ -1,4 +1,4 @@
-import { act, render, screen, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import App from '../../src/renderer/src/App'
 import { DEFAULT_SETTINGS } from '../../src/shared/app-settings'
@@ -106,9 +106,10 @@ test("Google login opens agy's own login window after asking first, and shows it
   expect(api.loginWithGoogle).toHaveBeenCalledTimes(1)
   expect(api.authenticate).not.toHaveBeenCalled()
   push({ type: 'login', state: 'waiting' })
-  expect(screen.getByRole('status')).toHaveTextContent(/Finish signing in in the terminal window/)
+  // signing in in the browser usually finishes it; the code is only a fallback
+  expect(screen.getByRole('status')).toHaveTextContent(/usually finishes by itself/)
   push({ type: 'login', state: 'done' })
-  expect(screen.getByRole('status')).toHaveTextContent('Signed in.')
+  expect(screen.getByRole('status')).toHaveTextContent('Signed in. The login window was closed.')
   push({ type: 'login', state: 'failed' })
   expect(screen.getByRole('status')).toHaveTextContent(/wasn't finished/)
   push({ type: 'login', state: 'timeout' })
@@ -137,4 +138,45 @@ test('logged out: a banner with a way to log in, and sending is blocked', async 
   expect(dialog).toHaveTextContent(/terminal window/)
   await userEvent.click(within(dialog).getByRole('button', { name: 'Open login window' }))
   expect(api.loginWithGoogle).toHaveBeenCalledTimes(1)
+})
+
+test("the banner's Log in opens the login step once, not every time Settings opens again", async () => {
+  const api = fakeApi()
+  let push: (e: HostBroadcast) => void = () => {}
+  api.onHost.mockImplementation((cb: (e: HostBroadcast) => void) => {
+    push = cb
+    return () => {}
+  })
+  render(<App api={api} />)
+  await waitFor(() => expect(api.agentInfo).toHaveBeenCalled())
+  await act(async () => {}) // let the start-up agent query land first
+  act(() => push({ type: 'agent', info: INFO, loggedOut: true }))
+  await userEvent.click(screen.getByRole('button', { name: 'Log in' }))
+  await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }))
+  // other section and back
+  await userEvent.click(screen.getByRole('tab', { name: 'General' }))
+  await userEvent.click(screen.getByRole('tab', { name: 'Account' }))
+  expect(screen.queryByRole('dialog')).toBeNull()
+  // leave settings and come back through the gear
+  await userEvent.click(screen.getByRole('button', { name: 'Back' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Settings' }))
+  await userEvent.click(screen.getByRole('tab', { name: 'Account' }))
+  expect(screen.queryByRole('dialog')).toBeNull()
+})
+
+test('the session list is read again once a login finishes', async () => {
+  const api = fakeApi()
+  let push: (e: HostBroadcast) => void = () => {}
+  api.onHost.mockImplementation((cb: (e: HostBroadcast) => void) => {
+    push = cb
+    return () => {}
+  })
+  api.listSessions
+    .mockRejectedValueOnce(new Error('RpcError: Authentication required'))
+    .mockResolvedValue([{ sessionId: 's1', title: 'Probe', cwd: 'C:\\w' }])
+  render(<App api={api} />)
+  expect(await screen.findByText(/Authentication required/)).toBeInTheDocument()
+  act(() => push({ type: 'login', state: 'done' }))
+  expect(await screen.findByRole('button', { name: 'Probe' })).toBeInTheDocument()
+  expect(screen.queryByText(/Authentication required/)).toBeNull()
 })

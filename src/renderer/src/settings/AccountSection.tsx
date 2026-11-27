@@ -23,16 +23,22 @@ const LOGIN_TEXT = {
 export function AccountSection({
   api,
   host,
-  startLogin = false
+  startLogin = false,
+  onLoginShown
 }: {
   api: AgyApi
   host: HostState
   /** Opened from the logged-out banner's "Log in": go straight to the Google login step. */
   startLogin?: boolean
+  /** Told once the login step was opened, so it isn't opened again on the next visit. */
+  onLoginShown?: () => void
 }): React.JSX.Element {
   const { t } = useI18n()
   const [selected, setSelected] = useState<string | null>(null)
   const [pending, setPending] = useState<Pending>(() => (startLogin ? { kind: 'google' } : null))
+  useEffect(() => {
+    if (startLogin) onLoginShown?.()
+  }, [startLogin, onLoginShown])
   const [error, setError] = useState<string | null>(null)
   const { refreshCli } = host
 

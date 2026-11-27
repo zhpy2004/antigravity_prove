@@ -29,6 +29,7 @@ function setup(results: AgyCliResult[]) {
   }
   const openLogin = vi.fn(() => win)
   const restartAgent = vi.fn(async () => {})
+  const focusApp = vi.fn()
   const run = vi.fn(async () => results.shift() ?? ok)
   const host = new HostServices({
     settings: new AppSettingsStore(join(mkdtempSync(join(tmpdir(), 'login-')), 's.json')),
@@ -36,7 +37,8 @@ function setup(results: AgyCliResult[]) {
     broadcast: (e) => sent.push(e),
     applyTheme: () => {},
     openLoginWindow: openLogin,
-    restartAgent
+    restartAgent,
+    focusApp
   })
   const states = () =>
     sent.filter((e) => e.type === 'login').map((e) => (e as { state: string }).state)
@@ -46,6 +48,7 @@ function setup(results: AgyCliResult[]) {
     win,
     openLogin,
     restartAgent,
+    focusApp,
     run,
     states,
     exit: (c: number | null) => exit(c)
@@ -85,6 +88,8 @@ test('waits for the login, then closes the window, reconnects agy and reports do
   expect(t.win.close).toHaveBeenCalledTimes(1)
   expect(t.restartAgent).toHaveBeenCalledTimes(1)
   expect(t.states()).toEqual(['waiting', 'done'])
+  // the user sees it finished: the app comes to the front (they may still be in the browser)
+  expect(t.focusApp).toHaveBeenCalledTimes(1)
   await vi.advanceTimersByTimeAsync(60_000)
   const credits = t.run.mock.calls.filter((c) => (c as unknown[])[0] === 'credits')
   expect(credits).toHaveLength(2) // polling stopped (a /usage refresh may follow)
