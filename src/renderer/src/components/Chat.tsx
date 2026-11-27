@@ -6,6 +6,14 @@ import { AskCard } from './AskCard'
 import { Markdown } from './Markdown'
 import { PermissionCard } from './PermissionCard'
 import { ToolRow } from './ToolRow'
+import { useI18n, type Translate } from '../i18n'
+
+/** The reducer writes these notices in English; show them in the UI language. */
+function noticeText(text: string, t: Translate): string {
+  if (text === 'Interrupted') return t('interrupted')
+  if (text.startsWith('Error: ')) return t('errorNotice', { message: text.slice(7) })
+  return text
+}
 
 function Item({
   item,
@@ -18,6 +26,7 @@ function Item({
   sessionId: string
   api: AgyApi
 }): React.JSX.Element | null {
+  const { t } = useI18n()
   switch (item.type) {
     case 'user':
       return <div className="msg user">{item.text}</div>
@@ -36,7 +45,7 @@ function Item({
     case 'ask':
       return <AskCard item={item} sessionId={sessionId} api={api} />
     case 'notice':
-      return <div className="notice">{item.text}</div>
+      return <div className="notice">{noticeText(item.text, t)}</div>
   }
 }
 
@@ -58,6 +67,7 @@ export function Chat({
   onRestart?: () => void
   restarting?: boolean
 }): React.JSX.Element {
+  const { t } = useI18n()
   const endRef = useRef<HTMLDivElement>(null)
   // Follow new items and text streaming into the last one.
   const last = view.items.at(-1)
@@ -71,8 +81,7 @@ export function Chat({
       <div className="column">
         {view.source === 'desktop' && (
           <div className="notice desktop-note" role="note">
-            This conversation was created in the Antigravity desktop app. agy only replays its
-            title, so its earlier history can&apos;t be shown here.
+            {t('desktopNote')}
           </div>
         )}
         {view.items
@@ -82,20 +91,20 @@ export function Chat({
           ))}
         {view.loading && view.items.length === 0 && (
           <div className="notice" role="status">
-            Loading session…
+            {t('loadingSession')}
           </div>
         )}
         {view.running && <Working key={view.sessionId} />}
         {view.exited && (
           <div className="card exited">
-            <span>Agent exited</span>
+            <span>{t('agentExited')}</span>
             <button
               type="button"
               className="btn primary"
               disabled={restarting}
               onClick={() => (onRestart ? onRestart() : void api.restartAgent())}
             >
-              {restarting ? 'Restarting…' : 'Restart'}
+              {restarting ? t('restarting') : t('restart')}
             </button>
           </div>
         )}
@@ -107,19 +116,20 @@ export function Chat({
 
 /** "Working… 12s": the counter starts when the indicator appears (one per turn). */
 function Working(): React.JSX.Element {
+  const { t } = useI18n()
   const [seconds, setSeconds] = useState(0)
   useEffect(() => {
     const start = Date.now()
-    const t = setInterval(() => setSeconds(Math.floor((Date.now() - start) / 1000)), 1000)
-    return () => clearInterval(t)
+    const timer = setInterval(() => setSeconds(Math.floor((Date.now() - start) / 1000)), 1000)
+    return () => clearInterval(timer)
   }, [])
   return (
-    <div className="working" aria-label="Working">
-      {seconds > 0 ? `Working… ${formatElapsed(seconds)}` : 'Working…'}
+    <div className="working" aria-label={t('working')}>
+      {seconds > 0 ? t('workingFor', { time: formatElapsed(seconds, t) }) : t('workingDots')}
     </div>
   )
 }
 
-function formatElapsed(s: number): string {
-  return s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${s % 60}s`
+function formatElapsed(s: number, t: Translate): string {
+  return s < 60 ? t('seconds', { s }) : t('minutesSeconds', { m: Math.floor(s / 60), s: s % 60 })
 }

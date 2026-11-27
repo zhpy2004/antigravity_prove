@@ -4,6 +4,7 @@ import { folderName, normalizeCwd } from '../../../shared/paths'
 import type { ConfigOption, SessionInit, SessionSummary } from '../../../shared/types'
 import { Icon } from './Icon'
 import { PillMenu } from './PillMenu'
+import { useI18n } from '../i18n'
 
 const LAST_FOLDER = 'welcome.lastFolder'
 const LAST_CONFIG = 'welcome.config'
@@ -95,6 +96,7 @@ export function Welcome({
     inputRef.current?.focus()
   }
 
+  const { t, optionName } = useI18n()
   const opt = (id: string): ConfigOption | undefined => configOptions.find((o) => o.id === id)
   const valueOf = (id: string): string | undefined => {
     const o = opt(id)
@@ -103,8 +105,10 @@ export function Welcome({
   }
   const nameOf = (id: string): string | undefined => {
     const v = valueOf(id)
-    return opt(id)?.options.find((x) => x.value === v)?.name ?? v
+    return optionName(id, v, opt(id)?.options.find((x) => x.value === v)?.name)
   }
+  const localized = (o: ConfigOption): ConfigOption['options'] =>
+    o.options.map((x) => ({ ...x, name: optionName(o.id, x.value, x.name) }))
   const pick =
     (id: string) =>
     (value: string): void => {
@@ -156,13 +160,13 @@ export function Welcome({
   return (
     <div className="welcome">
       <div className="column">
-        <h1 className="welcome-title">What should we work on?</h1>
+        <h1 className="welcome-title">{t('welcomeTitle')}</h1>
         <div className="composer">
           <textarea
             ref={inputRef}
             autoFocus
-            aria-label="Message"
-            placeholder="Describe a task, ask a question…"
+            aria-label={t('message')}
+            placeholder={t('welcomePlaceholder')}
             value={text}
             rows={3}
             disabled={busy}
@@ -183,18 +187,20 @@ export function Welcome({
             <button
               type="button"
               className="pill"
-              aria-label={folder ? `Folder: ${folderName(folder)}` : 'Choose folder'}
-              title={folder ?? 'Choose the project folder'}
+              aria-label={
+                folder ? t('folderLabel', { name: folderName(folder) }) : t('chooseFolder')
+              }
+              title={folder ?? t('chooseFolderTip')}
               onClick={() => void choose()}
             >
               <Icon name="folder" size={14} />
-              <span className="label">{folder ? folderName(folder) : 'Choose folder'}</span>
+              <span className="label">{folder ? folderName(folder) : t('chooseFolder')}</span>
               <Icon name="chevronDown" size={12} />
             </button>
             {mode && (
               <PillMenu
                 control="mode"
-                label="Permission mode"
+                label={t('permissionMode')}
                 icon="shield"
                 tone={valueOf('mode') !== 'default' ? valueOf('mode') : undefined}
                 open={menu === 'mode'}
@@ -202,7 +208,7 @@ export function Welcome({
                 groups={[
                   {
                     id: 'mode',
-                    options: mode.options,
+                    options: localized(mode),
                     current: valueOf('mode'),
                     onPick: pick('mode')
                   }
@@ -214,14 +220,14 @@ export function Welcome({
             {model && (
               <PillMenu
                 control="model"
-                label="Model"
+                label={t('model')}
                 icon="sparkle"
                 open={menu === 'model'}
                 onOpenChange={(o) => setMenu(o ? 'model' : null)}
                 groups={[
                   {
                     id: 'model',
-                    label: 'Model',
+                    label: t('model'),
                     options: model.options,
                     current: valueOf('model'),
                     onPick: pick('model')
@@ -230,8 +236,8 @@ export function Welcome({
                     ? [
                         {
                           id: 'thought',
-                          label: 'Thinking',
-                          options: thought.options,
+                          label: t('thinking'),
+                          options: localized(thought),
                           current: valueOf('thought_level'),
                           onPick: pick('thought_level')
                         }
@@ -247,8 +253,8 @@ export function Welcome({
             <button
               type="button"
               className="send-button"
-              aria-label="Send"
-              title="Send (Enter)"
+              aria-label={t('send')}
+              title={t('sendTip')}
               disabled={!text.trim() || busy}
               onClick={() => void start()}
             >
@@ -257,7 +263,7 @@ export function Welcome({
           </div>
         </div>
         {recent.length > 0 && (
-          <div className="recent-folders" role="group" aria-label="Recent folders">
+          <div className="recent-folders" role="group" aria-label={t('recentFolders')}>
             {recent.map((path) => {
               const on = !!folder && normalizeCwd(folder).toLowerCase() === path.toLowerCase()
               return (

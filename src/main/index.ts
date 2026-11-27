@@ -112,10 +112,17 @@ async function boot(): Promise<void> {
 function errorPage(message: string): string {
   const esc = (s: string): string =>
     s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!)
+  // Shown before the renderer (and its language switch) exists: follow the system language.
+  const zh = app.getLocale().toLowerCase().startsWith('zh')
+  const path = `<code>${esc(defaultAgyPath())}</code>`
+  const heading = zh ? '无法启动 agy' : 'Cannot start agy'
+  const expected = zh
+    ? `需要：${path}，版本 &ge; ${MIN_AGY_VERSION}。不会在 PATH 里查找。`
+    : `Expected: ${path}, version &ge; ${MIN_AGY_VERSION}. PATH is not searched.`
   return `<!doctype html><meta charset="utf-8"><title>Antigravity Desktop</title>
-<body style="font:14px system-ui;padding:32px;background:#1e1e1e;color:#ddd">
-<h2>Cannot start agy</h2><p>${esc(message)}</p>
-<p>Expected: <code>${esc(defaultAgyPath())}</code>, version &ge; ${MIN_AGY_VERSION}. PATH is not searched.</p></body>`
+<body style="font:14px system-ui,'Microsoft YaHei UI';padding:32px;background:#1e1e1e;color:#ddd">
+<h2>${heading}</h2><p>${esc(message)}</p>
+<p>${expected}</p></body>`
 }
 
 async function dispatch(method: string, args: unknown[]): Promise<unknown> {

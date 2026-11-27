@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { folderName } from '../../../shared/paths'
 import type { SessionView, ToolKind } from '../../../shared/types'
 import { Icon } from './Icon'
+import { useI18n, type MessageKey } from '../i18n'
 
 /** Collapsible card in the session rail (same look as the Context card). */
 function RailCard({
@@ -29,6 +30,7 @@ function RailCard({
 }
 
 function CopyButton({ text, label }: { text: string; label: string }): React.JSX.Element {
+  const { t } = useI18n()
   const [copied, setCopied] = useState(false)
   useEffect(() => {
     if (!copied) return
@@ -40,7 +42,7 @@ function CopyButton({ text, label }: { text: string; label: string }): React.JSX
       type="button"
       className="icon-button copy-button"
       aria-label={label}
-      title={copied ? 'Copied' : label}
+      title={copied ? t('copied') : label}
       onClick={() => {
         navigator.clipboard?.writeText(text).then(
           () => setCopied(true),
@@ -55,30 +57,32 @@ function CopyButton({ text, label }: { text: string; label: string }): React.JSX
 
 /** Where the session runs and what it runs with; values are agy's own (configOptions). */
 export function SessionCard({ view }: { view: SessionView }): React.JSX.Element {
+  const { t, optionName } = useI18n()
   const nameOf = (id: string): string | undefined => {
     const o = view.configOptions.find((x) => x.id === id)
-    return o?.options.find((x) => x.value === o.currentValue)?.name ?? o?.currentValue
+    if (!o) return undefined
+    return optionName(id, o.currentValue, o.options.find((x) => x.value === o.currentValue)?.name)
   }
   const model = nameOf('model')
   const thought = nameOf('thought_level')
   const mode = nameOf('mode')
   return (
-    <RailCard title="Session">
+    <RailCard title={t('session')}>
       <dl className="rail-facts">
         {view.cwd && (
           <>
-            <dt>Folder</dt>
+            <dt>{t('folder')}</dt>
             <dd className="fact-copy">
               <span className="fact-path" title={view.cwd}>
                 <bdi>{view.cwd}</bdi>
               </span>
-              <CopyButton text={view.cwd} label="Copy folder path" />
+              <CopyButton text={view.cwd} label={t('copyFolder')} />
             </dd>
           </>
         )}
         {model && (
           <>
-            <dt>Model</dt>
+            <dt>{t('model')}</dt>
             <dd>
               <span>{model}</span>
               {thought && <span className="fact-sub">{thought}</span>}
@@ -87,39 +91,39 @@ export function SessionCard({ view }: { view: SessionView }): React.JSX.Element 
         )}
         {mode && (
           <>
-            <dt>Mode</dt>
+            <dt>{t('mode')}</dt>
             <dd>{mode}</dd>
           </>
         )}
-        <dt>ID</dt>
+        <dt>{t('id')}</dt>
         <dd className="fact-copy">
           <span className="fact-path mono" title={view.sessionId}>
             {view.sessionId}
           </span>
-          <CopyButton text={view.sessionId} label="Copy session id" />
+          <CopyButton text={view.sessionId} label={t('copyId')} />
         </dd>
       </dl>
     </RailCard>
   )
 }
 
-const CHANGE_LABEL: Partial<Record<ToolKind, string>> = {
-  edit: 'Edited',
-  delete: 'Deleted',
-  move: 'Moved'
+const CHANGE_LABEL: Partial<Record<ToolKind, MessageKey>> = {
+  edit: 'edited',
+  delete: 'deleted',
+  move: 'moved'
 }
 
 /** Files the agent changed or read in this session (from its tool calls), changed ones first. */
-function filesTouched(view: SessionView): { path: string; label: string }[] {
-  const changed = new Map<string, { path: string; label: string }>()
-  const read = new Map<string, { path: string; label: string }>()
+function filesTouched(view: SessionView): { path: string; label: MessageKey }[] {
+  const changed = new Map<string, { path: string; label: MessageKey }>()
+  const read = new Map<string, { path: string; label: MessageKey }>()
   for (const it of view.items) {
     if (it.type !== 'tool' || it.status === 'failed' || it.name.startsWith('mcp_agyhost_')) continue
-    const label = CHANGE_LABEL[it.kind] ?? (it.kind === 'read' ? 'Read' : null)
+    const label = CHANGE_LABEL[it.kind] ?? (it.kind === 'read' ? 'read' : null)
     if (!label) continue
     for (const path of it.paths) {
       const key = path.toLowerCase()
-      if (label === 'Read') {
+      if (label === 'read') {
         if (!changed.has(key) && !read.has(key)) read.set(key, { path, label })
       } else {
         read.delete(key)
@@ -131,17 +135,20 @@ function filesTouched(view: SessionView): { path: string; label: string }[] {
 }
 
 export function FilesCard({ view }: { view: SessionView }): React.JSX.Element {
+  const { t } = useI18n()
   const files = filesTouched(view)
   return (
-    <RailCard title="Files">
+    <RailCard title={t('files')}>
       {files.length === 0 ? (
-        <div className="rail-empty">No files touched yet</div>
+        <div className="rail-empty">{t('noFiles')}</div>
       ) : (
         <ul className="rail-files">
           {files.map((f) => (
             <li key={f.path} title={f.path}>
               <span className="file-name">{folderName(f.path)}</span>
-              <span className={`file-badge${f.label === 'Read' ? '' : ' changed'}`}>{f.label}</span>
+              <span className={`file-badge${f.label === 'read' ? '' : ' changed'}`}>
+                {t(f.label)}
+              </span>
             </li>
           ))}
         </ul>

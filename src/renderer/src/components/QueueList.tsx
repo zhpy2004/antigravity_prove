@@ -2,6 +2,7 @@ import { useState } from 'react'
 import type { AgyApi } from '../../../shared/ipc-contract'
 import type { QueuedPrompt } from '../../../shared/types'
 import { Icon } from './Icon'
+import { useI18n } from '../i18n'
 
 export function QueueList({
   sessionId,
@@ -17,14 +18,15 @@ export function QueueList({
   running?: boolean
   onEdit?: (text: string) => void
 }): React.JSX.Element | null {
+  const { t } = useI18n()
   const [dragId, setDragId] = useState<string | null>(null)
   if (items.length === 0) return null
   return (
     <div className="queue">
       <div className="queue-head">
-        {`${items.length} queued, sent in order when ${running ? 'this turn ends' : 'the agent is back'}`}
+        {t(running ? 'queuedWhileRunning' : 'queuedWhileGone', { count: items.length })}
       </div>
-      <ul className="queue-list" aria-label="Queued messages">
+      <ul className="queue-list" aria-label={t('queuedMessages')}>
         {items.map((q, index) => (
           <li
             key={q.id}
@@ -55,13 +57,13 @@ export function QueueList({
                   void api.queueOp({ kind: 'remove', id: q.id })
                 }}
               >
-                Edit in composer
+                {t('editInComposer')}
               </button>
               <button type="button" onClick={() => void api.sendNow(sessionId, q.id)}>
-                Send now
+                {t('sendNow')}
               </button>
               <button type="button" onClick={() => void api.queueOp({ kind: 'remove', id: q.id })}>
-                Remove
+                {t('remove')}
               </button>
             </span>
           </li>

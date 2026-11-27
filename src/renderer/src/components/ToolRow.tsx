@@ -4,6 +4,7 @@ import type { ToolItem, ToolKind } from '../../../shared/types'
 import type { ViewMode } from '../store'
 import { Diff } from './Diff'
 import { Icon, type IconName } from './Icon'
+import { useI18n, type MessageKey } from '../i18n'
 
 const KIND_ICON: Record<ToolKind, IconName> = {
   read: 'file',
@@ -19,20 +20,21 @@ const KIND_ICON: Record<ToolKind, IconName> = {
 }
 
 // agy's own titles for file tools are "File /C:/long/path"; show "Read hello.txt" instead.
-const FILE_VERB: Partial<Record<ToolKind, string>> = {
-  read: 'Read',
-  edit: 'Edit',
-  delete: 'Delete',
-  move: 'Move'
+const FILE_VERB: Partial<Record<ToolKind, MessageKey>> = {
+  read: 'readFile',
+  edit: 'editFile',
+  delete: 'deleteFile',
+  move: 'moveFile'
 }
 
 /** One line per tool call; click to expand. Verbose view starts expanded. */
 export function ToolRow({ item, mode }: { item: ToolItem; mode: ViewMode }): React.JSX.Element {
+  const { t } = useI18n()
   const [expanded, setExpanded] = useState<boolean | null>(null)
   const open = expanded ?? mode === 'verbose'
   const verb = FILE_VERB[item.kind]
   const path = item.paths[0]
-  const fileLine = verb && path ? `${verb} ${folderName(path)}` : ''
+  const fileLine = verb && path ? t(verb, { file: folderName(path) }) : ''
   const line = item.summary || fileLine || item.title || item.name
   return (
     <div className={`tool-row status-${item.status}${open ? ' open' : ''}`} data-testid="tool-row">

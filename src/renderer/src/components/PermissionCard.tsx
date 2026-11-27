@@ -3,28 +3,35 @@ import type { AcpToolCall, PermissionResolution, TranscriptItem } from '../../..
 import { folderName, normalizeAgyPath } from '../../../shared/paths'
 import { Diff } from './Diff'
 import { Icon } from './Icon'
+import { useI18n, type MessageKey, type Translate } from '../i18n'
 
 type PermissionItem = Extract<TranscriptItem, { type: 'permission' }>
 type DiffContent = Extract<NonNullable<AcpToolCall['content']>[number], { type: 'diff' }>
 
-const RESULT: Record<PermissionResolution, string> = {
-  allowed: 'Allowed',
-  denied: 'Denied',
-  cancelled: 'Cancelled',
-  auto: 'Allowed automatically'
+const RESULT: Record<PermissionResolution, MessageKey> = {
+  allowed: 'allowed',
+  denied: 'denied',
+  cancelled: 'cancelled',
+  auto: 'allowedAuto'
 }
 
 /** "Write out.txt" / "Edit a.txt" / "Run command" instead of agy's "File C:/long/path". */
-function actionTitle(tc: AcpToolCall, diffs: DiffContent[], path: string | null): string {
-  if (tc.kind === 'execute') return 'Run command'
+function actionTitle(
+  t: Translate,
+  tc: AcpToolCall,
+  diffs: DiffContent[],
+  path: string | null
+): string {
+  if (tc.kind === 'execute') return t('runCommand')
   const file = path ? folderName(path) : null
   if (file) {
-    if (tc.kind === 'edit') return `${diffs.some((d) => d.oldText) ? 'Edit' : 'Write'} ${file}`
-    if (tc.kind === 'read') return `Read ${file}`
-    if (tc.kind === 'delete') return `Delete ${file}`
-    if (tc.kind === 'move') return `Move ${file}`
+    if (tc.kind === 'edit')
+      return t(diffs.some((d) => d.oldText) ? 'editFile' : 'writeFile', { file })
+    if (tc.kind === 'read') return t('readFile', { file })
+    if (tc.kind === 'delete') return t('deleteFile', { file })
+    if (tc.kind === 'move') return t('moveFile', { file })
   }
-  return tc.title ?? tc.name ?? 'Tool call'
+  return tc.title ?? tc.name ?? t('toolCall')
 }
 
 export function PermissionCard({
@@ -36,6 +43,7 @@ export function PermissionCard({
   sessionId: string
   api: AgyApi
 }): React.JSX.Element {
+  const { t } = useI18n()
   const tc = item.params.toolCall
   const diffs = (tc.content ?? []).filter((c): c is DiffContent => c.type === 'diff')
   const command = typeof tc.args?.CommandLine === 'string' ? (tc.args.CommandLine as string) : null
@@ -49,11 +57,11 @@ export function PermissionCard({
       className={`card permission-card${item.resolution ? ' resolved' : ''}`}
       data-testid="permission-card"
       role="group"
-      aria-label="Permission request"
+      aria-label={t('permissionRequest')}
     >
       <div className="card-head">
         <Icon name={tc.kind === 'execute' ? 'terminal' : 'shield'} />
-        <span className="card-title">{actionTitle(tc, diffs, path)}</span>
+        <span className="card-title">{actionTitle(t, tc, diffs, path)}</span>
         {tc.name && <span className="card-tool">{tc.name}</span>}
       </div>
       {path && !command && (
@@ -72,18 +80,18 @@ export function PermissionCard({
         />
       ))}
       {item.resolution ? (
-        <div className="card-result">{RESULT[item.resolution]}</div>
+        <div className="card-result">{t(RESULT[item.resolution])}</div>
       ) : (
         <div className="card-actions">
           <button type="button" className="btn danger" onClick={() => resolve('deny', false)}>
-            Deny
+            {t('deny')}
           </button>
           <span className="spacer" />
           <button type="button" className="btn" onClick={() => resolve('allow', true)}>
-            Allow for this session
+            {t('allowSession')}
           </button>
           <button type="button" className="btn primary" onClick={() => resolve('allow', false)}>
-            Allow once
+            {t('allowOnce')}
           </button>
         </div>
       )}

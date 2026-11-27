@@ -5,6 +5,7 @@ import type { QueuedPrompt, SessionView } from '../../../shared/types'
 import { Icon } from './Icon'
 import { PillMenu } from './PillMenu'
 import { QueueList } from './QueueList'
+import { useI18n } from '../i18n'
 
 const draftKey = (sessionId: string): string => `draft.${sessionId}`
 function readDraft(sessionId: string): string {
@@ -59,8 +60,11 @@ export function Composer({
   const mode = opt('mode')
   const model = opt('model')
   const thought = opt('thought_level')
+  const { t, optionName } = useI18n()
   const nameOf = (o: typeof mode): string | undefined =>
-    o?.options.find((x) => x.value === o.currentValue)?.name ?? o?.currentValue
+    o && optionName(o.id, o.currentValue, o.options.find((x) => x.value === o.currentValue)?.name)
+  const localized = (o: NonNullable<typeof mode>): NonNullable<typeof mode>['options'] =>
+    o.options.map((x) => ({ ...x, name: optionName(o.id, x.value, x.name) }))
   const setConfig =
     (id: string) =>
     (value: string): void =>
@@ -137,8 +141,8 @@ export function Composer({
       />
       <textarea
         ref={inputRef}
-        aria-label="Message"
-        placeholder={running ? 'Queue a message… (Esc to interrupt)' : 'Reply to Antigravity…'}
+        aria-label={t('message')}
+        placeholder={running ? t('queuePlaceholder') : t('replyPlaceholder')}
         value={text}
         rows={1}
         onChange={(e) => setText(e.target.value)}
@@ -168,7 +172,7 @@ export function Composer({
         </span>
         <PillMenu
           control="mode"
-          label="Permission mode"
+          label={t('permissionMode')}
           icon="shield"
           tone={mode && mode.currentValue !== 'default' ? mode.currentValue : undefined}
           open={menu?.which === 'mode'}
@@ -178,7 +182,7 @@ export function Composer({
               ? [
                   {
                     id: 'mode',
-                    options: mode.options,
+                    options: localized(mode),
                     current: mode.currentValue,
                     onPick: setConfig('mode')
                   }
@@ -186,11 +190,11 @@ export function Composer({
               : []
           }
         >
-          <span className="label">{nameOf(mode) ?? 'Mode'}</span>
+          <span className="label">{nameOf(mode) ?? t('mode')}</span>
         </PillMenu>
         <PillMenu
           control="model"
-          label="Model"
+          label={t('model')}
           icon="sparkle"
           open={menu?.which === 'model'}
           focusGroup={menu?.which === 'model' ? menu.focus : undefined}
@@ -200,7 +204,7 @@ export function Composer({
               ? [
                   {
                     id: 'model',
-                    label: 'Model',
+                    label: t('model'),
                     options: model.options,
                     current: model.currentValue,
                     onPick: setConfig('model')
@@ -211,8 +215,8 @@ export function Composer({
               ? [
                   {
                     id: 'thought',
-                    label: 'Thinking',
-                    options: thought.options,
+                    label: t('thinking'),
+                    options: localized(thought),
                     current: thought.currentValue,
                     onPick: setConfig('thought_level')
                   }
@@ -220,7 +224,7 @@ export function Composer({
               : [])
           ]}
         >
-          <span className="label">{nameOf(model) ?? 'Model'}</span>
+          <span className="label">{nameOf(model) ?? t('model')}</span>
           {thought && <span className="sub">{nameOf(thought)}</span>}
         </PillMenu>
         <span className="spacer" />
@@ -231,8 +235,8 @@ export function Composer({
           <button
             type="button"
             className="send-button stop"
-            aria-label="Stop"
-            title="Stop (Esc)"
+            aria-label={t('stop')}
+            title={t('stopTip')}
             onClick={() => void api.cancel(sessionId)}
           >
             <Icon name="stop" size={14} />
@@ -241,8 +245,8 @@ export function Composer({
           <button
             type="button"
             className="send-button"
-            aria-label="Send"
-            title={running ? 'Queue (Enter)' : 'Send (Enter)'}
+            aria-label={t('send')}
+            title={running ? t('queueTip') : t('sendTip')}
             disabled={empty}
             onClick={submit}
           >

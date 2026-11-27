@@ -10,6 +10,8 @@ import { Sidebar } from './components/Sidebar'
 import { TitleBar } from './components/TitleBar'
 import { Welcome } from './components/Welcome'
 import { nextViewMode, useSessions, type ViewMode } from './store'
+import { useI18n } from './i18n'
+import { I18nProvider } from './I18nProvider'
 
 const NO_QUEUE: never[] = []
 
@@ -35,6 +37,15 @@ function usePersistentFlag(key: string, initial: boolean): [boolean, (v: boolean
 }
 
 export default function App({ api = window.agy }: { api?: AgyApi }): React.JSX.Element {
+  return (
+    <I18nProvider>
+      <Shell api={api} />
+    </I18nProvider>
+  )
+}
+
+function Shell({ api }: { api: AgyApi }): React.JSX.Element {
+  const { t } = useI18n()
   const s = useSessions(api)
   const [mode, setMode] = useState<ViewMode>('normal')
   const [sidebarOpen, setSidebarOpen] = usePersistentFlag('layout.sidebar', true)
@@ -111,7 +122,7 @@ export default function App({ api = window.agy }: { api?: AgyApi }): React.JSX.E
       style={{ '--sidebar-w': `${sidebarWidth}px` } as React.CSSProperties}
     >
       <TitleBar
-        title={view ? (view.title ?? 'New session') : undefined}
+        title={view ? (view.title ?? t('newSession')) : undefined}
         project={view?.cwd ? folderName(view.cwd) : undefined}
         sidebarOpen={sidebarOpen}
         onToggleSidebar={() => setSidebarOpen(!sidebarOpen)}

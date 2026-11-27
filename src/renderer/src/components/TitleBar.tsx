@@ -1,10 +1,11 @@
 import { Icon } from './Icon'
+import { useI18n, type MessageKey } from '../i18n'
 import type { ViewMode } from '../store'
 
-const MODE_LABEL: Record<ViewMode, string> = {
-  normal: 'Normal',
-  thinking: 'Thinking',
-  verbose: 'Verbose'
+const MODE_LABEL: Record<ViewMode, MessageKey> = {
+  normal: 'viewNormal',
+  thinking: 'viewThinking',
+  verbose: 'viewVerbose'
 }
 
 /**
@@ -32,14 +33,15 @@ export function TitleBar({
   onCycleMode?: () => void
   running?: boolean
 }): React.JSX.Element {
+  const { t, lang, setLang } = useI18n()
   return (
     <header className="titlebar">
       <div className="titlebar-left">
         <button
           type="button"
           className="icon-button"
-          aria-label={sidebarOpen ? 'Hide sidebar' : 'Show sidebar'}
-          title={`${sidebarOpen ? 'Hide' : 'Show'} sidebar (Ctrl+B)`}
+          aria-label={sidebarOpen ? t('hideSidebar') : t('showSidebar')}
+          title={sidebarOpen ? t('hideSidebarTip') : t('showSidebarTip')}
           onClick={onToggleSidebar}
         >
           <Icon name="sidebar" />
@@ -50,27 +52,36 @@ export function TitleBar({
         {project && <span className="crumb">{project}</span>}
         {project && title && <span className="crumb-sep">/</span>}
         {title && <span className="session-title">{title}</span>}
-        {running && <span className="title-spinner" role="img" aria-label="Running" />}
+        {running && <span className="title-spinner" role="img" aria-label={t('running')} />}
       </div>
       <div className="titlebar-right">
         {mode && (
           <button
             type="button"
             className="view-mode"
-            aria-label={`View: ${MODE_LABEL[mode]}`}
-            title="Transcript view: Normal, Thinking, Verbose (Ctrl+O)"
+            aria-label={t('viewLabel', { mode: t(MODE_LABEL[mode]) })}
+            title={t('viewTip')}
             onClick={onCycleMode}
           >
             <Icon name="eye" size={14} />
-            {MODE_LABEL[mode]}
+            {t(MODE_LABEL[mode])}
           </button>
         )}
+        <button
+          type="button"
+          className="lang-toggle"
+          aria-label={t('switchLang')}
+          title={t('switchLang')}
+          onClick={() => setLang(lang === 'zh' ? 'en' : 'zh')}
+        >
+          {t('langShort')}
+        </button>
         {onToggleRail && (
           <button
             type="button"
             className={`icon-button${railOpen ? ' on' : ''}`}
-            aria-label={railOpen ? 'Hide session rail' : 'Show session rail'}
-            title={railOpen ? 'Hide session rail' : 'Show session rail'}
+            aria-label={railOpen ? t('hideRail') : t('showRail')}
+            title={railOpen ? t('hideRail') : t('showRail')}
             onClick={onToggleRail}
           >
             <Icon name="rail" />

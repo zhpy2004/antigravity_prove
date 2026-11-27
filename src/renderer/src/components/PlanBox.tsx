@@ -2,6 +2,13 @@ import { useState } from 'react'
 import type { AgyApi } from '../../../shared/ipc-contract'
 import type { SessionView } from '../../../shared/types'
 import { Icon } from './Icon'
+import { useI18n, type MessageKey } from '../i18n'
+
+const STEP_LABEL: Record<SessionView['plan'][number]['status'], MessageKey> = {
+  completed: 'stepCompleted',
+  in_progress: 'stepInProgress',
+  pending: 'stepPending'
+}
 
 /** Pinned between the conversation and the composer: live plan while running, recap after. */
 export function PlanBox({
@@ -13,13 +20,14 @@ export function PlanBox({
   sessionId: string
   api: AgyApi
 }): React.JSX.Element | null {
+  const { t } = useI18n()
   const [collapsed, setCollapsed] = useState(false)
   const showPlan = view.running && view.plan.length > 0
   if (!showPlan && !view.wrapup) return null
   const done = view.plan.filter((s) => s.status === 'completed').length
   const current = view.plan.find((s) => s.status === 'in_progress')
   return (
-    <section className="plan-box" aria-label="Plan">
+    <section className="plan-box" aria-label={t('plan')}>
       {showPlan && (
         <>
           <button
@@ -29,7 +37,9 @@ export function PlanBox({
             onClick={() => setCollapsed(!collapsed)}
           >
             <Icon name={collapsed ? 'chevronRight' : 'chevronDown'} size={14} />
-            <span className="plan-count">{`${done} of ${view.plan.length} done`}</span>
+            <span className="plan-count">
+              {t('planProgress', { done, total: view.plan.length })}
+            </span>
             {collapsed && current && <span className="plan-current">{current.content}</span>}
             <span className="plan-meter" aria-hidden="true">
               <span style={{ width: `${(done / view.plan.length) * 100}%` }} />
@@ -42,7 +52,7 @@ export function PlanBox({
                   key={i}
                   className={`${s.status === 'in_progress' ? 'current' : ''} step-${s.status}`.trim()}
                 >
-                  <span className="step-mark" aria-label={s.status.replace('_', ' ')}>
+                  <span className="step-mark" aria-label={t(STEP_LABEL[s.status])}>
                     {s.status === 'completed' && <Icon name="check" size={11} />}
                   </span>
                   <span>{s.content}</span>

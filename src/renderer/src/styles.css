@@ -243,6 +243,19 @@ body.resizing {
   background: var(--hover);
   color: var(--text);
 }
+.lang-toggle {
+  min-width: 28px;
+  height: 26px;
+  padding: 0 6px;
+  border-radius: 7px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--faint);
+}
+.lang-toggle:hover {
+  background: var(--hover);
+  color: var(--text);
+}
 .workspace {
   flex: 1;
   min-height: 0;

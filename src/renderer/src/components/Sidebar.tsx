@@ -4,6 +4,7 @@ import { folderName, normalizeCwd } from '../../../shared/paths'
 import type { SessionInit, SessionSummary, SessionView } from '../../../shared/types'
 import { relativeTime } from '../time'
 import { Icon } from './Icon'
+import { useI18n, type Translate } from '../i18n'
 
 const SIDEBAR_MIN = 200
 const SIDEBAR_MAX = 420
@@ -21,7 +22,7 @@ interface Section {
 }
 
 /** agy spells one folder several ways (E:/x, /E:/x, /E%3A/x): group on the normalized path. */
-function buildSections(sessions: SessionSummary[]): Section[] {
+function buildSections(sessions: SessionSummary[], t: Translate): Section[] {
   const groups = new Map<string, { path: string; list: SessionSummary[] }>()
   const loose: SessionSummary[] = []
   for (const raw of sessions) {
@@ -39,12 +40,12 @@ function buildSections(sessions: SessionSummary[]): Section[] {
   }
   const sections: Section[] = [...groups].map(([key, { path, list }]) => ({
     key,
-    title: path ? folderName(path) : 'No folder',
+    title: path ? folderName(path) : t('noFolder'),
     path: path || undefined,
     tooltip: path || undefined,
     list
   }))
-  if (loose.length) sections.push({ key: ':conversations', title: 'Conversations', list: loose })
+  if (loose.length) sections.push({ key: ':conversations', title: t('conversations'), list: loose })
   return sections
 }
 
@@ -80,6 +81,7 @@ export function Sidebar({
   width?: number
   onResize?: (width: number) => void
 }): React.JSX.Element {
+  const { t, lang } = useI18n()
   const [sessions, setSessions] = useState<SessionSummary[]>([])
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -185,7 +187,7 @@ export function Sidebar({
   const shown = needle
     ? sessions.filter((s) => (s.title || s.sessionId).toLowerCase().includes(needle))
     : sessions
-  const sections = buildSections(shown)
+  const sections = buildSections(shown, t)
 
   const resizeTo = (w: number): void => onResize?.(clampWidth(w))
   const onSeparatorKey = (e: React.KeyboardEvent): void => {
@@ -205,18 +207,18 @@ export function Sidebar({
   }
 
   return (
-    <nav className="sidebar" aria-label="Sessions">
+    <nav className="sidebar" aria-label={t('sessions')}>
       <div className="sidebar-head">
         <button
           type="button"
           className="sidebar-new"
           onClick={() => void createNew()}
           disabled={busy}
-          aria-label="New session"
-          title="New session (Ctrl+N)"
+          aria-label={t('newSession')}
+          title={t('newSessionTip')}
         >
           <Icon name="plus" />
-          <span>New session</span>
+          <span>{t('newSession')}</span>
           <span className="kbd" aria-hidden="true">
             Ctrl+N
           </span>
@@ -225,8 +227,8 @@ export function Sidebar({
           <Icon name="search" size={14} />
           <input
             type="search"
-            aria-label="Filter sessions"
-            placeholder="Filter sessions"
+            aria-label={t('filterSessions')}
+            placeholder={t('filterSessions')}
             spellCheck={false}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
@@ -246,9 +248,9 @@ export function Sidebar({
         </div>
       )}
       <div className="sidebar-list">
-        {!loaded && <div className="sidebar-loading">Loading sessions…</div>}
+        {!loaded && <div className="sidebar-loading">{t('loadingSessions')}</div>}
         {loaded && needle && sections.length === 0 && (
-          <div className="sidebar-loading">{`No sessions match “${query.trim()}”`}</div>
+          <div className="sidebar-loading">{t('noMatch', { query: query.trim() })}</div>
         )}
         {sections.map(({ key, title, path, tooltip, list }) => {
           // While filtering every folder is shown open, so matches are never hidden.
@@ -276,8 +278,8 @@ export function Sidebar({
                   <button
                     type="button"
                     className="icon-button group-new"
-                    aria-label={`New session in ${title}`}
-                    title={`New session in ${path}`}
+                    aria-label={t('newSessionIn', { name: title })}
+                    title={t('newSessionIn', { name: path })}
                     onClick={() => void createNew(path)}
                   >
                     <Icon name="plus" size={14} />
@@ -301,14 +303,16 @@ export function Sidebar({
                         <span
                           className="item-status running"
                           role="img"
-                          aria-label={status === 'running' ? 'Running' : 'Loading'}
+                          aria-label={status === 'running' ? t('running') : t('loading')}
                         />
                       ) : (
                         <span className="item-status" aria-hidden="true" />
                       )}
                       <span className="item-title">{s.title || s.sessionId.slice(0, 8)}</span>
                       {s.updatedAt && (
-                        <span className="item-time">{relativeTime(s.updatedAt)}</span>
+                        <span className="item-time">
+                          {relativeTime(s.updatedAt, Date.now(), lang)}
+                        </span>
                       )}
                     </button>
                   )
@@ -321,13 +325,13 @@ export function Sidebar({
         <div
           className="sidebar-resize"
           role="separator"
-          aria-label="Resize sidebar"
+          aria-label={t('resizeSidebar')}
           aria-orientation="vertical"
           aria-valuenow={width}
           aria-valuemin={SIDEBAR_MIN}
           aria-valuemax={SIDEBAR_MAX}
           tabIndex={0}
-          title="Drag to resize (double-click resets)"
+          title={t('resizeTip')}
           onKeyDown={onSeparatorKey}
           onDoubleClick={() => resizeTo(SIDEBAR_DEFAULT)}
           onPointerDown={(e) => {

@@ -1,0 +1,88 @@
+import { render, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import App from '../../src/renderer/src/App'
+import { Chat } from '../../src/renderer/src/components/Chat'
+import { Composer } from '../../src/renderer/src/components/Composer'
+import { I18nProvider } from '../../src/renderer/src/I18nProvider'
+import { dictionaries, initialLang } from '../../src/renderer/src/i18n'
+import { relativeTime } from '../../src/renderer/src/time'
+import { applyHostEvent } from '../../src/shared/transcript'
+import { fakeApi, turn1View } from './helpers'
+
+const placeholders = (s: string): string[] => [...s.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort()
+
+test('every English string has a Chinese one with the same placeholders', () => {
+  const { en, zh } = dictionaries
+  expect(Object.keys(zh).sort()).toEqual(Object.keys(en).sort())
+  for (const k of Object.keys(en) as (keyof typeof en)[]) {
+    expect(zh[k], k).not.toBe('')
+    expect(placeholders(zh[k]), k).toEqual(placeholders(en[k]))
+  }
+})
+
+test('language: saved choice first, else the system language', () => {
+  expect(initialLang('zh-CN', null)).toBe('zh')
+  expect(initialLang('zh-TW', null)).toBe('zh')
+  expect(initialLang('en-US', null)).toBe('en')
+  expect(initialLang('zh-CN', 'en')).toBe('en')
+  expect(initialLang('en-US', 'zh')).toBe('zh')
+  expect(initialLang('en-US', 'fr')).toBe('en')
+})
+
+test('the app in Chinese, and the title bar switch flips it and is remembered', async () => {
+  localStorage.setItem('ui.lang', 'zh')
+  const { unmount } = render(<App api={fakeApi()} />)
+  expect(screen.getByRole('button', { name: '新建会话' })).toBeInTheDocument()
+  expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('要做点什么？')
+  expect(document.documentElement.lang).toBe('zh-CN')
+  await userEvent.click(screen.getByRole('button', { name: 'Switch to English' }))
+  expect(screen.getByRole('button', { name: 'New session' })).toBeInTheDocument()
+  expect(document.documentElement.lang).toBe('en')
+  unmount()
+  render(<App api={fakeApi()} />)
+  expect(screen.getByRole('button', { name: 'New session' })).toBeInTheDocument()
+  await userEvent.click(screen.getByRole('button', { name: '切换到中文' }))
+  expect(screen.getByRole('button', { name: '新建会话' })).toBeInTheDocument()
+})
+
+test('relative times in Chinese', () => {
+  const now = Date.parse('2026-11-26T12:00:00Z')
+  expect(relativeTime('2026-11-26T11:59:40Z', now, 'zh')).toBe('刚刚')
+  expect(relativeTime('2026-11-26T11:55:00Z', now, 'zh')).toBe('5 分钟')
+  expect(relativeTime('2026-11-26T03:00:00Z', now, 'zh')).toBe('9 小时')
+  expect(relativeTime('2026-11-22T12:00:00Z', now, 'zh')).toBe('4 天')
+  expect(relativeTime('2026-10-01T12:00:00Z', now, 'zh')).toBe('8 周')
+})
+
+test('known mode / thinking values are translated; model names stay as agy sends them', async () => {
+  render(
+    <I18nProvider initial="zh">
+      <Composer view={turn1View()} sessionId="s1" api={fakeApi()} queue={[]} />
+    </I18nProvider>
+  )
+  const bar = screen.getByTestId('composer-controls')
+  expect(within(bar).getByRole('button', { name: '权限模式' })).toHaveTextContent('默认')
+  const model = within(bar).getByRole('button', { name: '模型' })
+  expect(model).toHaveTextContent('Gemini 4 Hydrogen')
+  expect(model).toHaveTextContent('高')
+  await userEvent.click(within(bar).getByRole('button', { name: '权限模式' }))
+  expect(screen.getByRole('menuitemradio', { name: /^自动接受编辑/ })).toBeInTheDocument()
+  expect(screen.getByRole('textbox', { name: '消息' })).toHaveAttribute(
+    'placeholder',
+    '回复 Antigravity…'
+  )
+})
+
+test('transcript chrome in Chinese: notices, working indicator, tool rows', () => {
+  let v = applyHostEvent(turn1View(), { kind: 'turn_start', text: 'go' })
+  v = applyHostEvent(v, { kind: 'turn_end', result: { stopReason: 'cancelled' } })
+  v = applyHostEvent(v, { kind: 'turn_start', text: 'again' })
+  render(
+    <I18nProvider initial="zh">
+      <Chat view={v} mode="normal" api={fakeApi()} />
+    </I18nProvider>
+  )
+  expect(screen.getByText('已中断')).toBeInTheDocument()
+  expect(screen.getByLabelText('运行中')).toHaveTextContent('运行中…')
+  expect(screen.getByText('读取 hello.txt')).toBeInTheDocument()
+})

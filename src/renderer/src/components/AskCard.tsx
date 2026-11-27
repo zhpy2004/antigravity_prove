@@ -2,6 +2,7 @@ import { useId, useState } from 'react'
 import type { AgyApi } from '../../../shared/ipc-contract'
 import type { AskAnswers, TranscriptItem } from '../../../shared/types'
 import { Icon } from './Icon'
+import { useI18n } from '../i18n'
 
 type AskItem = Extract<TranscriptItem, { type: 'ask' }>
 
@@ -14,6 +15,7 @@ export function AskCard({
   sessionId: string
   api: AgyApi
 }): React.JSX.Element {
+  const { t } = useI18n()
   const [draft, setDraft] = useState<AskAnswers>({})
   const uid = useId()
   const done = item.answers !== undefined
@@ -40,7 +42,9 @@ export function AskCard({
       <div className="card-head">
         <Icon name="question" />
         <span className="card-title">
-          {item.questions.length > 1 ? `${item.questions.length} questions` : 'Question'}
+          {item.questions.length > 1
+            ? t('questions', { count: item.questions.length })
+            : t('question')}
         </span>
       </div>
       {item.questions.map((q, qi) => {
@@ -75,7 +79,9 @@ export function AskCard({
         )
       })}
       {done ? (
-        <div className="card-result">{item.answers === 'cancelled' ? 'Cancelled' : 'Answered'}</div>
+        <div className="card-result">
+          {item.answers === 'cancelled' ? t('cancelled') : t('answered')}
+        </div>
       ) : (
         <div className="card-actions">
           <button
@@ -84,7 +90,7 @@ export function AskCard({
             disabled={!complete}
             onClick={() => void api.answerAsk(sessionId, item.id, draft)}
           >
-            Submit
+            {t('submit')}
           </button>
         </div>
       )}
