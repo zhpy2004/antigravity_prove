@@ -68,10 +68,26 @@ export interface PromptResult {
   stopReason: 'end_turn' | 'max_tokens' | 'max_turn_requests' | 'refusal' | 'cancelled'
   usage?: Record<string, number>
 }
+/** The subscription tier agy reports in session/new|load `_meta.antigravity.tier`. */
+export interface Tier {
+  name: string
+  id?: string
+  upgradeUri?: string
+}
 export interface SessionInit {
   sessionId: string
   configOptions: ConfigOption[]
+  /** = tier.name (kept for the composer badge). */
   tierName?: string
+  tier?: Tier
+}
+/** What agy says about itself in `initialize`. */
+export interface AgentInfo {
+  name?: string
+  version?: string
+  authMethods: { id: string; name: string; description?: string }[]
+  promptCapabilities: { image: boolean; embeddedContext: boolean }
+  canLogout: boolean
 }
 export interface SessionSummary {
   sessionId: string

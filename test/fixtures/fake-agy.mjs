@@ -184,12 +184,17 @@ const scripts = {
 
 async function handleRequest(id, method, params) {
   switch (method) {
-    case 'initialize':
-      return {
-        protocolVersion: 1,
-        agentCapabilities: { loadSession: true },
-        agentInfo: { name: 'fake-agy', version: '1.5.9' }
-      }
+    case 'initialize': {
+      // The real agy 1.5.9 answer (test/fixtures/agy-cli/initialize.json).
+      const { protocolVersion, agentCapabilities, agentInfo, authMethods } =
+        fixture('agy-cli/initialize.json')
+      return { protocolVersion, agentCapabilities, agentInfo, authMethods }
+    }
+    // Never call the real agy's logout to test anything: it logs out for real (2026-11-27).
+    case 'logout':
+      return {}
+    case 'authenticate':
+      return {}
     case 'session/new':
     case 'session/load': {
       if (method === 'session/load' && params.cwd === 'C:\\fail')

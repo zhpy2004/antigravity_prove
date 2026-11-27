@@ -3,6 +3,7 @@ import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
 import { JsonRpcPeer } from './jsonrpc'
 import type {
   AcpSessionUpdate,
+  AgentInfo,
   ConfigOption,
   McpServerSpec,
   PermissionOutcome,
@@ -72,13 +73,27 @@ export class AcpClient extends EventEmitter {
     this.permissionHandler = h
   }
 
-  async initialize(): Promise<void> {
+  async initialize(): Promise<AgentInfo> {
     // Phase 1 #5: agy never calls fs/* or terminal/*, so we declare neither.
-    await this.peer.request('initialize', {
+    const r = await this.peer.request<WireInitialize | null>('initialize', {
       protocolVersion: 1,
       clientCapabilities: {},
       clientInfo: { name: 'antigravity-desktop', version: '0.1.0' }
     })
+    return toAgentInfo(r)
+  }
+
+  /**
+   * Logs agy out on this whole machine (every agy client shares the login). agy ignores the
+   * params and acts at once, so call it only after the user confirmed (incident 2026-11-27).
+   */
+  async logout(): Promise<void> {
+    await this.peer.request('logout', {})
+  }
+
+  /** Starts agy's own sign-in for one of `AgentInfo.authMethods`. */
+  async authenticate(methodId: string): Promise<void> {
+    await this.peer.request('authenticate', { methodId })
   }
 
   async newSession(
@@ -173,14 +188,56 @@ function metaFor(append: string): { antigravity: { systemPrompt: { append: strin
 interface WireInit {
   sessionId: string
   configOptions?: ConfigOption[]
-  _meta?: { antigravity?: { tier?: { name?: unknown } } }
+  _meta?: { antigravity?: { tier?: { name?: unknown; id?: unknown; upgradeUri?: unknown } } }
 }
 
 function toInit(r: WireInit): SessionInit {
-  const tierName = r?._meta?.antigravity?.tier?.name
+  const t = r?._meta?.antigravity?.tier
+  const tier =
+    t && typeof t.name === 'string'
+      ? {
+          name: t.name,
+          ...(typeof t.id === 'string' ? { id: t.id } : {}),
+          ...(typeof t.upgradeUri === 'string' ? { upgradeUri: t.upgradeUri } : {})
+        }
+      : undefined
   return {
     sessionId: r.sessionId,
     configOptions: (r.configOptions ?? []) as ConfigOption[],
-    ...(typeof tierName === 'string' ? { tierName } : {})
+    ...(tier ? { tierName: tier.name, tier } : {})
+  }
+}
+
+interface WireInitialize {
+  agentCapabilities?: {
+    promptCapabilities?: { image?: unknown; embeddedContext?: unknown }
+    auth?: { logout?: unknown }
+  }
+  agentInfo?: { name?: unknown; version?: unknown }
+  authMethods?: unknown
+}
+
+/** Missing fields get safe defaults: no images, no logout, no login methods. */
+function toAgentInfo(r: WireInitialize | null): AgentInfo {
+  const caps = r?.agentCapabilities
+  const methods = Array.isArray(r?.authMethods) ? r.authMethods : []
+  return {
+    ...(typeof r?.agentInfo?.name === 'string' ? { name: r.agentInfo.name } : {}),
+    ...(typeof r?.agentInfo?.version === 'string' ? { version: r.agentInfo.version } : {}),
+    authMethods: methods
+      .filter(
+        (m): m is { id: string; name: string; description?: unknown } =>
+          typeof m?.id === 'string' && typeof m?.name === 'string'
+      )
+      .map((m) => ({
+        id: m.id,
+        name: m.name,
+        ...(typeof m.description === 'string' ? { description: m.description } : {})
+      })),
+    promptCapabilities: {
+      image: caps?.promptCapabilities?.image === true,
+      embeddedContext: caps?.promptCapabilities?.embeddedContext === true
+    },
+    canLogout: !!caps?.auth?.logout
   }
 }

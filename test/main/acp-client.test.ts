@@ -37,6 +37,45 @@ test('newSession returns config options and tier, sends prompt append + mcpServe
   expect(req.params.cwd).toBe('C:\\w')
 })
 
+test('initialize returns agent info: login methods, prompt capabilities, logout support', async () => {
+  const c = AcpClient.spawn(process.execPath, [FAKE])
+  try {
+    const info = await c.initialize()
+    expect(info.name).toBe('Antigravity ACP Server')
+    expect(info.version).toBe('1.5.9')
+    expect(info.authMethods.map((m) => m.id)).toEqual([
+      'oauth-personal',
+      'oauth-business',
+      'gemini-api-key',
+      'agent-platform'
+    ])
+    expect(info.promptCapabilities).toEqual({ image: true, embeddedContext: true })
+    expect(info.canLogout).toBe(true)
+  } finally {
+    c.dispose()
+  }
+})
+
+test('newSession and loadSession return the full tier', async () => {
+  const tier = {
+    name: 'Antigravity Starter Quota',
+    id: 'g1-plus-tier',
+    upgradeUri: 'https://antigravity.google/g1-upgrade'
+  }
+  expect((await client.newSession('C:\\w', [MCP], 'X')).tier).toEqual(tier)
+  expect((await client.loadSession('s-old', 'C:\\w', [MCP], 'X')).tier).toEqual(tier)
+})
+
+test('logout and authenticate send the ACP auth calls', async () => {
+  await client.logout()
+  await client.authenticate('oauth-personal')
+  const calls = logged().filter((m) => m.method === 'logout' || m.method === 'authenticate')
+  expect(calls).toEqual([
+    { method: 'logout', params: {} },
+    { method: 'authenticate', params: { methodId: 'oauth-personal' } }
+  ])
+})
+
 test('initialize does not declare fs/terminal capabilities', () => {
   const req = logged().find((m) => m.method === 'initialize')
   expect(req.params.protocolVersion).toBe(1)
