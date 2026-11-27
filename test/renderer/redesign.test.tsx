@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react'
+import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { Chat } from '../../src/renderer/src/components/Chat'
 import { ContextCard } from '../../src/renderer/src/components/ContextCard'
@@ -79,4 +79,25 @@ test('Context card collapses from its header', async () => {
   await userEvent.click(head)
   expect(head).toHaveAttribute('aria-expanded', 'false')
   expect(screen.queryByText('10,676 / 1,048,576 tokens')).toBeNull()
+})
+
+test('sidebar says it is loading until the first list arrives', async () => {
+  const api = fakeApi()
+  let finish: (l: never[]) => void = () => {}
+  api.listSessions.mockImplementation(() => new Promise((r) => (finish = r)))
+  render(<Sidebar api={api} activeId={null} onOpen={vi.fn()} />)
+  expect(screen.getByText('Loading sessions…')).toBeInTheDocument()
+  await act(async () => finish([]))
+  expect(screen.queryByText('Loading sessions…')).toBeNull()
+})
+
+test('file tools without a summary read as "Read hello.txt" / "Edit out.txt", full path as tooltip', () => {
+  render(<Chat view={turn1View()} mode="normal" api={fakeApi()} />)
+  const [read, write] = screen.getAllByTestId('tool-row')
+  expect(within(read).getByRole('button')).toHaveTextContent(/^Read hello\.txt/)
+  expect(within(write).getByRole('button')).toHaveTextContent(/^Edit out\.txt/)
+  expect(within(read).getByText('Read hello.txt')).toHaveAttribute(
+    'title',
+    expect.stringMatching(/^C:\\Users\\.*\\hello\.txt$/)
+  )
 })

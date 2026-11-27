@@ -68,6 +68,7 @@ export function Sidebar({
   const [sessions, setSessions] = useState<SessionSummary[]>([])
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  const [loaded, setLoaded] = useState(false)
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set())
 
   const refresh = useCallback(async () => {
@@ -87,8 +88,13 @@ export function Sidebar({
         if (!live) return
         setSessions(list)
         setError(null)
+        setLoaded(true)
       },
-      (e: unknown) => live && setError(e instanceof Error ? e.message : String(e))
+      (e: unknown) => {
+        if (!live) return
+        setError(e instanceof Error ? e.message : String(e))
+        setLoaded(true)
+      }
     )
     return () => {
       live = false
@@ -179,6 +185,7 @@ export function Sidebar({
         </div>
       )}
       <div className="sidebar-list">
+        {!loaded && <div className="sidebar-loading">Loading sessions…</div>}
         {buildSections(sessions).map(({ key, title, tooltip, list }) => {
           const isOpen = !collapsed.has(key)
           return (

@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { folderName } from '../../../shared/paths'
 import type { ToolItem, ToolKind } from '../../../shared/types'
 import type { ViewMode } from '../store'
 import { Icon, type IconName } from './Icon'
@@ -16,11 +17,22 @@ const KIND_ICON: Record<ToolKind, IconName> = {
   other: 'tool'
 }
 
+// agy's own titles for file tools are "File /C:/long/path"; show "Read hello.txt" instead.
+const FILE_VERB: Partial<Record<ToolKind, string>> = {
+  read: 'Read',
+  edit: 'Edit',
+  delete: 'Delete',
+  move: 'Move'
+}
+
 /** One line per tool call; click to expand. Verbose view starts expanded. */
 export function ToolRow({ item, mode }: { item: ToolItem; mode: ViewMode }): React.JSX.Element {
   const [expanded, setExpanded] = useState<boolean | null>(null)
   const open = expanded ?? mode === 'verbose'
-  const line = item.summary || item.title || item.name
+  const verb = FILE_VERB[item.kind]
+  const path = item.paths[0]
+  const fileLine = verb && path ? `${verb} ${folderName(path)}` : ''
+  const line = item.summary || fileLine || item.title || item.name
   return (
     <div className={`tool-row status-${item.status}${open ? ' open' : ''}`} data-testid="tool-row">
       <button
@@ -30,7 +42,9 @@ export function ToolRow({ item, mode }: { item: ToolItem; mode: ViewMode }): Rea
         onClick={() => setExpanded(!open)}
       >
         <Icon name={KIND_ICON[item.kind] ?? 'tool'} />
-        <span className="tool-summary">{line}</span>
+        <span className="tool-summary" title={path ?? item.title}>
+          {line}
+        </span>
         {mode === 'verbose' && <span className="tool-name">{item.name}</span>}
         {item.status === 'completed' ? (
           <Icon name="check" size={14} className="tool-state" />

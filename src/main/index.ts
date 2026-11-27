@@ -193,6 +193,15 @@ function createWindow(): void {
   }
 }
 
+// Dev-only, opt-in: AGY_DEV_CDP_PORT=9333 npm run dev opens Chrome DevTools Protocol on
+// loopback so a script can screenshot the window even when it is behind other windows.
+// Never enabled in a packaged build.
+const cdpPort = process.env['AGY_DEV_CDP_PORT']
+if (is.dev && cdpPort && /^\d{2,5}$/.test(cdpPort)) {
+  app.commandLine.appendSwitch('remote-debugging-address', '127.0.0.1')
+  app.commandLine.appendSwitch('remote-debugging-port', cdpPort)
+}
+
 app.whenReady().then(async () => {
   electronApp.setAppUserModelId('org.example.antigravity-desktop')
   // No default menu: its accelerators (Ctrl+Shift+I = DevTools, Ctrl+R = reload…) would steal
