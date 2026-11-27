@@ -106,6 +106,8 @@
 - **M3 的取舍**：只有在 agy 对这一回合一条 `session/update` 都没发过就退出时，才把这条队列消息放回队列（真 agy 接受 prompt 后会立刻回显用户消息）。如果 agy 默默接受了却什么都没发就崩溃，这条消息可能被放回队列一次；因为 agy 退出后不会自动续发，要你手动再发，不会被执行两遍。
 - **`npm run dev` 的日志里会有一行 `[dev] window.agy = object:14`**：这是开发模式下的自检，确认 sandbox 下 preload 正常；生产包里没有这行。
 - **审查子代理没能判断、要靠 Task 12 真机确认的**：agy 自己对 MCP 工具调用有没有超过 5 分钟的超时；对已加载的会话再发 `session/load` 时 agy 怎么处理；agy 回显用户消息时会不会改空白或 CRLF（会影响去重）；`set_config_option` 之后 agy 会不会推送 `config_option_update`（不推的话下拉框会跳回旧值）；agy 启动 MCP 子进程时会不会继承它自己的环境变量（决定 `ELECTRON_RUN_AS_NODE` 能否生效）。
+- **剩余额度的合规来源（2026-11-26 查明）**：ACP 里没有额度，但 agy 官方支持 `agy -p "/usage" --output-format json`（还有 `/quota`、`/credits`、`/model`、`/effort`、`/skills`、`/permissions`、`/hooks`、`/help`、`/config`），按 changelog 原话"不启动 agent 回合、不消耗额度"，返回结构化 JSON：按模型组（Gemini / Claude 和 GPT）给每个额度桶的 `remaining_fraction`、`reset_time`（UTC）、`window`（weekly / 5h）。实测当天 Gemini 组周额度 0%（12-03 10:47 UTC 重置），Claude 和 GPT 组 100%。额度用完时的报错文字里也带 "Resets in 147h10m53s"。用量页、设置页的数据可以走这条路。
+- **从 Git Bash 调 agy 时，以 `/` 开头的参数会被改写成 Windows 路径**（`/usage` 变成 `C:/Program Files/Git/usage`），agy 会把它当普通 prompt 发出去。2026-11-26 因此误建了一个失败的 CLI 会话 `00000001…`（额度已用完，0 token）。调 agy 的斜杠命令要用 PowerShell，或者设 `MSYS_NO_PATHCONV=1`；应用里用 `spawn` 传参数组不受影响。
 - **本机 Bash 工具的 heredoc 会吞反斜杠、并可能把中文弄乱**：写源文件或文档请用 Write / Edit 工具，不要用 `cat <<EOF`。
 - **`npm run dev` 冒烟后要手动结束 electron 进程**：`timeout` 只杀掉 npm，electron 会留着。
 - **合规红线**：
