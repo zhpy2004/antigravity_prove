@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { AgyApi } from '../../shared/ipc-contract'
 import { folderName } from '../../shared/paths'
+import type { ConfigOption } from '../../shared/types'
 import { Chat } from './components/Chat'
 import { Composer } from './components/Composer'
 import { PlanBox } from './components/PlanBox'
@@ -39,6 +40,24 @@ export default function App({ api = window.agy }: { api?: AgyApi }): React.JSX.E
   const [sidebarOpen, setSidebarOpen] = usePersistentFlag('layout.sidebar', true)
   const [railOpen, setRailOpen] = usePersistentFlag('layout.rail', true)
   const [listVersion, setListVersion] = useState(0)
+  // Mode/model option lists for the welcome screen: from any open session, else the last cached.
+  const [cachedOptions] = useState<ConfigOption[]>(() => {
+    try {
+      const v = JSON.parse(localStorage.getItem('agy.configOptions') ?? '[]')
+      return Array.isArray(v) ? v : []
+    } catch {
+      return []
+    }
+  })
+  const liveOptions = Object.values(s.views).find((v) => v.configOptions.length)?.configOptions
+  useEffect(() => {
+    if (!liveOptions) return
+    try {
+      localStorage.setItem('agy.configOptions', JSON.stringify(liveOptions))
+    } catch {
+      /* ignore */
+    }
+  }, [liveOptions])
   const view = s.activeId ? s.views[s.activeId] : undefined
 
   const { open, activeId, setActive } = s
@@ -113,6 +132,7 @@ export default function App({ api = window.agy }: { api?: AgyApi }): React.JSX.E
             </>
           ) : (
             <Welcome
+              configOptions={liveOptions ?? cachedOptions}
               api={api}
               onCreated={(init, cwd) => {
                 s.openSession(init, cwd)
