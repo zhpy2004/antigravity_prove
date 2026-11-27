@@ -13,6 +13,7 @@ import { nextViewMode, useSessions, type ViewMode } from './store'
 import { useI18n } from './i18n'
 import { I18nProvider } from './I18nProvider'
 import { useHost, type HostState } from './host-store'
+import { SettingsPage, type SettingsSection } from './settings/SettingsPage'
 
 const NO_QUEUE: never[] = []
 
@@ -52,6 +53,9 @@ function Shell({ api, host }: { api: AgyApi; host: HostState }): React.JSX.Eleme
   const { t } = useI18n()
   const s = useSessions(api)
   const [mode, setMode] = useState<ViewMode>('normal')
+  const [page, setPage] = useState<'chat' | 'settings'>('chat')
+  const [section, setSection] = useState<SettingsSection>('general')
+  const inSettings = page === 'settings'
   // Start in the preferred transcript view once the settings file has been read.
   const { loaded, settings } = host
   const [viewApplied, setViewApplied] = useState(false)
@@ -108,6 +112,16 @@ function Shell({ api, host }: { api: AgyApi; host: HostState }): React.JSX.Eleme
   const { open, activeId, setActive } = s
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
+      if (e.key === 'Escape' && inSettings && !e.defaultPrevented) {
+        e.preventDefault()
+        setPage('chat')
+        return
+      }
+      if (e.ctrlKey && !e.altKey && !e.metaKey && e.key === ',') {
+        e.preventDefault()
+        setPage('settings')
+        return
+      }
       if (!e.ctrlKey || e.altKey || e.metaKey) return
       const k = e.key.toLowerCase()
       if (!e.shiftKey && k === 'o') {
@@ -125,7 +139,7 @@ function Shell({ api, host }: { api: AgyApi; host: HostState }): React.JSX.Eleme
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [open, activeId, setActive, sidebarOpen, setSidebarOpen])
+  }, [open, activeId, setActive, sidebarOpen, setSidebarOpen, inSettings])
 
   return (
     <div
@@ -133,14 +147,14 @@ function Shell({ api, host }: { api: AgyApi; host: HostState }): React.JSX.Eleme
       style={{ '--sidebar-w': `${sidebarWidth}px` } as React.CSSProperties}
     >
       <TitleBar
-        title={view ? (view.title ?? t('newSession')) : undefined}
-        project={view?.cwd ? folderName(view.cwd) : undefined}
+        title={inSettings ? t('settings') : view ? (view.title ?? t('newSession')) : undefined}
+        project={!inSettings && view?.cwd ? folderName(view.cwd) : undefined}
         sidebarOpen={sidebarOpen}
         onToggleSidebar={() => setSidebarOpen(!sidebarOpen)}
         railOpen={railOpen}
-        onToggleRail={view ? () => setRailOpen(!railOpen) : undefined}
-        mode={view ? mode : undefined}
-        running={view?.running}
+        onToggleRail={view && !inSettings ? () => setRailOpen(!railOpen) : undefined}
+        mode={view && !inSettings ? mode : undefined}
+        running={!inSettings && view?.running}
         onModeChange={setMode}
       />
       <div className="workspace">
@@ -151,20 +165,38 @@ function Shell({ api, host }: { api: AgyApi; host: HostState }): React.JSX.Eleme
             openIds={s.open}
             views={s.views}
             onOpen={s.openSession}
-            onActivate={s.setActive}
-            onSelect={s.selectSession}
+            onActivate={(id) => {
+              setPage('chat')
+              s.setActive(id)
+            }}
+            onSelect={(x) => {
+              setPage('chat')
+              s.selectSession(x)
+            }}
             onNew={(folder) => {
+              setPage('chat')
               s.clearActive()
               if (folder) setWelcome((w) => ({ key: w.key + 1, folder }))
             }}
             width={sidebarWidth}
             onResize={resizeSidebar}
+            onSettings={() => setPage('settings')}
+            settingsOpen={inSettings}
             // also re-read when any turn starts/ends: agy lists a session only after its first message
             refreshKey={`${listVersion}:${runningIds}`}
           />
         )}
         <main className="main">
-          {view ? (
+          {inSettings ? (
+            <SettingsPage
+              api={api}
+              host={host}
+              section={section}
+              onSection={setSection}
+              onClose={() => setPage('chat')}
+              configOptions={liveOptions ?? cachedOptions}
+            />
+          ) : view ? (
             <>
               <Chat
                 view={view}
@@ -201,7 +233,7 @@ function Shell({ api, host }: { api: AgyApi; host: HostState }): React.JSX.Eleme
             />
           )}
         </main>
-        {view && railOpen && <SessionRail view={view} api={api} />}
+        {view && railOpen && !inSettings && <SessionRail view={view} api={api} />}
       </div>
     </div>
   )

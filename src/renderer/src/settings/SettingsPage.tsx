@@ -1,0 +1,84 @@
+import type { AgyApi } from '../../../shared/ipc-contract'
+import type { ConfigOption } from '../../../shared/types'
+import type { HostState } from '../host-store'
+import { useI18n, type MessageKey } from '../i18n'
+import { Icon } from '../components/Icon'
+import { GeneralSection } from './GeneralSection'
+
+export type SettingsSection = 'general' | 'account' | 'usage' | 'agy' | 'about'
+
+const SECTIONS: { id: SettingsSection; label: MessageKey }[] = [
+  { id: 'general', label: 'secGeneral' },
+  { id: 'account', label: 'secAccount' },
+  { id: 'usage', label: 'secUsage' },
+  { id: 'agy', label: 'secAgy' },
+  { id: 'about', label: 'secAbout' }
+]
+
+/** Settings in place of the chat area (the sidebar stays). Esc / Back return to the chat. */
+export function SettingsPage({
+  api,
+  host,
+  section,
+  onSection,
+  onClose,
+  configOptions
+}: {
+  api: AgyApi
+  host: HostState
+  section: SettingsSection
+  onSection: (s: SettingsSection) => void
+  onClose: () => void
+  /** Last known mode / model / thinking lists (for the new-session defaults). */
+  configOptions: ConfigOption[]
+}): React.JSX.Element {
+  const { t } = useI18n()
+  void api
+  return (
+    <div className="settings">
+      <div className="settings-head">
+        <button
+          type="button"
+          className="btn settings-back"
+          onClick={onClose}
+          aria-label={t('back')}
+        >
+          <Icon name="chevronLeft" size={14} />
+          {t('back')}
+        </button>
+        <h1 className="settings-title">{t('settings')}</h1>
+      </div>
+      <div className="settings-body">
+        <div
+          className="settings-nav"
+          role="tablist"
+          aria-label={t('settings')}
+          aria-orientation="vertical"
+        >
+          {SECTIONS.map((s) => (
+            <button
+              type="button"
+              key={s.id}
+              id={`settings-tab-${s.id}`}
+              role="tab"
+              aria-selected={section === s.id}
+              aria-controls="settings-panel"
+              className={section === s.id ? 'on' : undefined}
+              onClick={() => onSection(s.id)}
+            >
+              {t(s.label)}
+            </button>
+          ))}
+        </div>
+        <div
+          className="settings-panel"
+          id="settings-panel"
+          role="tabpanel"
+          aria-labelledby={`settings-tab-${section}`}
+        >
+          {section === 'general' && <GeneralSection host={host} configOptions={configOptions} />}
+        </div>
+      </div>
+    </div>
+  )
+}

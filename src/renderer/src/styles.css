@@ -1457,3 +1457,121 @@ body.resizing .sidebar-resize {
 ::-webkit-scrollbar-button {
   display: none;
 }
+
+/* ---------- settings ---------- */
+.settings {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.settings-head {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 14px 24px 10px;
+}
+.settings-title {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+}
+.settings-back .icon {
+  margin-left: -4px;
+}
+.settings-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  gap: 24px;
+  padding: 6px 24px 24px;
+}
+.settings-nav {
+  flex: none;
+  width: 170px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.settings-nav button {
+  height: 32px;
+  padding: 0 12px;
+  border-radius: 8px;
+  text-align: left;
+  color: var(--muted);
+}
+.settings-nav button:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+.settings-nav button.on {
+  background: var(--surface);
+  color: var(--text);
+  font-weight: 600;
+}
+.settings-panel {
+  flex: 1;
+  min-width: 0;
+  max-width: 720px;
+  overflow-y: auto;
+}
+.settings-section h2 {
+  margin: 4px 0 14px;
+  font-size: 16px;
+}
+.settings-section h3 {
+  margin: 22px 0 8px;
+  font-size: 13px;
+  color: var(--muted);
+  font-weight: 600;
+}
+.settings-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 40px;
+  padding: 4px 0;
+  border-bottom: 1px solid var(--border);
+}
+.settings-row.check {
+  justify-content: flex-start;
+  gap: 10px;
+}
+.settings-row input[type='checkbox'] {
+  accent-color: var(--accent);
+}
+.settings-row select {
+  min-width: 200px;
+  height: 30px;
+  padding: 0 8px;
+  border-radius: 8px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  color: var(--text);
+  font: 13px var(--font);
+}
+.settings-note {
+  color: var(--faint);
+  font-size: 12.5px;
+}
+.sidebar-foot {
+  padding: 6px 10px 10px;
+  border-top: 1px solid var(--border);
+}
+.sidebar-settings {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  height: 32px;
+  padding: 0 10px;
+  border-radius: 8px;
+  color: var(--muted);
+}
+.sidebar-settings:hover,
+.sidebar-settings.on {
+  background: var(--hover);
+  color: var(--text);
+}

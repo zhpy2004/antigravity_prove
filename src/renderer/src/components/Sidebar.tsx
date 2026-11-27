@@ -60,7 +60,9 @@ export function Sidebar({
   views = {},
   refreshKey = '',
   width,
-  onResize
+  onResize,
+  onSettings,
+  settingsOpen = false
 }: {
   api: AgyApi
   activeId: string | null
@@ -80,6 +82,9 @@ export function Sidebar({
   /** Current width in px; with onResize the right edge becomes a drag/keyboard separator. */
   width?: number
   onResize?: (width: number) => void
+  /** Opens the settings page (footer gear button). */
+  onSettings?: () => void
+  settingsOpen?: boolean
 }): React.JSX.Element {
   const { t, lang } = useI18n()
   const [sessions, setSessions] = useState<SessionSummary[]>([])
@@ -321,6 +326,20 @@ export function Sidebar({
           )
         })}
       </div>
+      {onSettings && (
+        <div className="sidebar-foot">
+          <button
+            type="button"
+            className={`sidebar-settings${settingsOpen ? ' on' : ''}`}
+            aria-label={t('settings')}
+            title={t('settingsTip')}
+            onClick={onSettings}
+          >
+            <Icon name="gear" size={15} />
+            <span>{t('settings')}</span>
+          </button>
+        </div>
+      )}
       {onResize && width !== undefined && (
         <div
           className="sidebar-resize"
