@@ -156,7 +156,9 @@ function createWindow(): void {
       preload: join(__dirname, '../preload/index.js'),
       sandbox: true, // preload only needs contextBridge + ipcRenderer
       contextIsolation: true,
-      nodeIntegration: false
+      nodeIntegration: false,
+      // dev screenshot mode: keep rendering when the window is in the background
+      backgroundThrottling: !devCapture
     }
   })
 
@@ -197,9 +199,15 @@ function createWindow(): void {
 // loopback so a script can screenshot the window even when it is behind other windows.
 // Never enabled in a packaged build.
 const cdpPort = process.env['AGY_DEV_CDP_PORT']
-if (is.dev && cdpPort && /^\d{2,5}$/.test(cdpPort)) {
+const devCapture = is.dev && !!cdpPort && /^\d{2,5}$/.test(cdpPort)
+if (devCapture) {
   app.commandLine.appendSwitch('remote-debugging-address', '127.0.0.1')
-  app.commandLine.appendSwitch('remote-debugging-port', cdpPort)
+  app.commandLine.appendSwitch('remote-debugging-port', cdpPort!)
+  // Keep painting while covered by other windows (Chromium otherwise stops rendering
+  // occluded windows, and screenshots then wait forever). Minimised windows still don't paint.
+  app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion')
+  app.commandLine.appendSwitch('disable-backgrounding-occluded-windows')
+  app.commandLine.appendSwitch('disable-renderer-backgrounding')
 }
 
 app.whenReady().then(async () => {
