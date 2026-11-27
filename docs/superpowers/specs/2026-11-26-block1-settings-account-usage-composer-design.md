@@ -1,7 +1,7 @@
 # 第 1 块设计：设置、账户、用量、输入框升级
 
 - 日期：2026-11-26
-- 状态：草稿，待用户确认
+- 状态：草稿，§6 的三项已由用户决定（2026-11-27），待用户确认全文
 - 前置：M1（分支 `m1`）已完成 8 项验收里的 5 项；本块在 `m1` 的代码上继续。
 
 ## 1. 为什么做、做给谁
@@ -47,7 +47,7 @@
 - 套餐：`session/new` / `session/load` 的 `_meta.antigravity.tier`（`name`、`id`、`upgradeUri`），"升级"按钮用系统浏览器打开 `upgradeUri`。**作者的判断**：每次拿到就存进 `app-settings.json`（带时间），启动后还没开过会话时显示上次存的值并注明获取时间；从没拿到过就显示"打开任意会话后显示"。绝不为拿套餐名去建会话。
 - AI 积分：`agy -p "/credits" --output-format json` 的 `remaining_credits`、`upgrade_uri`。
 - **不显示邮箱 / 头像**：agy 官方接口不提供；`google_accounts.json` 按硬约束不读；日志里虽有邮箱但不是接口，不用。页面上直说"agy 不提供账户邮箱"。
-- 退出登录、切换登录方式：见 §6 待用户决定。
+- **退出登录、切换登录方式（用户 2026-11-27 决定：做）**：ACP `logout` 和 `authenticate`（`methodId` 取 `authMethods` 的 id，浏览器授权由 agy 自己完成）。每次点击先弹确认框，写明"会让本机所有使用 agy 的地方一起退出，包括反重力桌面端和命令行"。退出后应用进入"未登录"状态：会话列表和发送都给出"请先登录"的提示和登录入口，不报一串错误。
 
 ### G4 用量
 - **额度**（官方、不耗额度）：`agy -p "/usage" --output-format json`。返回 `command.data.groups[]`，每组 `name`、`description`（含组内模型名）、`buckets[]`（`id`、`name`、`window: weekly|5h`、`remaining_fraction`、`reset_time` UTC、可选 `description`）。
@@ -62,7 +62,7 @@
 ### G5 agy 配置（只读，本块）
 - `agy -p "/config" --output-format json` 的 `command.data.config`，常用项给中文名和说明（`agentMode`、`toolPermission`、`artifactReviewPolicy`、`notifications`、`useG1Credits`、`enableTerminalSandbox`、`allowNonWorkspaceAccess`、`trustedWorkspaces` 等），其余原样列出。
 - 同页列出 `/permissions`（权限规则作用域）、`/hooks`、`/skills`（技能名 + 说明）。
-- 本块**不改** agy 的配置（见 §6）。
+- 本块**不改** agy 的配置（用户 2026-11-27 决定：先只读，是否能改留到第 4 块再定）。
 
 ### G6 关于
 - 本应用版本；agy 路径、版本（`initialize.agentInfo`）；"查看 agy 更新日志"（`agy changelog` 输出在页面里滚动显示）。
@@ -118,10 +118,10 @@
 - 只读展示（登录方式、套餐、积分）走官方数据，确定要做。
 - 退出登录 / 切换登录方式：ACP 声明了 `auth.logout` 能力和 `authenticate`（按 `authMethods` 的 id），由 agy 自己走浏览器授权。**影响是全局的**：退出后本机所有用 agy 的地方（含反重力桌面端、命令行）都会退出。是否做、做的话放多深的确认，待用户决定（见下）。
 
-**待用户决定**
-1. 账户页要不要"退出登录 / 切换登录方式"按钮（会影响本机所有 agy）。
-2. 设置页要不要能**修改** agy 的配置（如 `toolPermission`、`useG1Credits`、`notifications`）。agy 的官方改法是它自己的 `/config` 面板写 `settings.json`；我们改等于替 agy 写它的配置文件，CLAUDE.md 只禁止写 `mcp_config.json`，但这是新的写入面。本块默认只读。
-3. 附件（图片、文件链接）在真机上的表现要发真 prompt 才能确认，会消耗 Claude / GPT 组的额度（Gemini 组到 12-03 为 0%）。是否允许用 Claude 组做这几条真机测试（可以和 M1 剩下的验收第 3、4、5 项一起做）。
+**用户的决定（2026-11-27）**
+1. 账户页做"退出登录 / 切换登录方式"，带确认框（见 G3）。
+2. agy 配置本块只读；能不能改留到第 4 块再定。
+3. 允许用 Claude / GPT 组的额度做真机测试（Claude Sonnet 4.6）：M1 验收第 3、4、5 项现在做；附件的真机表现在本块做完后验收时确认。
 
 ## 7. 留给实现者决定的
 - 设置页各组件拆分、具体样式（沿用现有 CCD 风格 token）。
