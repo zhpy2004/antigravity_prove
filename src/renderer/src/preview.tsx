@@ -19,6 +19,15 @@ import type {
 import turn1 from '../../../test/fixtures/turn1-updates.json'
 import sessionNew from '../../../test/fixtures/session-new.json'
 import permissionWrite from '../../../test/fixtures/permission-write.json'
+import cliInit from '../../../test/fixtures/agy-cli/initialize.json'
+import cliUsage from '../../../test/fixtures/agy-cli/usage.json'
+import cliCredits from '../../../test/fixtures/agy-cli/credits.json'
+import cliConfig from '../../../test/fixtures/agy-cli/config.json'
+import cliPermissions from '../../../test/fixtures/agy-cli/permissions.json'
+import cliHooks from '../../../test/fixtures/agy-cli/hooks.json'
+import cliSkills from '../../../test/fixtures/agy-cli/skills.json'
+import type { AgyCliCommand } from '../../shared/agy-cli-data'
+import type { AppSettings } from '../../shared/app-settings'
 
 const params = new URLSearchParams(location.search)
 const view = params.get('view') ?? 'running'
@@ -107,6 +116,31 @@ async function replay(): Promise<void> {
 }
 
 const ok = async (): Promise<void> => {}
+const CLI: Record<AgyCliCommand, { response: string; command: { data: unknown } }> = {
+  usage: cliUsage,
+  credits: cliCredits,
+  config: cliConfig,
+  permissions: cliPermissions,
+  hooks: cliHooks,
+  skills: cliSkills
+}
+let previewSettings: AppSettings = {
+  ...DEFAULT_SETTINGS,
+  lastTier: { ...cliInit.sessionNewMeta.antigravity.tier, seenAt: Date.now() - 3600e3 },
+  lastCommands: [
+    { name: 'goal', description: 'Run until the specified goal is completely finished.' },
+    { name: 'compact', description: 'Compact the conversation now.' },
+    {
+      name: 'schedule',
+      description: 'Run an instruction on a recurring schedule or as a one-time timer.'
+    },
+    {
+      name: 'swarm',
+      description: '(Preview & Quota Heavy) Run a swarm: several agents working in parallel.'
+    }
+  ]
+}
+
 const api: AgyApi = {
   async listSessions() {
     return [
@@ -181,22 +215,73 @@ const api: AgyApi = {
     return undefined
   },
   async getSettings() {
-    return DEFAULT_SETTINGS
+    return previewSettings
   },
   async updateSettings(p) {
-    return { ...DEFAULT_SETTINGS, ...p }
+    previewSettings = { ...previewSettings, ...p } as AppSettings
+    return previewSettings
   },
   async agentInfo() {
-    return { info: null, loggedOut: false }
+    return {
+      info: {
+        name: cliInit.agentInfo.name,
+        version: cliInit.agentInfo.version,
+        authMethods: cliInit.authMethods,
+        promptCapabilities: { image: true, embeddedContext: true },
+        canLogout: true
+      },
+      loggedOut: false
+    }
   },
+  // The real agy 1.5.9 answers recorded in test/fixtures/agy-cli/.
   async agyCli(command) {
-    return { ok: false, command, reason: 'failed', text: '', fetchedAt: 0 }
+    const f = CLI[command]
+    return { ok: true, command, data: f.command.data, text: f.response, fetchedAt: Date.now() }
   },
   async agyChangelog() {
     return ''
   },
   async usageLog() {
-    return []
+    const day = 86_400_000
+    const now = Date.now()
+    return [
+      {
+        at: now - 2 * day,
+        sessionId: 'p',
+        model: 'Gemini 4 Hydrogen',
+        durationMs: 412_000,
+        stopReason: 'end_turn',
+        toolCalls: 9,
+        quotaError: false
+      },
+      {
+        at: now - day,
+        sessionId: 'p',
+        model: 'Gemini 3.8 Flash',
+        durationMs: 95_000,
+        stopReason: 'error',
+        toolCalls: 0,
+        quotaError: true
+      },
+      {
+        at: now - 3600e3,
+        sessionId: 'p',
+        model: 'Claude Sonnet 4.6 (Thinking)',
+        durationMs: 48_000,
+        stopReason: 'end_turn',
+        toolCalls: 3,
+        quotaError: false
+      },
+      {
+        at: now - 1800e3,
+        sessionId: 'p',
+        model: 'Claude Sonnet 4.6 (Thinking)',
+        durationMs: 21_000,
+        stopReason: 'cancelled',
+        toolCalls: 1,
+        quotaError: false
+      }
+    ]
   },
   logout: ok,
   authenticate: ok,

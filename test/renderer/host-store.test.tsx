@@ -56,6 +56,14 @@ test('old localStorage choices move into the settings file once', async () => {
   expect(localStorage.getItem('welcome.config')).toBeNull()
 })
 
+test('quota is asked for once on load (served from the main-process cache)', async () => {
+  const api = fakeApi()
+  api.agyCli.mockResolvedValue({ ok: true, command: 'usage', data: {}, text: '', fetchedAt: 1 })
+  render(<Probe api={api} />)
+  await waitFor(() => expect(screen.getByTestId('usage')).toHaveTextContent('usage-ok'))
+  expect(api.agyCli).toHaveBeenCalledWith('usage', false)
+})
+
 test('nothing to migrate: settings are not written', async () => {
   const api = fakeApi()
   render(<Probe api={api} />)

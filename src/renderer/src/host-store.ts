@@ -75,6 +75,14 @@ export function useHost(api: AgyApi): HostState {
       } catch {
         /* agent state arrives by broadcast */
       }
+      // The startup /usage broadcast may have gone out before this window listened (or it
+      // reloaded): ask once; the main process answers from its cache when it can.
+      try {
+        const usage = await api.agyCli('usage', false)
+        if (live) setCli((prev) => ({ ...prev, usage: prev.usage ?? usage }))
+      } catch {
+        /* the composer just shows no quota figure */
+      }
     })()
     return () => {
       live = false
