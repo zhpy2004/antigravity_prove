@@ -48,7 +48,7 @@ export function Sidebar({
   onSelect,
   onNew,
   views = {},
-  refreshKey = 0
+  refreshKey = ''
 }: {
   api: AgyApi
   activeId: string | null
@@ -63,7 +63,7 @@ export function Sidebar({
   /** Live views of open sessions, for the running / loading indicators. */
   views?: Record<string, SessionView>
   /** Bump to re-read the session list (e.g. after a session was created). */
-  refreshKey?: number
+  refreshKey?: number | string
 }): React.JSX.Element {
   const [sessions, setSessions] = useState<SessionSummary[]>([])
   const [error, setError] = useState<string | null>(null)

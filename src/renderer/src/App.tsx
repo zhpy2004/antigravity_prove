@@ -59,6 +59,11 @@ export default function App({ api = window.agy }: { api?: AgyApi }): React.JSX.E
     }
   }, [liveOptions])
   const view = s.activeId ? s.views[s.activeId] : undefined
+  const runningIds = Object.values(s.views)
+    .filter((v) => v.running)
+    .map((v) => v.sessionId)
+    .sort()
+    .join(',')
 
   const { open, activeId, setActive } = s
   useEffect(() => {
@@ -104,7 +109,8 @@ export default function App({ api = window.agy }: { api?: AgyApi }): React.JSX.E
             onActivate={s.setActive}
             onSelect={s.selectSession}
             onNew={s.clearActive}
-            refreshKey={listVersion}
+            // also re-read when any turn starts/ends: agy lists a session only after its first message
+            refreshKey={`${listVersion}:${runningIds}`}
           />
         )}
         <main className="main">

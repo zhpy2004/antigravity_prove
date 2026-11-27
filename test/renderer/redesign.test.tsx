@@ -1,10 +1,12 @@
-import { act, render, screen, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
+import App from '../../src/renderer/src/App'
 import userEvent from '@testing-library/user-event'
 import { Chat } from '../../src/renderer/src/components/Chat'
 import { ContextCard } from '../../src/renderer/src/components/ContextCard'
 import { Sidebar } from '../../src/renderer/src/components/Sidebar'
 import { relativeTime } from '../../src/renderer/src/time'
-import { applyHostEvent, emptyView } from '../../src/shared/transcript'
+import { applyHostEvent, applyUpdate, emptyView } from '../../src/shared/transcript'
+import type { ManagerEvent } from '../../src/shared/types'
 import { fakeApi, turn1View } from './helpers'
 
 const NOW = Date.parse('2026-11-26T12:00:00Z')
@@ -100,4 +102,44 @@ test('file tools without a summary read as "Read hello.txt" / "Edit out.txt", fu
     'title',
     expect.stringMatching(/^C:\\Users\\.*\\hello\.txt$/)
   )
+})
+
+test('host plan / wrap-up tool calls are hidden from the transcript except in Verbose', () => {
+  const v = applyUpdate(turn1View(), {
+    sessionUpdate: 'tool_call',
+    toolCallId: 'h1',
+    name: 'mcp_agyhost_update_plan',
+    kind: 'other',
+    status: 'completed',
+    title: 'Run mcp_agyhost_update_plan',
+    args: { toolSummary: 'Update plan: write out.txt' }
+  })
+  const { rerender } = render(<Chat view={v} mode="normal" api={fakeApi()} />)
+  expect(screen.queryByText('Update plan: write out.txt')).toBeNull()
+  expect(screen.getAllByTestId('tool-row')).toHaveLength(4)
+  rerender(<Chat view={v} mode="verbose" api={fakeApi()} />)
+  expect(screen.getByText('Update plan: write out.txt')).toBeInTheDocument()
+})
+
+test('the session list is re-read when a turn ends (new sessions appear after their first message)', async () => {
+  const api = fakeApi()
+  let push: (e: ManagerEvent) => void = () => {}
+  api.onEvent.mockImplementation((cb: (e: ManagerEvent) => void) => {
+    push = cb
+    return () => {}
+  })
+  api.listSessions.mockResolvedValue([{ sessionId: 's1', title: 'Probe', cwd: 'C:\\w' }])
+  api.loadSession.mockResolvedValue({ sessionId: 's1', configOptions: [] })
+  render(<App api={api} />)
+  await userEvent.click(await screen.findByRole('button', { name: 'Probe' }))
+  const before = api.listSessions.mock.calls.length
+  act(() => push({ sessionId: 's1', type: 'host', event: { kind: 'turn_start', text: 'x' } }))
+  act(() =>
+    push({
+      sessionId: 's1',
+      type: 'host',
+      event: { kind: 'turn_end', result: { stopReason: 'end_turn' } }
+    })
+  )
+  await waitFor(() => expect(api.listSessions.mock.calls.length).toBeGreaterThan(before))
 })

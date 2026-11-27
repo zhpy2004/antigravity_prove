@@ -40,6 +40,11 @@ function Item({
   }
 }
 
+// The app's own plan / wrap-up / question tools already show as the plan box, recap and
+// question card; listing their calls as tool rows is noise (shown in Verbose only).
+const isHostTool = (item: TranscriptItem): boolean =>
+  item.type === 'tool' && item.name.startsWith('mcp_agyhost_')
+
 export function Chat({
   view,
   mode,
@@ -70,9 +75,11 @@ export function Chat({
             title, so its earlier history can&apos;t be shown here.
           </div>
         )}
-        {view.items.map((item) => (
-          <Item key={item.id} item={item} mode={mode} sessionId={view.sessionId} api={api} />
-        ))}
+        {view.items
+          .filter((item) => mode === 'verbose' || !isHostTool(item))
+          .map((item) => (
+            <Item key={item.id} item={item} mode={mode} sessionId={view.sessionId} api={api} />
+          ))}
         {view.loading && view.items.length === 0 && (
           <div className="notice" role="status">
             Loading session…
