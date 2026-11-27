@@ -32,6 +32,7 @@ const api: AgyApi = {
   authenticate: call('authenticate'),
   openExternal: call('openExternal'),
   authSelected: call('authSelected'),
+  appInfo: call('appInfo'),
   onHost(cb) {
     const listener = (_e: IpcRendererEvent, ev: HostBroadcast): void => cb(ev)
     ipcRenderer.on(IPC.host, listener)

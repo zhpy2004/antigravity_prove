@@ -204,6 +204,9 @@ const api: AgyApi = {
   async authSelected() {
     return 'oauth-personal'
   },
+  async appInfo() {
+    return { appVersion: '1.0.0', agyPath: 'C:\\Users\\you\\.gemini\\bin\\agy.exe' }
+  },
   onHost() {
     return () => {}
   },

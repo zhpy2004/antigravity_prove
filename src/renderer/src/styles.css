@@ -1710,3 +1710,27 @@ body.resizing .sidebar-resize {
   color: var(--faint);
   font-weight: 500;
 }
+
+/* agy config + about */
+.mono-cell {
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--muted);
+  word-break: break-all;
+}
+.skill-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.skill-list li {
+  display: flex;
+  flex-direction: column;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--border);
+}
+.changelog {
+  max-height: 420px;
+  overflow: auto;
+  white-space: pre-wrap;
+}

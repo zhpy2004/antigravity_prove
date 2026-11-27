@@ -55,6 +55,7 @@ export function fakeApi(): AgyApi & { [K in keyof AgyApi]: ReturnType<typeof vi.
     authenticate: vi.fn(async () => {}),
     openExternal: vi.fn(async () => {}),
     authSelected: vi.fn(async () => null),
+    appInfo: vi.fn(async () => ({ appVersion: '0.1.0', agyPath: 'C:\\agy.exe' })),
     onHost: vi.fn(() => () => {})
   } as never
 }

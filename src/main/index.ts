@@ -124,7 +124,8 @@ async function boot(): Promise<void> {
     usageLog,
     acp: () => acp,
     openExternal: (url) => shell.openExternal(url),
-    authSettingsFile: join(app.getPath('home'), '.gemini', 'settings.json')
+    authSettingsFile: join(app.getPath('home'), '.gemini', 'settings.json'),
+    appInfo: { appVersion: app.getVersion(), agyPath: found.path }
   })
   queue = new PromptQueue(join(app.getPath('userData'), 'queue.json'))
   queue.load()

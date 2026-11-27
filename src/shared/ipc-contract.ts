@@ -46,6 +46,7 @@ export type AgyMethod =
   | 'authenticate'
   | 'openExternal'
   | 'authSelected'
+  | 'appInfo'
 
 const METHODS: ReadonlySet<string> = new Set<AgyMethod>([
   'newSession',
@@ -70,7 +71,8 @@ const METHODS: ReadonlySet<string> = new Set<AgyMethod>([
   'logout',
   'authenticate',
   'openExternal',
-  'authSelected'
+  'authSelected',
+  'appInfo'
 ])
 
 /** The main process dispatches only these names, so the renderer can't reach arbitrary properties. */
@@ -114,5 +116,6 @@ export interface AgyApi {
   openExternal(url: string): Promise<void>
   /** agy's configured login method id (from its settings.json), or null. */
   authSelected(): Promise<string | null>
+  appInfo(): Promise<{ appVersion: string; agyPath: string }>
   onHost(cb: (e: HostBroadcast) => void): () => void
 }

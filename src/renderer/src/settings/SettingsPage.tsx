@@ -6,6 +6,8 @@ import { Icon } from '../components/Icon'
 import { GeneralSection } from './GeneralSection'
 import { AccountSection } from './AccountSection'
 import { UsageSection } from './UsageSection'
+import { AgyConfigSection } from './AgyConfigSection'
+import { AboutSection } from './AboutSection'
 
 export type SettingsSection = 'general' | 'account' | 'usage' | 'agy' | 'about'
 
@@ -80,6 +82,8 @@ export function SettingsPage({
           {section === 'general' && <GeneralSection host={host} configOptions={configOptions} />}
           {section === 'account' && <AccountSection api={api} host={host} />}
           {section === 'usage' && <UsageSection api={api} host={host} />}
+          {section === 'agy' && <AgyConfigSection host={host} />}
+          {section === 'about' && <AboutSection api={api} host={host} />}
         </div>
       </div>
     </div>

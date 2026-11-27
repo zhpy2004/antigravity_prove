@@ -171,3 +171,14 @@ test('a finished turn refreshes /usage (forced) and broadcasts it', async () => 
   expect(run).toHaveBeenCalledTimes(1)
   expect(run).toHaveBeenCalledWith('usage', { force: true })
 })
+
+test('appInfo reports the app version and the agy path in use', () => {
+  const host = new HostServices({
+    settings: new AppSettingsStore(join(mkdtempSync(join(tmpdir(), 'host-')), 's.json')),
+    cli: { run: vi.fn(), changelog: vi.fn() } as never,
+    broadcast: () => {},
+    applyTheme: () => {},
+    appInfo: { appVersion: '1.2.3', agyPath: 'C:/Users/x/.gemini/bin/agy.exe' }
+  })
+  expect(host.appInfo()).toEqual({ appVersion: '1.2.3', agyPath: 'C:/Users/x/.gemini/bin/agy.exe' })
+})

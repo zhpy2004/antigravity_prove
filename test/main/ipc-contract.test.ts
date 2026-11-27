@@ -24,7 +24,8 @@ test('whitelisted methods pass', () => {
     'logout',
     'authenticate',
     'openExternal',
-    'authSelected'
+    'authSelected',
+    'appInfo'
   ])
     expect(isAgyMethod(m)).toBe(true)
 })

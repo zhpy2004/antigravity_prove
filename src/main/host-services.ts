@@ -18,7 +18,8 @@ export const HOST_METHODS = [
   'logout',
   'authenticate',
   'openExternal',
-  'authSelected'
+  'authSelected',
+  'appInfo'
 ] as const
 export type HostMethod = (typeof HOST_METHODS)[number]
 export const isHostMethod = (m: string): m is HostMethod =>
@@ -45,6 +46,7 @@ export class HostServices {
       openExternal?: (url: string) => Promise<void>
       /** agy's own ~/.gemini/settings.json; only security.auth.selectedType is read. */
       authSettingsFile?: string
+      appInfo?: { appVersion: string; agyPath: string }
     }
   ) {}
 
@@ -126,6 +128,11 @@ export class HostServices {
   /** Remember the tier agy last reported, for the account page before a session is open. */
   recordTier(tier: Tier): void {
     this.updateSettings({ lastTier: { ...tier, seenAt: Date.now() } })
+  }
+
+  /** For the About page. */
+  appInfo(): { appVersion: string; agyPath: string } {
+    return this.d.appInfo ?? { appVersion: '', agyPath: '' }
   }
 
   /** Session events the host reacts to: a finished turn changes the quota, so refresh it. */
