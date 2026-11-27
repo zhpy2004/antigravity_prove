@@ -1,0 +1,64 @@
+import { act, render, screen, waitFor } from '@testing-library/react'
+import { useHost } from '../../src/renderer/src/host-store'
+import { DEFAULT_SETTINGS } from '../../src/shared/app-settings'
+import type { HostBroadcast } from '../../src/shared/ipc-contract'
+import { fakeApi } from './helpers'
+
+function Probe({ api }: { api: ReturnType<typeof fakeApi> }): React.JSX.Element {
+  const h = useHost(api)
+  return (
+    <div>
+      <span data-testid="lang">{h.settings.lang}</span>
+      <span data-testid="loaded">{String(h.loaded)}</span>
+      <span data-testid="logged">{String(h.agent.loggedOut)}</span>
+      <span data-testid="usage">{h.cli.usage?.ok ? 'usage-ok' : 'none'}</span>
+    </div>
+  )
+}
+
+test('loads settings and agent state, then follows host broadcasts', async () => {
+  const api = fakeApi()
+  let push: (e: HostBroadcast) => void = () => {}
+  api.onHost.mockImplementation((cb: (e: HostBroadcast) => void) => {
+    push = cb
+    return () => {}
+  })
+  render(<Probe api={api} />)
+  await waitFor(() => expect(screen.getByTestId('loaded')).toHaveTextContent('true'))
+  expect(api.getSettings).toHaveBeenCalled()
+  expect(api.agentInfo).toHaveBeenCalled()
+  act(() => push({ type: 'settings', settings: { ...DEFAULT_SETTINGS, lang: 'zh' } }))
+  expect(screen.getByTestId('lang')).toHaveTextContent('zh')
+  act(() => push({ type: 'agent', info: null, loggedOut: true }))
+  expect(screen.getByTestId('logged')).toHaveTextContent('true')
+  act(() =>
+    push({
+      type: 'cli',
+      result: { ok: true, command: 'usage', data: {}, text: '', fetchedAt: 1 }
+    })
+  )
+  expect(screen.getByTestId('usage')).toHaveTextContent('usage-ok')
+})
+
+test('old localStorage choices move into the settings file once', async () => {
+  localStorage.setItem('ui.lang', 'zh')
+  localStorage.setItem('welcome.config', JSON.stringify({ model: 'gemini-3.8-flash', x: 1 }))
+  const api = fakeApi()
+  render(<Probe api={api} />)
+  await waitFor(() =>
+    expect(api.updateSettings).toHaveBeenCalledWith({
+      lang: 'zh',
+      newSession: { model: 'gemini-3.8-flash' }
+    })
+  )
+  await waitFor(() => expect(screen.getByTestId('lang')).toHaveTextContent('zh'))
+  expect(localStorage.getItem('ui.lang')).toBeNull()
+  expect(localStorage.getItem('welcome.config')).toBeNull()
+})
+
+test('nothing to migrate: settings are not written', async () => {
+  const api = fakeApi()
+  render(<Probe api={api} />)
+  await waitFor(() => expect(screen.getByTestId('loaded')).toHaveTextContent('true'))
+  expect(api.updateSettings).not.toHaveBeenCalled()
+})

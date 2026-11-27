@@ -1,0 +1,97 @@
+import { useCallback, useEffect, useState } from 'react'
+import type { AgyCliCommand, AgyCliResult } from '../../shared/agy-cli-data'
+import { DEFAULT_SETTINGS, type AppSettings } from '../../shared/app-settings'
+import type { AgyApi } from '../../shared/ipc-contract'
+import type { AgentInfo } from '../../shared/types'
+
+export interface HostState {
+  settings: AppSettings
+  /** The settings file has been read (before that `settings` are the defaults). */
+  loaded: boolean
+  updateSettings(patch: Partial<AppSettings>): Promise<void>
+  agent: { info: AgentInfo | null; loggedOut: boolean }
+  /** Latest result per read-only agy command. */
+  cli: Partial<Record<AgyCliCommand, AgyCliResult>>
+  refreshCli(cmd: AgyCliCommand, force?: boolean): Promise<void>
+}
+
+/** Choices older builds kept in localStorage; moved into the settings file once. */
+function legacyPatch(current: AppSettings): Partial<AppSettings> {
+  const patch: Partial<AppSettings> = {}
+  try {
+    const lang = localStorage.getItem('ui.lang')
+    if ((lang === 'zh' || lang === 'en') && current.lang === 'system') patch.lang = lang
+    const raw = localStorage.getItem('welcome.config')
+    if (raw && Object.keys(current.newSession).length === 0) {
+      const v = JSON.parse(raw) as Record<string, unknown>
+      const pick = (k: 'model' | 'thought_level' | 'mode'): Record<string, string> =>
+        typeof v?.[k] === 'string' ? { [k]: v[k] as string } : {}
+      const ns = { ...pick('model'), ...pick('thought_level'), ...pick('mode') }
+      if (Object.keys(ns).length) patch.newSession = ns
+    }
+  } catch {
+    /* unreadable storage: nothing to move */
+  }
+  return patch
+}
+function dropLegacy(): void {
+  try {
+    localStorage.removeItem('ui.lang')
+    localStorage.removeItem('welcome.config')
+  } catch {
+    /* ignore */
+  }
+}
+
+/** App-wide state from the main process: preferences, agent info, read-only agy results. */
+export function useHost(api: AgyApi): HostState {
+  const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS)
+  const [loaded, setLoaded] = useState(false)
+  const [agent, setAgent] = useState<HostState['agent']>({ info: null, loggedOut: false })
+  const [cli, setCli] = useState<HostState['cli']>({})
+
+  useEffect(() => {
+    let live = true
+    const off = api.onHost((e) => {
+      if (e.type === 'settings') setSettings(e.settings)
+      else if (e.type === 'agent') setAgent({ info: e.info, loggedOut: e.loggedOut })
+      else if (e.type === 'cli') setCli((prev) => ({ ...prev, [e.result.command]: e.result }))
+    })
+    void (async () => {
+      try {
+        let s = await api.getSettings()
+        const patch = legacyPatch(s)
+        if (Object.keys(patch).length) s = await api.updateSettings(patch)
+        dropLegacy()
+        if (!live) return
+        setSettings(s)
+      } catch {
+        /* keep defaults */
+      }
+      if (live) setLoaded(true)
+      try {
+        const a = await api.agentInfo()
+        if (live) setAgent(a)
+      } catch {
+        /* agent state arrives by broadcast */
+      }
+    })()
+    return () => {
+      live = false
+      off()
+    }
+  }, [api])
+
+  const updateSettings = useCallback(
+    async (patch: Partial<AppSettings>) => setSettings(await api.updateSettings(patch)),
+    [api]
+  )
+  const refreshCli = useCallback(
+    async (cmd: AgyCliCommand, force = false) => {
+      const r = await api.agyCli(cmd, force)
+      setCli((prev) => ({ ...prev, [cmd]: r }))
+    },
+    [api]
+  )
+  return { settings, loaded, updateSettings, agent, cli, refreshCli }
+}

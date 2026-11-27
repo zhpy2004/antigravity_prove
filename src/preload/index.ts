@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
-import { IPC, type AgyApi } from '../shared/ipc-contract'
+import { IPC, type AgyApi, type HostBroadcast } from '../shared/ipc-contract'
 import type { ManagerEvent } from '../shared/types'
 
 const call =
@@ -22,6 +22,18 @@ const api: AgyApi = {
   queueList: call('queueList'),
   pickFolder: call('pickFolder'),
   restartAgent: call('restartAgent'),
+  getSettings: call('getSettings'),
+  updateSettings: call('updateSettings'),
+  agentInfo: call('agentInfo'),
+  agyCli: call('agyCli'),
+  agyChangelog: call('agyChangelog'),
+  onHost(cb) {
+    const listener = (_e: IpcRendererEvent, ev: HostBroadcast): void => cb(ev)
+    ipcRenderer.on(IPC.host, listener)
+    return () => {
+      ipcRenderer.removeListener(IPC.host, listener)
+    }
+  },
   onEvent(cb) {
     const listener = (_e: IpcRendererEvent, ev: ManagerEvent): void => cb(ev)
     ipcRenderer.on(IPC.event, listener)

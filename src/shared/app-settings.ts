@@ -1,0 +1,81 @@
+import type { Tier } from './types'
+
+/** The app's own preferences (userData/app-settings.json). Not agy's settings. */
+export interface AppSettings {
+  lang: 'system' | 'zh' | 'en'
+  theme: 'system' | 'light' | 'dark'
+  defaultView: 'normal' | 'thinking' | 'verbose'
+  /** Mode / model / thinking level for new sessions (also what the welcome screen last picked). */
+  newSession: { model?: string; thought_level?: string; mode?: string }
+  /** System notifications while the window is in the background. */
+  notifications: { permission: boolean; ask: boolean; turnEnd: boolean }
+  /** Last tier agy reported, for the account page before any session is open. */
+  lastTier?: Tier & { seenAt: number }
+  /** Last slash-command list a session received, for the welcome screen. */
+  lastCommands?: { name: string; description: string }[]
+}
+
+export const DEFAULT_SETTINGS: AppSettings = {
+  lang: 'system',
+  theme: 'system',
+  defaultView: 'normal',
+  newSession: {},
+  notifications: { permission: true, ask: true, turnEnd: true }
+}
+
+const oneOf = <T extends string>(v: unknown, allowed: readonly T[], dflt: T): T =>
+  typeof v === 'string' && (allowed as readonly string[]).includes(v) ? (v as T) : dflt
+const strings = (v: unknown): Record<string, string> =>
+  typeof v === 'object' && v !== null
+    ? Object.fromEntries(Object.entries(v).filter(([, x]) => typeof x === 'string'))
+    : {}
+
+/** Any stored value → a valid AppSettings; unknown values fall back per field. */
+export function normalizeSettings(raw: unknown): AppSettings {
+  const r = (typeof raw === 'object' && raw !== null ? raw : {}) as Record<string, unknown>
+  const n = (
+    typeof r.notifications === 'object' && r.notifications !== null ? r.notifications : {}
+  ) as Record<string, unknown>
+  const bool = (v: unknown, d: boolean): boolean => (typeof v === 'boolean' ? v : d)
+  const d = DEFAULT_SETTINGS
+  const ns = strings(r.newSession)
+  return {
+    lang: oneOf(r.lang, ['system', 'zh', 'en'], d.lang),
+    theme: oneOf(r.theme, ['system', 'light', 'dark'], d.theme),
+    defaultView: oneOf(r.defaultView, ['normal', 'thinking', 'verbose'], d.defaultView),
+    newSession: {
+      ...(ns.model ? { model: ns.model } : {}),
+      ...(ns.thought_level ? { thought_level: ns.thought_level } : {}),
+      ...(ns.mode ? { mode: ns.mode } : {})
+    },
+    notifications: {
+      permission: bool(n.permission, d.notifications.permission),
+      ask: bool(n.ask, d.notifications.ask),
+      turnEnd: bool(n.turnEnd, d.notifications.turnEnd)
+    },
+    ...(isTier(r.lastTier) ? { lastTier: r.lastTier } : {}),
+    ...(Array.isArray(r.lastCommands)
+      ? {
+          lastCommands: r.lastCommands.filter(
+            (c): c is { name: string; description: string } =>
+              typeof c?.name === 'string' && typeof c?.description === 'string'
+          )
+        }
+      : {})
+  }
+}
+
+function isTier(v: unknown): v is Tier & { seenAt: number } {
+  const t = v as Record<string, unknown> | null
+  return !!t && typeof t.name === 'string' && typeof t.seenAt === 'number'
+}
+
+/** Patch semantics: top-level fields replace, `newSession` and `notifications` merge. */
+export function mergeSettings(base: AppSettings, patch: Partial<AppSettings>): AppSettings {
+  return normalizeSettings({
+    ...base,
+    ...patch,
+    newSession: { ...base.newSession, ...patch.newSession },
+    notifications: { ...base.notifications, ...patch.notifications }
+  })
+}

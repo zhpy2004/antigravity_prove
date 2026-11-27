@@ -1,33 +1,34 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { I18nContext, LANG_STORAGE_KEY, initialLang, makeI18n, type Lang } from './i18n'
+import { I18nContext, initialLang, makeI18n, type Lang } from './i18n'
 
-function readSaved(): string | null {
-  try {
-    return localStorage.getItem(LANG_STORAGE_KEY)
-  } catch {
-    return null
-  }
-}
-
+/**
+ * Holds the UI language. In the app it follows the `lang` setting (`pref`), and switching
+ * saves the choice through `onChange`; without `onChange` (tests, previews) it switches locally.
+ */
 export function I18nProvider({
   initial,
+  pref,
+  onChange,
   children
 }: {
-  /** Fixed starting language (tests); otherwise the saved choice or the system language. */
+  /** Fixed starting language (tests). */
   initial?: Lang
+  /** The saved preference: 'system' follows the system language. */
+  pref?: 'system' | Lang
+  onChange?: (lang: Lang) => void
   children: React.ReactNode
 }): React.JSX.Element {
-  const [lang, setLangState] = useState<Lang>(
-    () => initial ?? initialLang(navigator.language, readSaved())
+  const [local, setLocal] = useState<Lang | null>(initial ?? null)
+  const lang = local ?? initialLang(navigator.language, pref && pref !== 'system' ? pref : null)
+  const setLang = useCallback(
+    (l: Lang) => {
+      if (onChange) {
+        setLocal(null)
+        onChange(l)
+      } else setLocal(l)
+    },
+    [onChange]
   )
-  const setLang = useCallback((l: Lang) => {
-    setLangState(l)
-    try {
-      localStorage.setItem(LANG_STORAGE_KEY, l)
-    } catch {
-      /* not remembered */
-    }
-  }, [])
   useEffect(() => {
     document.documentElement.lang = lang === 'zh' ? 'zh-CN' : 'en'
   }, [lang])

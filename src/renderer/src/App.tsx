@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import type { AgyApi } from '../../shared/ipc-contract'
 import { folderName } from '../../shared/paths'
 import type { ConfigOption } from '../../shared/types'
@@ -12,6 +12,7 @@ import { Welcome } from './components/Welcome'
 import { nextViewMode, useSessions, type ViewMode } from './store'
 import { useI18n } from './i18n'
 import { I18nProvider } from './I18nProvider'
+import { useHost, type HostState } from './host-store'
 
 const NO_QUEUE: never[] = []
 
@@ -37,17 +38,27 @@ function usePersistentFlag(key: string, initial: boolean): [boolean, (v: boolean
 }
 
 export default function App({ api = window.agy }: { api?: AgyApi }): React.JSX.Element {
+  const host = useHost(api)
+  const { updateSettings } = host
+  const onLang = useCallback((lang: 'zh' | 'en') => void updateSettings({ lang }), [updateSettings])
   return (
-    <I18nProvider>
-      <Shell api={api} />
+    <I18nProvider pref={host.settings.lang} onChange={onLang}>
+      <Shell api={api} host={host} />
     </I18nProvider>
   )
 }
 
-function Shell({ api }: { api: AgyApi }): React.JSX.Element {
+function Shell({ api, host }: { api: AgyApi; host: HostState }): React.JSX.Element {
   const { t } = useI18n()
   const s = useSessions(api)
   const [mode, setMode] = useState<ViewMode>('normal')
+  // Start in the preferred transcript view once the settings file has been read.
+  const { loaded, settings } = host
+  const [viewApplied, setViewApplied] = useState(false)
+  if (loaded && !viewApplied) {
+    setViewApplied(true)
+    setMode(settings.defaultView)
+  }
   const [sidebarOpen, setSidebarOpen] = usePersistentFlag('layout.sidebar', true)
   const [railOpen, setRailOpen] = usePersistentFlag('layout.rail', true)
   const [sidebarWidth, setSidebarWidth] = useState<number>(() => {
@@ -180,6 +191,8 @@ function Shell({ api }: { api: AgyApi }): React.JSX.Element {
               key={welcome.key}
               initialFolder={welcome.folder}
               configOptions={liveOptions ?? cachedOptions}
+              defaults={host.settings.newSession}
+              onDefaultsChange={(newSession) => void host.updateSettings({ newSession })}
               api={api}
               onCreated={(init, cwd) => {
                 s.openSession(init, cwd)

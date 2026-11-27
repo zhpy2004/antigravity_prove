@@ -272,8 +272,6 @@ export function translate(lang: Lang): Translate {
       : dict[key]
 }
 
-export const LANG_STORAGE_KEY = 'ui.lang'
-
 /** A saved choice wins; otherwise Chinese for a Chinese system language, else English. */
 export function initialLang(systemLang: string | undefined, saved: string | null): Lang {
   if (saved === 'en' || saved === 'zh') return saved

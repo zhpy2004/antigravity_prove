@@ -3,6 +3,8 @@ import { resolve } from 'node:path'
 import { vi } from 'vitest'
 import { emptyView, applyUpdate } from '../../src/shared/transcript'
 import type { AgyApi } from '../../src/shared/ipc-contract'
+import { DEFAULT_SETTINGS, mergeSettings } from '../../src/shared/app-settings'
+import type { AppSettings } from '../../src/shared/app-settings'
 import type { AcpSessionUpdate, SessionView } from '../../src/shared/types'
 
 export const fx = (n: string) =>
@@ -19,6 +21,7 @@ export function turn1View(): SessionView {
 }
 
 export function fakeApi(): AgyApi & { [K in keyof AgyApi]: ReturnType<typeof vi.fn> } {
+  let settings: AppSettings = { ...DEFAULT_SETTINGS }
   return {
     newSession: vi.fn(async () => ({ sessionId: 'new', configOptions: [] })),
     loadSession: vi.fn(async (id: string) => ({ sessionId: id, configOptions: [] })),
@@ -33,6 +36,20 @@ export function fakeApi(): AgyApi & { [K in keyof AgyApi]: ReturnType<typeof vi.
     queueList: vi.fn(async () => []),
     pickFolder: vi.fn(async () => null),
     restartAgent: vi.fn(async () => {}),
-    onEvent: vi.fn(() => () => {})
+    onEvent: vi.fn(() => () => {}),
+    getSettings: vi.fn(async () => settings),
+    updateSettings: vi.fn(
+      async (p: Partial<AppSettings>) => (settings = mergeSettings(settings, p))
+    ),
+    agentInfo: vi.fn(async () => ({ info: null, loggedOut: false })),
+    agyCli: vi.fn(async (command: string) => ({
+      ok: false,
+      command,
+      reason: 'failed',
+      text: '',
+      fetchedAt: 0
+    })),
+    agyChangelog: vi.fn(async () => ''),
+    onHost: vi.fn(() => () => {})
   } as never
 }

@@ -59,12 +59,16 @@ test('welcome follows the option list agy returns: a thinking level the new mode
     return 'sent'
   })
   localStorage.setItem('welcome.lastFolder', 'C:\\proj')
-  localStorage.setItem(
-    'welcome.config',
-    JSON.stringify({ model: 'claude-sonnet-4-6', thought_level: 'low' })
-  )
   const onCreated = vi.fn()
-  render(<Welcome api={api} onCreated={onCreated} configOptions={OPTIONS} />)
+  render(
+    <Welcome
+      api={api}
+      onCreated={onCreated}
+      configOptions={OPTIONS}
+      defaults={{ model: 'claude-sonnet-4-6', thought_level: 'low' }}
+      onDefaultsChange={vi.fn()}
+    />
+  )
   await userEvent.type(screen.getByRole('textbox', { name: 'Message' }), 'go{Enter}')
   await waitFor(() => expect(calls).toContain('send go'))
   expect(calls).toEqual(['set model=claude-sonnet-4-6', 'send go'])
@@ -74,15 +78,22 @@ test('welcome follows the option list agy returns: a thinking level the new mode
   ).toBe('high')
 })
 
-test('the chosen model is remembered for the next new session', async () => {
+test('picking a model on the welcome screen saves it as the new-session default', async () => {
   const api = fakeApi()
-  api.newSession.mockResolvedValue({ sessionId: 'n1', configOptions: OPTIONS })
-  const { unmount } = render(<Welcome api={api} onCreated={vi.fn()} configOptions={OPTIONS} />)
+  const onDefaultsChange = vi.fn()
+  render(
+    <Welcome
+      api={api}
+      onCreated={vi.fn()}
+      configOptions={OPTIONS}
+      defaults={{ mode: 'plan' }}
+      onDefaultsChange={onDefaultsChange}
+    />
+  )
+  expect(screen.getByRole('button', { name: /^Permission mode/ })).toHaveTextContent('Plan')
   await userEvent.click(screen.getByRole('button', { name: /^Model/ }))
   await userEvent.click(screen.getByRole('menuitemradio', { name: /Gemini 3\.8 Flash/ }))
-  unmount()
-  render(<Welcome api={api} onCreated={vi.fn()} configOptions={OPTIONS} />)
-  expect(screen.getByRole('button', { name: /^Model/ })).toHaveTextContent('Gemini 3.8 Flash')
+  expect(onDefaultsChange).toHaveBeenCalledWith({ mode: 'plan', model: 'gemini-3.8-flash' })
 })
 
 test('without known options the welcome shows no mode/model pills', () => {

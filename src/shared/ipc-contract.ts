@@ -1,4 +1,7 @@
+import type { AgyCliCommand, AgyCliResult } from './agy-cli-data'
+import type { AppSettings } from './app-settings'
 import type {
+  AgentInfo,
   AskAnswers,
   ConfigOption,
   ManagerEvent,
@@ -8,7 +11,15 @@ import type {
   SessionSummary
 } from './types'
 
-export const IPC = { invoke: 'agy:invoke', event: 'agy:event' } as const
+export const IPC = { invoke: 'agy:invoke', event: 'agy:event', host: 'agy:host' } as const
+
+/** App-wide pushes from the main process (not tied to one session). */
+export type HostBroadcast =
+  | { type: 'settings'; settings: AppSettings }
+  | { type: 'cli'; result: AgyCliResult }
+  | { type: 'agent'; info: AgentInfo | null; loggedOut: boolean }
+  /** A system notification was clicked: bring that session to front. */
+  | { type: 'activate'; sessionId: string }
 
 export type AgyMethod =
   | 'newSession'
@@ -24,6 +35,11 @@ export type AgyMethod =
   | 'queueList'
   | 'pickFolder'
   | 'restartAgent'
+  | 'getSettings'
+  | 'updateSettings'
+  | 'agentInfo'
+  | 'agyCli'
+  | 'agyChangelog'
 
 const METHODS: ReadonlySet<string> = new Set<AgyMethod>([
   'newSession',
@@ -38,7 +54,12 @@ const METHODS: ReadonlySet<string> = new Set<AgyMethod>([
   'queueOp',
   'queueList',
   'pickFolder',
-  'restartAgent'
+  'restartAgent',
+  'getSettings',
+  'updateSettings',
+  'agentInfo',
+  'agyCli',
+  'agyChangelog'
 ])
 
 /** The main process dispatches only these names, so the renderer can't reach arbitrary properties. */
@@ -67,4 +88,11 @@ export interface AgyApi {
   pickFolder(): Promise<string | null>
   restartAgent(): Promise<void>
   onEvent(cb: (e: ManagerEvent) => void): () => void
+  getSettings(): Promise<AppSettings>
+  updateSettings(patch: Partial<AppSettings>): Promise<AppSettings>
+  agentInfo(): Promise<{ info: AgentInfo | null; loggedOut: boolean }>
+  /** agy's read-only slash commands (no agent turn, no quota). */
+  agyCli(cmd: AgyCliCommand, force?: boolean): Promise<AgyCliResult>
+  agyChangelog(): Promise<string>
+  onHost(cb: (e: HostBroadcast) => void): () => void
 }

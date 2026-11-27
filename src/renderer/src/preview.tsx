@@ -7,6 +7,7 @@ import './styles.css'
 
 import { createRoot } from 'react-dom/client'
 import App from './App'
+import { DEFAULT_SETTINGS } from '../../shared/app-settings'
 import type { AgyApi } from '../../shared/ipc-contract'
 import type {
   AcpSessionUpdate,
@@ -178,6 +179,24 @@ const api: AgyApi = {
   answerAsk: ok,
   async setConfig() {
     return undefined
+  },
+  async getSettings() {
+    return DEFAULT_SETTINGS
+  },
+  async updateSettings(p) {
+    return { ...DEFAULT_SETTINGS, ...p }
+  },
+  async agentInfo() {
+    return { info: null, loggedOut: false }
+  },
+  async agyCli(command) {
+    return { ok: false, command, reason: 'failed', text: '', fetchedAt: 0 }
+  },
+  async agyChangelog() {
+    return ''
+  },
+  onHost() {
+    return () => {}
   },
   queueOp: ok,
   async queueList() {

@@ -7,7 +7,6 @@ import { PillMenu } from './PillMenu'
 import { useI18n } from '../i18n'
 
 const LAST_FOLDER = 'welcome.lastFolder'
-const LAST_CONFIG = 'welcome.config'
 // Model before thinking level: the model decides which levels exist.
 const CONFIG_IDS = ['model', 'thought_level', 'mode'] as const
 
@@ -42,15 +41,6 @@ function recentFolders(sessions: SessionSummary[], max = 4): string[] {
     .map((f) => f.path)
 }
 
-function readChoice(): Record<string, string> {
-  try {
-    const v = JSON.parse(readStorage(LAST_CONFIG) ?? '{}')
-    return v && typeof v === 'object' ? v : {}
-  } catch {
-    return {}
-  }
-}
-
 /**
  * New-session screen: pick a folder, mode and model, type the first message. The session
  * is only created when that message is sent (agy does not list empty sessions), and the
@@ -61,18 +51,25 @@ export function Welcome({
   api,
   onCreated,
   configOptions = [],
-  initialFolder
+  initialFolder,
+  defaults,
+  onDefaultsChange
 }: {
   api: AgyApi
   onCreated: (init: SessionInit, cwd: string) => void
   configOptions?: ConfigOption[]
   /** Preselected folder ("New session in …" from the sidebar); else the last one used. */
   initialFolder?: string
+  /** New-session mode / model / thinking level (from the app settings). */
+  defaults?: Record<string, string>
+  /** Saves a pick as the new default; without it picks stay local to this screen. */
+  onDefaultsChange?: (next: Record<string, string>) => void
 }): React.JSX.Element {
   const [folder, setFolder] = useState<string | null>(
     () => initialFolder ?? readStorage(LAST_FOLDER)
   )
-  const [choice, setChoice] = useState<Record<string, string>>(readChoice)
+  const [localChoice, setLocalChoice] = useState<Record<string, string>>(() => defaults ?? {})
+  const choice = onDefaultsChange ? (defaults ?? {}) : localChoice
   const [menu, setMenu] = useState<null | 'mode' | 'model'>(null)
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
@@ -114,8 +111,8 @@ export function Welcome({
     (id: string) =>
     (value: string): void => {
       const next = { ...choice, [id]: value }
-      setChoice(next)
-      writeStorage(LAST_CONFIG, JSON.stringify(next))
+      if (onDefaultsChange) onDefaultsChange(next)
+      else setLocalChoice(next)
     }
 
   const choose = async (): Promise<string | null> => {

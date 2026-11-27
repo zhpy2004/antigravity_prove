@@ -9,6 +9,9 @@ import { PromptQueue } from './queue'
 import { SessionManager } from './session-manager'
 import { OwnSessions, classifySessions, readConversationIds } from './session-catalog'
 import { SessionConfigStore } from './session-config'
+import { AgyCli } from './agy/agy-cli'
+import { AppSettingsStore } from './app-settings'
+import { HostServices, isHostMethod } from './host-services'
 import { mkdirSync } from 'fs'
 import { IPC, isAgyMethod } from '../shared/ipc-contract'
 import type { ManagerEvent } from '../shared/types'
@@ -21,6 +24,8 @@ let bridge: HostBridgeServer | null = null
 let queue: PromptQueue | null = null
 let ownSessions: OwnSessions | null = null
 let sessionConfig: SessionConfigStore | null = null
+/** Preferences, agy's read-only commands, agent info (see host-services.ts). */
+let host: HostServices | null = null
 /** agy's working dir: desktop conversations without a project report it as their cwd. */
 let agyHome = ''
 /** Settles when agy is up (boot or restart); IPC calls wait on it instead of racing it. */
@@ -40,12 +45,14 @@ function forward(e: ManagerEvent): void {
 async function startAgent(): Promise<void> {
   if (!agyPath || !bridge || !queue) throw new Error('not initialized')
   const client = AcpClient.spawn(agyPath, ['acp', '--process-per-session'], { cwd: agyHome })
+  let info
   try {
-    await client.initialize()
+    info = await client.initialize()
   } catch (e) {
     client.dispose()
     throw e
   }
+  host?.setAgentInfo(info)
   const m = new SessionManager({
     acp: client,
     bridge,
@@ -99,6 +106,16 @@ async function boot(): Promise<void> {
   mkdirSync(agyHome, { recursive: true })
   ownSessions = new OwnSessions(join(app.getPath('userData'), 'own-sessions.json'))
   sessionConfig = new SessionConfigStore(join(app.getPath('userData'), 'session-config.json'))
+  const settings = new AppSettingsStore(join(app.getPath('userData'), 'app-settings.json'))
+  nativeTheme.themeSource = settings.get().theme
+  host = new HostServices({
+    settings,
+    cli: new AgyCli({ agyPath: found.path, cwd: agyHome }),
+    broadcast: (e) => {
+      if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(IPC.host, e)
+    },
+    applyTheme: (theme) => (nativeTheme.themeSource = theme)
+  })
   queue = new PromptQueue(join(app.getPath('userData'), 'queue.json'))
   queue.load()
   bridge = new HostBridgeServer((hostKey, tool, args) => {
@@ -107,6 +124,9 @@ async function boot(): Promise<void> {
   })
   await bridge.start()
   await startAgent()
+  // Quota and credits for the composer and the usage page; ~8 s each, never blocks startup.
+  void host.agyCli('usage')
+  void host.agyCli('credits')
 }
 
 function errorPage(message: string): string {
@@ -132,6 +152,12 @@ async function dispatch(method: string, args: unknown[]): Promise<unknown> {
       ? await dialog.showOpenDialog(mainWindow, { properties: ['openDirectory'] })
       : await dialog.showOpenDialog({ properties: ['openDirectory'] })
     return r.canceled || r.filePaths.length === 0 ? null : r.filePaths[0]
+  }
+  if (isHostMethod(method)) {
+    if (!host) await agentReady.catch(() => {}) // created early in boot
+    if (!host) throw new Error('Not ready')
+    const h = host as unknown as Record<string, (...a: unknown[]) => unknown>
+    return h[method](...args)
   }
   await agentReady
   if (!manager) throw new Error('Agent is not running')

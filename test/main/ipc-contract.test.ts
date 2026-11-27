@@ -14,7 +14,12 @@ test('whitelisted methods pass', () => {
     'queueOp',
     'queueList',
     'pickFolder',
-    'restartAgent'
+    'restartAgent',
+    'getSettings',
+    'updateSettings',
+    'agentInfo',
+    'agyCli',
+    'agyChangelog'
   ])
     expect(isAgyMethod(m)).toBe(true)
 })
@@ -39,5 +44,5 @@ test('prototype and arbitrary properties are rejected', () => {
 })
 
 test('channel names', () => {
-  expect(IPC).toEqual({ invoke: 'agy:invoke', event: 'agy:event' })
+  expect(IPC).toEqual({ invoke: 'agy:invoke', event: 'agy:event', host: 'agy:host' })
 })

@@ -4,6 +4,7 @@ import App from '../../src/renderer/src/App'
 import { Chat } from '../../src/renderer/src/components/Chat'
 import { Composer } from '../../src/renderer/src/components/Composer'
 import { I18nProvider } from '../../src/renderer/src/I18nProvider'
+import { DEFAULT_SETTINGS } from '../../src/shared/app-settings'
 import { dictionaries, initialLang } from '../../src/renderer/src/i18n'
 import { relativeTime } from '../../src/renderer/src/time'
 import { applyHostEvent } from '../../src/shared/transcript'
@@ -29,20 +30,37 @@ test('language: saved choice first, else the system language', () => {
   expect(initialLang('en-US', 'fr')).toBe('en')
 })
 
-test('the app in Chinese, and the title bar switch flips it and is remembered', async () => {
-  localStorage.setItem('ui.lang', 'zh')
-  const { unmount } = render(<App api={fakeApi()} />)
-  expect(screen.getByRole('button', { name: '新建会话' })).toBeInTheDocument()
+test('the app follows the language setting; the title bar switch saves the choice', async () => {
+  const api = fakeApi()
+  api.getSettings.mockResolvedValue({ ...DEFAULT_SETTINGS, lang: 'zh' })
+  const { unmount } = render(<App api={api} />)
+  expect(await screen.findByRole('button', { name: '新建会话' })).toBeInTheDocument()
   expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('要做点什么？')
   expect(document.documentElement.lang).toBe('zh-CN')
   await userEvent.click(screen.getByRole('button', { name: 'Switch to English' }))
-  expect(screen.getByRole('button', { name: 'New session' })).toBeInTheDocument()
+  expect(api.updateSettings).toHaveBeenCalledWith({ lang: 'en' })
+  expect(await screen.findByRole('button', { name: 'New session' })).toBeInTheDocument()
   expect(document.documentElement.lang).toBe('en')
   unmount()
+  // "system" (the default) follows the system language: en-US in the test environment
   render(<App api={fakeApi()} />)
-  expect(screen.getByRole('button', { name: 'New session' })).toBeInTheDocument()
+  expect(await screen.findByRole('button', { name: 'New session' })).toBeInTheDocument()
   await userEvent.click(screen.getByRole('button', { name: '切换到中文' }))
-  expect(screen.getByRole('button', { name: '新建会话' })).toBeInTheDocument()
+  expect(await screen.findByRole('button', { name: '新建会话' })).toBeInTheDocument()
+})
+
+test('the default transcript view comes from the settings', async () => {
+  const api = fakeApi()
+  api.getSettings.mockResolvedValue({ ...DEFAULT_SETTINGS, defaultView: 'verbose' })
+  api.listSessions.mockResolvedValue([{ sessionId: 's1', title: 'Probe', cwd: 'C:\\w' }])
+  api.loadSession.mockResolvedValue({ sessionId: 's1', configOptions: [] })
+  render(<App api={api} />)
+  await userEvent.click(await screen.findByRole('button', { name: 'Probe' }))
+  const views = await screen.findByRole('radiogroup', { name: 'Transcript view' })
+  expect(within(views).getByRole('radio', { name: 'Verbose' })).toHaveAttribute(
+    'aria-checked',
+    'true'
+  )
 })
 
 test('relative times in Chinese', () => {
