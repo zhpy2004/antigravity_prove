@@ -1,4 +1,5 @@
-import { render, screen, within } from '@testing-library/react'
+import { act, render, screen, within } from '@testing-library/react'
+import type { HostBroadcast } from '../../src/shared/ipc-contract'
 import userEvent from '@testing-library/user-event'
 import App from '../../src/renderer/src/App'
 import { fakeApi, fx } from './helpers'
@@ -80,4 +81,27 @@ test('without a known option list the new-session pickers explain why', async ()
   await userEvent.click(screen.getByRole('button', { name: 'Settings' }))
   expect(screen.getByText('Open any session to load the model list')).toBeInTheDocument()
   expect(screen.queryByRole('combobox', { name: 'Model' })).toBeNull()
+})
+
+test('clicking a system notification brings its session to front', async () => {
+  const api = fakeApi()
+  // like ipcRenderer: every subscriber gets each broadcast
+  const subs: ((e: HostBroadcast) => void)[] = []
+  const push = (e: HostBroadcast): void => subs.forEach((cb) => cb(e))
+  api.onHost.mockImplementation((cb: (e: HostBroadcast) => void) => {
+    subs.push(cb)
+    return () => {}
+  })
+  api.listSessions.mockResolvedValue([
+    { sessionId: 's1', title: 'First', cwd: 'C:\\w' },
+    { sessionId: 's2', title: 'Second', cwd: 'C:\\w' }
+  ])
+  api.loadSession.mockImplementation(async (id: string) => ({ sessionId: id, configOptions: [] }))
+  render(<App api={api} />)
+  await userEvent.click(await screen.findByRole('button', { name: 'First' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Second' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Settings' }))
+  act(() => push({ type: 'activate', sessionId: 's1' }))
+  expect(screen.queryByRole('tablist', { name: 'Settings' })).toBeNull()
+  expect(screen.getByRole('banner')).toHaveTextContent('First')
 })

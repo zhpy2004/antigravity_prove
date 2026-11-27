@@ -130,6 +130,11 @@ export class HostServices {
     this.updateSettings({ lastTier: { ...tier, seenAt: Date.now() } })
   }
 
+  /** A notification for this session was clicked: the renderer brings it to front. */
+  activate(sessionId: string): void {
+    this.d.broadcast({ type: 'activate', sessionId })
+  }
+
   /** For the About page. */
   appInfo(): { appVersion: string; agyPath: string } {
     return this.d.appInfo ?? { appVersion: '', agyPath: '' }

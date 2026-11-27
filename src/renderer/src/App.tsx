@@ -110,6 +110,16 @@ function Shell({ api, host }: { api: AgyApi; host: HostState }): React.JSX.Eleme
     .join(',')
 
   const { open, activeId, setActive } = s
+  // A clicked system notification (main process) brings its session to front.
+  useEffect(
+    () =>
+      api.onHost((e) => {
+        if (e.type !== 'activate') return
+        setPage('chat')
+        setActive(e.sessionId)
+      }),
+    [api, setActive]
+  )
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
       if (e.key === 'Escape' && inSettings && !e.defaultPrevented) {

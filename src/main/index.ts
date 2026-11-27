@@ -1,4 +1,13 @@
-import { app, shell, BrowserWindow, ipcMain, dialog, Menu, nativeTheme } from 'electron'
+import {
+  app,
+  shell,
+  BrowserWindow,
+  ipcMain,
+  dialog,
+  Menu,
+  nativeTheme,
+  Notification
+} from 'electron'
 import { join } from 'path'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import icon from '../../resources/icon.png?asset'
@@ -13,6 +22,7 @@ import { AgyCli } from './agy/agy-cli'
 import { AppSettingsStore } from './app-settings'
 import { HostServices, isHostMethod } from './host-services'
 import { UsageLog } from './usage-log'
+import { shouldNotify } from './notify'
 import { mkdirSync } from 'fs'
 import { IPC, isAgyMethod } from '../shared/ipc-contract'
 import type { ManagerEvent } from '../shared/types'
@@ -40,9 +50,44 @@ function mcpScriptPath(): string {
   return join(process.resourcesPath, 'app.asar.unpacked', 'resources', 'agyhost-mcp.mjs')
 }
 
+/** Session titles as agy reports them, for "turn finished" notifications. */
+const titles = new Map<string, string>()
+
 function forward(e: ManagerEvent): void {
   host?.onManagerEvent(e)
+  if (e.type === 'update' && e.update.sessionUpdate === 'session_info_update') {
+    const title = (e.update as { title?: unknown }).title
+    if (typeof title === 'string') titles.set(e.sessionId, title)
+  }
+  notify(e)
   if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(IPC.event, e)
+}
+
+/** System notification while the window is in the background (per the app settings). */
+function notify(e: ManagerEvent): void {
+  if (!host || !mainWindow || mainWindow.isDestroyed() || !Notification.isSupported()) return
+  const settings = host.getSettings()
+  const lang =
+    settings.lang === 'system'
+      ? app.getLocale().toLowerCase().startsWith('zh')
+        ? 'zh'
+        : 'en'
+      : settings.lang
+  const n = shouldNotify(e, settings, {
+    focused: mainWindow.isFocused(),
+    lang,
+    title: titles.get(e.sessionId)
+  })
+  if (!n) return
+  const note = new Notification({ title: n.title, body: n.body })
+  note.on('click', () => {
+    if (!mainWindow || mainWindow.isDestroyed()) return
+    if (mainWindow.isMinimized()) mainWindow.restore()
+    mainWindow.show()
+    mainWindow.focus()
+    host?.activate(e.sessionId)
+  })
+  note.show()
 }
 
 async function startAgent(): Promise<void> {
