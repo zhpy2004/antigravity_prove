@@ -55,7 +55,10 @@
    - 新会话：点 New session 进入欢迎页，先选文件夹、写第一条消息，**发出第一条消息时才真正创建会话**（和 CCD 一样，不会留下空会话）。
    - 审批卡、选择题卡、计划框、Context 卡都重做了样式；右侧栏卡片可以折叠。
    - 新增开发用预览页 `src/renderer/preview.html`：`npm run dev` 时打开 `http://localhost:5173/preview.html` 就能用测试数据看到整个界面（`?view=welcome` 看欢迎页，`?view=idle` 看回合结束后的 recap），不连 agy，也不会打进正式包。
-   - 175 个测试通过，typecheck、lint 干净，应用已重启。**视觉只用 DOM 尺寸检查过**：浏览器面板处于隐藏状态，截图不可用，需要用户在真实窗口里看效果。
+   - 175 个测试通过，typecheck、lint 干净，应用已重启。
+   - **之后加了真实窗口截图**（用户指出窗口不在前台也应该能截）：开发模式下设置 `AGY_DEV_CDP_PORT` 会在 127.0.0.1 上开 DevTools 协议端口，`scripts/dev-shot.mjs` 通过它截图，窗口在后台也行，还能切到预览页、指定窗口大小和深浅色。正式包里不会开这个端口。
+   - 用截图看过真实窗口和预览页（运行中 / 回合结束 / 浅色），据此又修了：侧栏加载中显示 "Loading sessions…"；文件类工具行显示 "Read hello.txt" / "Edit out.txt"，不再是 agy 的 "File /C:/很长的路径"；细滚动条；输入框聚焦边框改得更克制。177 个测试通过，typecheck、lint 干净。
+   - 截图只拍得到网页内容；右上角的最小化 / 最大化 / 关闭按钮是 Windows 自己画的，拍不进去。
 5. **关键取舍**（已写进计划）：
    - M1 只做"会话核心闭环"，界面用固定三栏，自由面板网格放到 M3。
    - 队列持久化用原子写 JSON 文件，不用 SQLite，避免在 Windows 上给 Electron 重编译原生模块。
@@ -118,5 +121,17 @@ npm run dev
 确认 agy 版本：
 ```bash
 "$USERPROFILE/.gemini/bin/agy.exe" --version
+```
+看界面（开发模式）：
+```bash
+AGY_DEV_CDP_PORT=9333 npm run dev
+```
+然后截图（窗口不用在前台）：
+```bash
+node scripts/dev-shot.mjs shot.png --width 1440 --height 900
+```
+用测试数据看各种状态（`?view=welcome`、`?view=idle`，`--scheme light` 看浅色，`--restore` 拍完切回来）：
+```bash
+node scripts/dev-shot.mjs shot.png --url http://localhost:5173/preview.html --width 1440 --height 900 --restore
 ```
 期望输出 `1.5.9` 或更高。
