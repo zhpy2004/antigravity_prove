@@ -27,7 +27,8 @@ test('whitelisted methods pass', () => {
     'authSelected',
     'appInfo',
     'saveAttachment',
-    'pickFiles'
+    'pickFiles',
+    'searchFiles'
   ])
     expect(isAgyMethod(m)).toBe(true)
 })

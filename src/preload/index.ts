@@ -35,6 +35,7 @@ const api: AgyApi = {
   appInfo: call('appInfo'),
   saveAttachment: call('saveAttachment'),
   pickFiles: call('pickFiles'),
+  searchFiles: call('searchFiles'),
   // Sandboxed renderers no longer get File.path; Electron's webUtils gives the real path.
   pathForFile: (file) => webUtils.getPathForFile(file),
   onHost(cb) {

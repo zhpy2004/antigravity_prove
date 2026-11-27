@@ -210,6 +210,9 @@ const api: AgyApi = {
   async pickFiles() {
     return []
   },
+  async searchFiles() {
+    return ['src/parser.ts', 'src/tokenizer.ts']
+  },
   pathForFile: (f) => f.name,
   async appInfo() {
     return { appVersion: '1.0.0', agyPath: 'C:\\Users\\you\\.gemini\\bin\\agy.exe' }

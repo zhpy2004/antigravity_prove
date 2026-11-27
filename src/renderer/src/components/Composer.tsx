@@ -10,6 +10,8 @@ import { SlashMenu } from './SlashMenu'
 import { useSlash } from '../slash'
 import { useAttachments } from '../attachments'
 import { AttachmentChips } from './AttachmentTray'
+import { MentionMenu } from './MentionMenu'
+import { useMention } from '../mention'
 import type { AgyCliResult } from '../../../shared/agy-cli-data'
 import { useI18n } from '../i18n'
 
@@ -66,6 +68,13 @@ export function Composer({
   const [text, setText] = useState(() => readDraft(sessionId))
   const slash = useSlash(text, view.commands)
   const att = useAttachments(api, imagesAllowed)
+  const mention = useMention(api, view.cwd, text)
+  const pickMention = (i: number): void => {
+    const r = mention.pick(i)
+    if (!r) return
+    setText(r.text)
+    att.add(r.attachment)
+  }
   useEffect(() => writeDraft(sessionId, text), [sessionId, text])
   const [error, setError] = useState<string | null>(null)
   const [menu, setMenu] = useState<OpenMenu>(null)
@@ -186,6 +195,9 @@ export function Composer({
         />
       )}
       <AttachmentChips items={att.items} onRemove={att.remove} />
+      {mention.open && (
+        <MentionMenu items={mention.items} index={mention.index} onPick={pickMention} />
+      )}
       <textarea
         ref={inputRef}
         onPaste={(e) => {
@@ -200,6 +212,24 @@ export function Composer({
         rows={1}
         onChange={(e) => setText(e.target.value)}
         onKeyDown={(e) => {
+          if (mention.open && !e.nativeEvent.isComposing) {
+            if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+              e.preventDefault()
+              mention.move(e.key === 'ArrowDown' ? 1 : -1)
+              return
+            }
+            if ((e.key === 'Enter' && !e.shiftKey) || e.key === 'Tab') {
+              e.preventDefault()
+              pickMention(mention.index)
+              return
+            }
+            if (e.key === 'Escape') {
+              e.preventDefault()
+              e.stopPropagation()
+              mention.close()
+              return
+            }
+          }
           if (slash.open && !e.nativeEvent.isComposing) {
             if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
               e.preventDefault()

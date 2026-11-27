@@ -38,6 +38,8 @@ export function useAttachments(
   addPasted(files: File[]): Promise<void>
   addDropped(files: File[]): Promise<void>
   pick(): Promise<void>
+  /** Adds one attachment as is (e.g. a file chosen with @). */
+  add(a: Attachment): void
   remove(index: number): void
   clear(): void
 } {
@@ -88,6 +90,7 @@ export function useAttachments(
     addPasted,
     addDropped,
     pick,
+    add: push,
     remove: (i) => setItems((prev) => prev.filter((_, j) => j !== i)),
     clear: () => setItems([])
   }

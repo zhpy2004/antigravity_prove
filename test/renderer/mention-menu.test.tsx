@@ -1,0 +1,57 @@
+import { render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { Composer } from '../../src/renderer/src/components/Composer'
+import { Welcome } from '../../src/renderer/src/components/Welcome'
+import { applyHostEvent } from '../../src/shared/transcript'
+import { fakeApi, turn1View } from './helpers'
+
+function setup(api = fakeApi()) {
+  api.searchFiles.mockImplementation(async (_cwd: string, q: string) =>
+    ['src/parser.ts', 'docs/parsing.md'].filter((f) => f.includes(q))
+  )
+  return api
+}
+
+test('@ searches the session folder and inserts the chosen file as a reference', async () => {
+  const api = setup()
+  render(<Composer view={turn1View()} sessionId="s1" api={api} queue={[]} />)
+  const box = screen.getByRole('textbox', { name: 'Message' })
+  await userEvent.type(box, 'fix @par')
+  await waitFor(() => expect(api.searchFiles).toHaveBeenCalledWith('C:\\work\\proj', 'par'))
+  const list = await screen.findByRole('listbox', { name: 'Files' })
+  expect(list).toHaveTextContent('src/parser.ts')
+  await userEvent.keyboard('{Enter}')
+  expect(box).toHaveValue('fix @src/parser.ts ')
+  await userEvent.type(box, 'please{Enter}')
+  expect(api.send).toHaveBeenCalledWith('s1', 'fix @src/parser.ts please', [
+    { kind: 'file', path: 'C:\\work\\proj\\src\\parser.ts', name: 'parser.ts' }
+  ])
+})
+
+test('typing narrows with a short pause between searches', async () => {
+  const api = setup()
+  render(<Composer view={turn1View()} sessionId="s1" api={api} queue={[]} />)
+  await userEvent.type(screen.getByRole('textbox', { name: 'Message' }), '@parsing')
+  await screen.findByText('docs/parsing.md')
+  // one search per pause, not one per keystroke
+  expect(api.searchFiles.mock.calls.length).toBeLessThan(8)
+})
+
+test('Esc closes the file list without interrupting a running turn', async () => {
+  const api = setup()
+  const running = applyHostEvent(turn1View(), { kind: 'turn_start', text: 'x' })
+  render(<Composer view={running} sessionId="s1" api={api} queue={[]} />)
+  await userEvent.type(screen.getByRole('textbox', { name: 'Message' }), '@par')
+  await screen.findByRole('listbox', { name: 'Files' })
+  await userEvent.keyboard('{Escape}')
+  expect(screen.queryByRole('listbox', { name: 'Files' })).toBeNull()
+  expect(api.cancel).not.toHaveBeenCalled()
+})
+
+test('the welcome screen offers @ only once a folder is chosen', async () => {
+  const api = setup()
+  render(<Welcome api={api} onCreated={vi.fn()} />)
+  await userEvent.type(screen.getByRole('textbox', { name: 'Message' }), '@par')
+  await new Promise((r) => setTimeout(r, 250))
+  expect(api.searchFiles).not.toHaveBeenCalled()
+})

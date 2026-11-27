@@ -182,3 +182,15 @@ test('appInfo reports the app version and the agy path in use', () => {
   })
   expect(host.appInfo()).toEqual({ appVersion: '1.2.3', agyPath: 'C:/Users/x/.gemini/bin/agy.exe' })
 })
+
+test('searchFiles looks in the given folder', async () => {
+  const host = new HostServices({
+    settings: new AppSettingsStore(join(mkdtempSync(join(tmpdir(), 'host-')), 's.json')),
+    cli: { run: vi.fn(), changelog: vi.fn() } as never,
+    broadcast: () => {},
+    applyTheme: () => {}
+  })
+  const dir = mkdtempSync(join(tmpdir(), 'hs-'))
+  writeFileSync(join(dir, 'parser.ts'), 'x')
+  expect(await host.searchFiles(dir, 'pars')).toEqual(['parser.ts'])
+})

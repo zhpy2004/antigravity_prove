@@ -50,6 +50,7 @@ export type AgyMethod =
   | 'appInfo'
   | 'saveAttachment'
   | 'pickFiles'
+  | 'searchFiles'
 
 const METHODS: ReadonlySet<string> = new Set<AgyMethod>([
   'newSession',
@@ -77,7 +78,8 @@ const METHODS: ReadonlySet<string> = new Set<AgyMethod>([
   'authSelected',
   'appInfo',
   'saveAttachment',
-  'pickFiles'
+  'pickFiles',
+  'searchFiles'
 ])
 
 /** The main process dispatches only these names, so the renderer can't reach arbitrary properties. */
@@ -126,6 +128,8 @@ export interface AgyApi {
   saveAttachment(name: string, mimeType: string, base64: string): Promise<Attachment>
   /** Native multi-file picker; [] when cancelled. */
   pickFiles(): Promise<string[]>
+  /** Relative paths under `cwd` matching `query` (for `@` references). */
+  searchFiles(cwd: string, query: string): Promise<string[]>
   /** Local path of a dropped file (preload only, no IPC). */
   pathForFile(file: File): string
   onHost(cb: (e: HostBroadcast) => void): () => void

@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { saveAttachment } from './attachments'
+import { searchFiles } from './file-search'
 import type { AgyCli } from './agy/agy-cli'
 import type { AppSettingsStore } from './app-settings'
 import type { AgyCliCommand, AgyCliResult } from '../shared/agy-cli-data'
@@ -21,7 +22,8 @@ export const HOST_METHODS = [
   'openExternal',
   'authSelected',
   'appInfo',
-  'saveAttachment'
+  'saveAttachment',
+  'searchFiles'
 ] as const
 export type HostMethod = (typeof HOST_METHODS)[number]
 export const isHostMethod = (m: string): m is HostMethod =>
@@ -142,6 +144,11 @@ export class HostServices {
   saveAttachment(name: string, mimeType: string, base64: string): Attachment {
     if (!this.d.attachmentsDir) throw new Error('No attachments folder')
     return saveAttachment(this.d.attachmentsDir, name, mimeType, base64)
+  }
+
+  /** Files under a session folder for an `@` reference. */
+  searchFiles(cwd: string, query: string): Promise<string[]> {
+    return searchFiles(cwd, query)
   }
 
   /** For the About page. */
