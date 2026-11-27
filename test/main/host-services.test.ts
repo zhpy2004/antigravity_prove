@@ -66,3 +66,20 @@ test('setAgentInfo broadcasts the agent and clears logged-out', () => {
   expect(host.agentInfo()).toEqual({ info, loggedOut: false })
   expect(sent.at(-1)).toEqual({ type: 'agent', info, loggedOut: false })
 })
+
+test('usageLog returns the entries of the last N days', () => {
+  const sent: HostBroadcast[] = []
+  const read = vi.fn((since: number) => [{ at: since + 1 }])
+  const host = new HostServices({
+    settings: new AppSettingsStore(join(mkdtempSync(join(tmpdir(), 'host-')), 's.json')),
+    cli: { run: vi.fn(), changelog: vi.fn() } as never,
+    broadcast: (e) => sent.push(e),
+    applyTheme: () => {},
+    usageLog: { read } as never
+  })
+  const before = Date.now()
+  host.usageLog(7)
+  const since = read.mock.calls[0][0]
+  expect(since).toBeGreaterThanOrEqual(before - 7 * 86_400_000)
+  expect(since).toBeLessThan(before - 7 * 86_400_000 + 5_000)
+})

@@ -108,6 +108,15 @@ async function permissionFor(sessionId, name, args) {
 }
 
 const scripts = {
+  // The real error text agy returns when the weekly quota is used up (2026-11-26 log).
+  async 'quota-error'() {
+    throw Object.assign(
+      new Error(
+        'RESOURCE_EXHAUSTED (code 429): Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 147h10m53s.'
+      ),
+      { code: -32000 }
+    )
+  },
   async replay(sessionId) {
     for (const u of TURN1) {
       notifyUpdate(sessionId, u)

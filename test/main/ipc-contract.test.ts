@@ -19,7 +19,8 @@ test('whitelisted methods pass', () => {
     'updateSettings',
     'agentInfo',
     'agyCli',
-    'agyChangelog'
+    'agyChangelog',
+    'usageLog'
   ])
     expect(isAgyMethod(m)).toBe(true)
 })

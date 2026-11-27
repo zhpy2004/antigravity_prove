@@ -195,6 +195,9 @@ const api: AgyApi = {
   async agyChangelog() {
     return ''
   },
+  async usageLog() {
+    return []
+  },
   onHost() {
     return () => {}
   },

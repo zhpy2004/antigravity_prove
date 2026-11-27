@@ -4,6 +4,7 @@ import type { AgyCliCommand, AgyCliResult } from '../shared/agy-cli-data'
 import type { AppSettings } from '../shared/app-settings'
 import type { HostBroadcast } from '../shared/ipc-contract'
 import type { AgentInfo } from '../shared/types'
+import type { UsageEntry } from '../shared/usage-summary'
 
 /** IPC methods served here rather than by the SessionManager (see index.ts dispatch). */
 export const HOST_METHODS = [
@@ -11,7 +12,8 @@ export const HOST_METHODS = [
   'updateSettings',
   'agentInfo',
   'agyCli',
-  'agyChangelog'
+  'agyChangelog',
+  'usageLog'
 ] as const
 export type HostMethod = (typeof HOST_METHODS)[number]
 export const isHostMethod = (m: string): m is HostMethod =>
@@ -31,6 +33,7 @@ export class HostServices {
       cli: Pick<AgyCli, 'run' | 'changelog'>
       broadcast: (e: HostBroadcast) => void
       applyTheme: (theme: AppSettings['theme']) => void
+      usageLog?: { read(sinceMs: number): UsageEntry[] }
     }
   ) {}
 
@@ -71,5 +74,10 @@ export class HostServices {
 
   agyChangelog(): Promise<string> {
     return this.d.cli.changelog()
+  }
+
+  /** The app's own turn log for the last `days` days (usage page). */
+  usageLog(days: number): UsageEntry[] {
+    return this.d.usageLog?.read(Date.now() - days * 86_400_000) ?? []
   }
 }

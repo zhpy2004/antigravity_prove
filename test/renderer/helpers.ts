@@ -50,6 +50,7 @@ export function fakeApi(): AgyApi & { [K in keyof AgyApi]: ReturnType<typeof vi.
       fetchedAt: 0
     })),
     agyChangelog: vi.fn(async () => ''),
+    usageLog: vi.fn(async () => []),
     onHost: vi.fn(() => () => {})
   } as never
 }

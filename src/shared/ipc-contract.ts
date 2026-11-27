@@ -1,5 +1,6 @@
 import type { AgyCliCommand, AgyCliResult } from './agy-cli-data'
 import type { AppSettings } from './app-settings'
+import type { UsageEntry } from './usage-summary'
 import type {
   AgentInfo,
   AskAnswers,
@@ -40,6 +41,7 @@ export type AgyMethod =
   | 'agentInfo'
   | 'agyCli'
   | 'agyChangelog'
+  | 'usageLog'
 
 const METHODS: ReadonlySet<string> = new Set<AgyMethod>([
   'newSession',
@@ -59,7 +61,8 @@ const METHODS: ReadonlySet<string> = new Set<AgyMethod>([
   'updateSettings',
   'agentInfo',
   'agyCli',
-  'agyChangelog'
+  'agyChangelog',
+  'usageLog'
 ])
 
 /** The main process dispatches only these names, so the renderer can't reach arbitrary properties. */
@@ -94,5 +97,7 @@ export interface AgyApi {
   /** agy's read-only slash commands (no agent turn, no quota). */
   agyCli(cmd: AgyCliCommand, force?: boolean): Promise<AgyCliResult>
   agyChangelog(): Promise<string>
+  /** The app's own turn log for the last `days` days. */
+  usageLog(days: number): Promise<UsageEntry[]>
   onHost(cb: (e: HostBroadcast) => void): () => void
 }

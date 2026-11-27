@@ -5,6 +5,7 @@ import type { HostBridgeServer } from './bridge/bridge-server'
 import { SYSTEM_PROMPT_APPEND, buildAgyhostServer } from './bridge/system-prompt'
 import { outcomeFor, permissionKey, routePermission } from './permissions'
 import type { PromptQueue } from './queue'
+import type { UsageEntry } from '../shared/usage-summary'
 import type {
   AcpSessionUpdate,
   AskAnswers,
@@ -44,7 +45,12 @@ export interface SessionManagerDeps {
   }
   /** How long ask_choices waits in-turn before deferring (default ASK_WAIT_MS). */
   askWaitMs?: number
+  /** One entry per finished turn (usage-log.ts). A failing write never affects the turn. */
+  usageLog?: { append(e: UsageEntry): void }
 }
+
+/** agy's wording when the subscription quota is used up. */
+const QUOTA_ERROR = /RESOURCE_EXHAUSTED|quota reached/i
 
 type AskResult = { answers: AskAnswers } | { cancelled: true }
 
@@ -90,6 +96,13 @@ interface SessionState {
   /** The queue item this turn came from, and whether agy has said anything for it yet. */
   fromQueue: QueuedPrompt | null
   sawUpdate: boolean
+  /** Current config options (model / thinking / mode), for the usage log. */
+  config: ConfigOption[]
+  turnStartedAt: number
+  turnToolCalls: number
+  /** Last usage_update.used seen. */
+  contextUsed?: number
+  turnQuotaError: boolean
 }
 
 const RECAP_MAX = 300
@@ -116,7 +129,20 @@ export class SessionManager extends EventEmitter {
   private disposed = false
   private readonly onUpdate = (sessionId: string, update: AcpSessionUpdate): void => {
     const s = this.sessions.get(sessionId)
-    if (s) s.sawUpdate = true
+    if (s) {
+      s.sawUpdate = true
+      // The union has an open member, so read fields defensively.
+      const u = update as { sessionUpdate: string; used?: unknown; configOptions?: unknown }
+      if (u.sessionUpdate === 'tool_call') s.turnToolCalls++
+      else if (u.sessionUpdate === 'usage_update' && typeof u.used === 'number')
+        s.contextUsed = u.used
+      else if (u.sessionUpdate === 'config_option_update' && Array.isArray(u.configOptions))
+        s.config = u.configOptions as ConfigOption[]
+      else if (u.sessionUpdate === 'agent_message_chunk') {
+        const text = (update as { content?: { text?: unknown } }).content?.text
+        if (typeof text === 'string' && QUOTA_ERROR.test(text)) s.turnQuotaError = true
+      }
+    }
     this.emitEvent({ sessionId, type: 'update', update })
   }
   private readonly onExit = (code: number | null): void => this.onAgentExit(code)
@@ -147,6 +173,7 @@ export class SessionManager extends EventEmitter {
     try {
       const init = await this.deps.acp.newSession(cwd, [spec], SYSTEM_PROMPT_APPEND)
       this.track(init.sessionId, cwd, hostKey)
+      this.state(init.sessionId).config = init.configOptions
       try {
         this.deps.catalog?.recordOwn(init.sessionId)
       } catch {
@@ -181,6 +208,8 @@ export class SessionManager extends EventEmitter {
       const init = await this.reapplyConfig(
         await this.deps.acp.loadSession(sessionId, cwd, [spec], SYSTEM_PROMPT_APPEND)
       )
+      const tracked = this.sessions.get(sessionId)
+      if (tracked) tracked.config = init.configOptions
       if (prev) {
         // Only now retire the old agyhost registration.
         this.byHostKey.delete(prev.hostKey)
@@ -209,6 +238,10 @@ export class SessionManager extends EventEmitter {
     value: string
   ): Promise<ConfigOption[] | undefined> {
     const options = await this.deps.acp.setConfigOption(sessionId, configId, value)
+    const s = this.sessions.get(sessionId)
+    if (s)
+      s.config =
+        options ?? s.config.map((o) => (o.id === configId ? { ...o, currentValue: value } : o))
     try {
       this.deps.configStore?.set(sessionId, configId, value)
     } catch {
@@ -407,7 +440,11 @@ export class SessionManager extends EventEmitter {
       sendNowId: null,
       cancelRequested: false,
       fromQueue: null,
-      sawUpdate: false
+      sawUpdate: false,
+      config: prev?.config ?? [],
+      turnStartedAt: 0,
+      turnToolCalls: 0,
+      turnQuotaError: false
     })
     this.byHostKey.set(hostKey, sessionId)
   }
@@ -423,6 +460,9 @@ export class SessionManager extends EventEmitter {
     s.cancelRequested = false
     s.fromQueue = fromQueue
     s.sawUpdate = false
+    s.turnStartedAt = Date.now()
+    s.turnToolCalls = 0
+    s.turnQuotaError = false
     this.emitHost(s.sessionId, { kind: 'turn_start', text })
     this.deps.acp.prompt(s.sessionId, text).then(
       (result) => this.endTurn(s, result),
@@ -437,7 +477,9 @@ export class SessionManager extends EventEmitter {
           }
           return // reported once via 'exit' → agent_exit
         }
-        this.emitHost(s.sessionId, { kind: 'turn_error', message: err?.message ?? String(err) })
+        const message = err?.message ?? String(err)
+        this.logTurn(s, 'error', QUOTA_ERROR.test(message))
+        this.emitHost(s.sessionId, { kind: 'turn_error', message })
       }
     )
   }
@@ -455,7 +497,34 @@ export class SessionManager extends EventEmitter {
     }
   }
 
+  /** Usage log entry for the turn that just ended; never lets a write failure escape. */
+  private logTurn(s: SessionState, stopReason: string, quotaError = false): void {
+    const name = (id: string): string | undefined => {
+      const o = s.config.find((x) => x.id === id)
+      return o?.options.find((x) => x.value === o.currentValue)?.name ?? o?.currentValue
+    }
+    const value = (id: string): string | undefined =>
+      s.config.find((x) => x.id === id)?.currentValue
+    try {
+      this.deps.usageLog?.append({
+        at: Date.now(),
+        sessionId: s.sessionId,
+        ...(name('model') ? { model: name('model') } : {}),
+        ...(value('thought_level') ? { thought: value('thought_level') } : {}),
+        ...(value('mode') ? { mode: value('mode') } : {}),
+        durationMs: Math.max(0, Date.now() - s.turnStartedAt),
+        stopReason,
+        ...(s.contextUsed !== undefined ? { contextUsed: s.contextUsed } : {}),
+        toolCalls: s.turnToolCalls,
+        quotaError: quotaError || s.turnQuotaError
+      })
+    } catch {
+      /* the log is a convenience; the turn is what matters */
+    }
+  }
+
   private endTurn(s: SessionState, result: PromptResult): void {
+    this.logTurn(s, result.stopReason)
     s.running = false
     this.settlePending(s)
     this.emitHost(s.sessionId, { kind: 'turn_end', result })

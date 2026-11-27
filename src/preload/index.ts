@@ -27,6 +27,7 @@ const api: AgyApi = {
   agentInfo: call('agentInfo'),
   agyCli: call('agyCli'),
   agyChangelog: call('agyChangelog'),
+  usageLog: call('usageLog'),
   onHost(cb) {
     const listener = (_e: IpcRendererEvent, ev: HostBroadcast): void => cb(ev)
     ipcRenderer.on(IPC.host, listener)

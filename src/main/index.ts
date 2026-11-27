@@ -12,6 +12,7 @@ import { SessionConfigStore } from './session-config'
 import { AgyCli } from './agy/agy-cli'
 import { AppSettingsStore } from './app-settings'
 import { HostServices, isHostMethod } from './host-services'
+import { UsageLog } from './usage-log'
 import { mkdirSync } from 'fs'
 import { IPC, isAgyMethod } from '../shared/ipc-contract'
 import type { ManagerEvent } from '../shared/types'
@@ -26,6 +27,7 @@ let ownSessions: OwnSessions | null = null
 let sessionConfig: SessionConfigStore | null = null
 /** Preferences, agy's read-only commands, agent info (see host-services.ts). */
 let host: HostServices | null = null
+let usageLog: UsageLog | null = null
 /** agy's working dir: desktop conversations without a project report it as their cwd. */
 let agyHome = ''
 /** Settles when agy is up (boot or restart); IPC calls wait on it instead of racing it. */
@@ -60,6 +62,7 @@ async function startAgent(): Promise<void> {
     nodeExecPath: process.execPath,
     mcpScriptPath: mcpScriptPath(),
     configStore: sessionConfig ?? undefined,
+    usageLog: usageLog ?? undefined,
     catalog: {
       // Directory listing only (ids from file names); conversation contents are never read.
       list: (raw) =>
@@ -107,6 +110,7 @@ async function boot(): Promise<void> {
   ownSessions = new OwnSessions(join(app.getPath('userData'), 'own-sessions.json'))
   sessionConfig = new SessionConfigStore(join(app.getPath('userData'), 'session-config.json'))
   const settings = new AppSettingsStore(join(app.getPath('userData'), 'app-settings.json'))
+  usageLog = new UsageLog(join(app.getPath('userData'), 'usage-log.jsonl'))
   nativeTheme.themeSource = settings.get().theme
   host = new HostServices({
     settings,
@@ -114,7 +118,8 @@ async function boot(): Promise<void> {
     broadcast: (e) => {
       if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(IPC.host, e)
     },
-    applyTheme: (theme) => (nativeTheme.themeSource = theme)
+    applyTheme: (theme) => (nativeTheme.themeSource = theme),
+    usageLog
   })
   queue = new PromptQueue(join(app.getPath('userData'), 'queue.json'))
   queue.load()
