@@ -107,11 +107,16 @@ test('welcome offers recent project folders from the session list', async () => 
   expect(chips[1]).toHaveAttribute('aria-pressed', 'true')
 })
 
-test('title bar view-mode label is a button that cycles the view', async () => {
-  const onCycle = vi.fn()
+test('title bar shows the three transcript views side by side, each explained', async () => {
+  const onMode = vi.fn()
   render(
-    <TitleBar sidebarOpen onToggleSidebar={vi.fn()} mode="normal" onCycleMode={onCycle} title="t" />
+    <TitleBar sidebarOpen onToggleSidebar={vi.fn()} mode="normal" onModeChange={onMode} title="t" />
   )
-  await userEvent.click(screen.getByRole('button', { name: /View: Normal/ }))
-  expect(onCycle).toHaveBeenCalled()
+  const group = screen.getByRole('radiogroup', { name: 'Transcript view' })
+  const radios = within(group).getAllByRole('radio')
+  expect(radios.map((r) => r.textContent)).toEqual(['Normal', 'Thinking', 'Verbose'])
+  expect(radios[0]).toHaveAttribute('aria-checked', 'true')
+  expect(radios[2]).toHaveAttribute('title', expect.stringMatching(/tool call/i))
+  await userEvent.click(radios[2])
+  expect(onMode).toHaveBeenCalledWith('verbose')
 })

@@ -2,11 +2,11 @@ import { Icon } from './Icon'
 import { useI18n, type MessageKey } from '../i18n'
 import type { ViewMode } from '../store'
 
-const MODE_LABEL: Record<ViewMode, MessageKey> = {
-  normal: 'viewNormal',
-  thinking: 'viewThinking',
-  verbose: 'viewVerbose'
-}
+const VIEWS: { mode: ViewMode; label: MessageKey; tip: MessageKey }[] = [
+  { mode: 'normal', label: 'viewNormal', tip: 'viewNormalTip' },
+  { mode: 'thinking', label: 'viewThinking', tip: 'viewThinkingTip' },
+  { mode: 'verbose', label: 'viewVerbose', tip: 'viewVerboseTip' }
+]
 
 /**
  * Custom title bar (the window uses titleBarStyle: 'hidden'; Windows draws its own
@@ -20,7 +20,7 @@ export function TitleBar({
   railOpen,
   onToggleRail,
   mode,
-  onCycleMode,
+  onModeChange,
   running
 }: {
   title?: string
@@ -30,7 +30,7 @@ export function TitleBar({
   railOpen?: boolean
   onToggleRail?: () => void
   mode?: ViewMode
-  onCycleMode?: () => void
+  onModeChange?: (mode: ViewMode) => void
   running?: boolean
 }): React.JSX.Element {
   const { t, lang, setLang } = useI18n()
@@ -56,16 +56,21 @@ export function TitleBar({
       </div>
       <div className="titlebar-right">
         {mode && (
-          <button
-            type="button"
-            className="view-mode"
-            aria-label={t('viewLabel', { mode: t(MODE_LABEL[mode]) })}
-            title={t('viewTip')}
-            onClick={onCycleMode}
-          >
-            <Icon name="eye" size={14} />
-            {t(MODE_LABEL[mode])}
-          </button>
+          <div className="view-switch" role="radiogroup" aria-label={t('viewLabel')}>
+            {VIEWS.map((v) => (
+              <button
+                type="button"
+                key={v.mode}
+                role="radio"
+                aria-checked={mode === v.mode}
+                className={mode === v.mode ? 'on' : undefined}
+                title={t(v.tip)}
+                onClick={() => onModeChange?.(v.mode)}
+              >
+                {t(v.label)}
+              </button>
+            ))}
+          </div>
         )}
         <button
           type="button"

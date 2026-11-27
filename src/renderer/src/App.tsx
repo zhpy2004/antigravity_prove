@@ -130,7 +130,7 @@ function Shell({ api }: { api: AgyApi }): React.JSX.Element {
         onToggleRail={view ? () => setRailOpen(!railOpen) : undefined}
         mode={view ? mode : undefined}
         running={view?.running}
-        onCycleMode={() => setMode(nextViewMode)}
+        onModeChange={setMode}
       />
       <div className="workspace">
         {sidebarOpen && (
