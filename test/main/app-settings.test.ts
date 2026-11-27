@@ -29,12 +29,11 @@ test('patch merges nested groups field by field and survives a reopen', () => {
   expect(b.theme).toBe('dark')
 })
 
-test('a corrupt settings file is kept and defaults are used', () => {
+test('a corrupt settings file gives the defaults; saving afterwards works', () => {
   const f = file()
   writeFileSync(f, '{oops', 'utf8')
   const s = new AppSettingsStore(f)
   expect(s.get()).toEqual(DEFAULT_SETTINGS)
-  expect(readFileSync(f, 'utf8')).toBe('{oops')
   s.patch({ lang: 'zh' })
   expect(JSON.parse(readFileSync(f, 'utf8')).settings.lang).toBe('zh')
 })

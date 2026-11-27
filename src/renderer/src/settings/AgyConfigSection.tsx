@@ -1,5 +1,10 @@
 import { useEffect } from 'react'
-import { parseConfig, parseSkills, type AgyCliCommand } from '../../../shared/agy-cli-data'
+import {
+  parseConfig,
+  parseSkills,
+  type AgyCliCommand,
+  type AgyCliResult
+} from '../../../shared/agy-cli-data'
 import type { HostState } from '../host-store'
 import { useI18n, type MessageKey } from '../i18n'
 
@@ -48,15 +53,30 @@ export function AgyConfigSection({ host }: { host: HostState }): React.JSX.Eleme
     : null
   const hooks = cli.hooks?.ok ? ((cli.hooks.data as { hooks?: unknown[] })?.hooks ?? []) : null
   const skills = cli.skills?.ok ? parseSkills(cli.skills.text) : null
+  /** What to show while a query has no usable answer: still asking, or why it failed. */
+  const notReady = (r: AgyCliResult | undefined): string =>
+    !r
+      ? t('querying')
+      : !r.ok && r.reason === 'logged-out'
+        ? t('loggedOutBody')
+        : (!r.ok && r.text) || t('queryFailed')
 
   return (
     <div className="settings-section">
-      <h2>{t('secAgy')}</h2>
+      <div className="settings-section-head">
+        <h2>{t('secAgy')}</h2>
+        <button
+          type="button"
+          className="btn"
+          onClick={() => {
+            for (const c of COMMANDS) void refreshCli(c, true)
+          }}
+        >
+          {t('refresh')}
+        </button>
+      </div>
       <p className="settings-note">{t('agyConfigNote')}</p>
-      {!cli.config && <p className="settings-note">{t('querying')}</p>}
-      {cli.config && !cli.config.ok && (
-        <pre className="raw-output">{cli.config.text || t('queryFailed')}</pre>
-      )}
+      {!config && <pre className="raw-output">{notReady(cli.config)}</pre>}
       {config && (
         <table className="stats-table" aria-label={t('secAgy')}>
           <tbody>
@@ -80,12 +100,14 @@ export function AgyConfigSection({ host }: { host: HostState }): React.JSX.Eleme
       )}
 
       <h3>{t('permissionScopes')}</h3>
-      <p className="settings-note">{scopes ? scopes.join(', ') || '—' : t('querying')}</p>
+      <p className="settings-note">
+        {scopes ? scopes.join(', ') || '—' : notReady(cli.permissions)}
+      </p>
 
       <h3>{t('hooks')}</h3>
       <p className="settings-note">
         {hooks === null
-          ? t('querying')
+          ? notReady(cli.hooks)
           : hooks.length === 0
             ? t('noHooks')
             : hooks.map((h) => JSON.stringify(h)).join('\n')}
@@ -93,7 +115,7 @@ export function AgyConfigSection({ host }: { host: HostState }): React.JSX.Eleme
 
       <h3>{t('skills')}</h3>
       {skills === null ? (
-        <p className="settings-note">{t('querying')}</p>
+        <p className="settings-note">{notReady(cli.skills)}</p>
       ) : (
         <ul className="skill-list" aria-label={t('skills')}>
           {skills.map((s) => (

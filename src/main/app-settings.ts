@@ -9,17 +9,29 @@ import {
 
 /**
  * The app's preferences in userData/app-settings.json ({ version, settings }). A file that
- * can't be read is left alone (defaults are used) until the user changes something.
+ * can't be parsed is renamed to `app-settings.json.corrupt-<time>` and defaults are used:
+ * saves happen without the user doing anything (e.g. the last-seen plan), so leaving it in
+ * place would lose it.
  */
 export class AppSettingsStore {
   private value: AppSettings = DEFAULT_SETTINGS
 
   constructor(private readonly file: string) {
+    let text: string
     try {
-      const parsed = JSON.parse(fs.readFileSync(file, 'utf8'))
-      this.value = normalizeSettings(parsed?.settings)
+      text = fs.readFileSync(file, 'utf8')
     } catch {
-      /* missing or corrupt: defaults */
+      return // missing: defaults
+    }
+    try {
+      this.value = normalizeSettings(JSON.parse(text)?.settings)
+    } catch {
+      // Corrupt: keep it for the user (the next save would replace it) and use defaults.
+      try {
+        fs.renameSync(file, `${file}.corrupt-${Date.now()}`)
+      } catch {
+        /* locked: it stays, and the next save replaces it */
+      }
     }
   }
 

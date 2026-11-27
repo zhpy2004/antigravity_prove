@@ -1,5 +1,6 @@
 import { execFile } from 'node:child_process'
 import { readdirSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 type Run = (cmd: string, args: string[], cwd: string) => Promise<string | null>
@@ -49,12 +50,29 @@ export async function searchFiles(
   limit = 50,
   run: Run = defaultRun
 ): Promise<string[]> {
-  const listed = await run('git', ['ls-files', '--cached', '--others', '--exclude-standard'], cwd)
+  // git is started outside the project: on Windows a git.exe planted in the project folder
+  // would otherwise run first. -C points it at the folder; -z with quotePath=false keeps
+  // non-ASCII names as they are (by default git prints them as "\344\270\255…").
+  const listed = await run(
+    'git',
+    [
+      '-C',
+      cwd,
+      '-c',
+      'core.quotePath=false',
+      'ls-files',
+      '-z',
+      '--cached',
+      '--others',
+      '--exclude-standard'
+    ],
+    tmpdir()
+  )
   const files =
     listed === null
       ? walk(cwd)
       : listed
-          .split(/\r?\n/)
+          .split('\0')
           .map((l) => l.trim())
           .filter(Boolean)
   const q = query.toLowerCase()

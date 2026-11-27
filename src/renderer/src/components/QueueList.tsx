@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import type { AgyApi } from '../../../shared/ipc-contract'
-import type { QueuedPrompt } from '../../../shared/types'
+import type { Attachment, QueuedPrompt } from '../../../shared/types'
 import { Icon } from './Icon'
 import { useI18n } from '../i18n'
 
@@ -16,7 +16,8 @@ export function QueueList({
   api: AgyApi
   /** Not running with items queued means the agent is gone: they go out once it is back. */
   running?: boolean
-  onEdit?: (text: string) => void
+  /** Puts a queued message back in the composer: its text and any attachments. */
+  onEdit?: (text: string, attachments?: Attachment[]) => void
 }): React.JSX.Element | null {
   const { t } = useI18n()
   const [dragId, setDragId] = useState<string | null>(null)
@@ -62,7 +63,7 @@ export function QueueList({
               <button
                 type="button"
                 onClick={() => {
-                  onEdit?.(q.text)
+                  onEdit?.(q.text, q.attachments)
                   void api.queueOp({ kind: 'remove', id: q.id })
                 }}
               >

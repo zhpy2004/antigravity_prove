@@ -182,8 +182,9 @@ export function Composer({
         items={queue}
         api={api}
         running={running}
-        onEdit={(t) => {
+        onEdit={(t, attachments) => {
           setText(t)
+          for (const a of attachments ?? []) att.add(a)
           inputRef.current?.focus()
         }}
       />
