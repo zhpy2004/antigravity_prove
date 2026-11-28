@@ -164,6 +164,39 @@ describe('gc', () => {
     expect(store.byId(rec.id)?.status).toBe('removed')
   })
 
+  it('keeps a worktree whose already-dirty tracked file was edited again after confirming (R25)', async () => {
+    const { svc, archive, rec, store } = await setup()
+    fs.writeFileSync(join(rec.path, 'a.txt'), 'changed\n')
+    await archive.archiveSession('sess-1', { force: true })
+    fs.writeFileSync(join(rec.path, 'a.txt'), 'changed, then a lot more work\n') // same status
+    await svc.runGc(1000 + 31 * DAY)
+    expect(store.byId(rec.id)?.status).toBe('ready')
+    expect(fs.existsSync(rec.path)).toBe(true)
+  })
+
+  it('keeps a worktree whose untracked file changed size or mtime after confirming (R25)', async () => {
+    for (const how of ['size', 'mtime'] as const) {
+      const { svc, archive, rec, store } = await setup()
+      const f = join(rec.path, 'u.txt')
+      fs.writeFileSync(f, 'one\n')
+      await archive.archiveSession('sess-1', { force: true })
+      if (how === 'size') fs.writeFileSync(f, 'one\ntwo\n')
+      else fs.utimesSync(f, new Date(2020, 1, 1), new Date(2020, 1, 1))
+      await svc.runGc(1000 + 31 * DAY)
+      expect(store.byId(rec.id)?.status).toBe('ready')
+      expect(fs.existsSync(rec.path)).toBe(true)
+    }
+  })
+
+  it('still removes an untouched confirmed-dirty worktree (tracked edit plus untracked file)', async () => {
+    const { svc, archive, rec, store } = await setup()
+    fs.writeFileSync(join(rec.path, 'a.txt'), 'changed\n')
+    fs.writeFileSync(join(rec.path, 'u.txt'), 'one\n')
+    await archive.archiveSession('sess-1', { force: true })
+    await svc.runGc(1000 + 31 * DAY)
+    expect(store.byId(rec.id)?.status).toBe('removed')
+  })
+
   it('a busy that happened before any deletion restores the status and re-reads the changes next time', async () => {
     const remove = vi.fn<typeof removeWorktree>().mockResolvedValueOnce('busy')
     remove.mockImplementation((...a) => removeWorktree(...a))

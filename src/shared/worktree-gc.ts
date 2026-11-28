@@ -36,11 +36,15 @@ function hash(s: string): string {
   return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(16)
 }
 
-/** `null` when nothing is changed; otherwise a stable fingerprint of the set of changed paths. */
-export function statusFingerprint(porcelainZ: string): string | null {
+/**
+ * `null` when nothing is changed; otherwise a stable fingerprint of the changed paths plus
+ * `content` (a digest input of what the changes contain: the patch and the untracked files' stat).
+ * The `v2:` prefix keeps a fingerprint made from paths alone (older versions) from matching.
+ */
+export function statusFingerprint(porcelainZ: string, content = ''): string | null {
   const list = entries(porcelainZ)
   if (list.length === 0) return null
-  return `${list.length}:${hash([...list].sort().join('\0'))}`
+  return `v2:${list.length}:${hash([...list].sort().join('\0') + '\0\0' + content)}`
 }
 
 /**

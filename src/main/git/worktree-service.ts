@@ -214,6 +214,41 @@ export class WorktreeService {
   }
 
   /**
+   * What the changes contain (Ruling R25): the patch against HEAD (index only when there is no
+   * commit yet) and each untracked file's size and mtime, so editing an already-dirty file again
+   * changes the fingerprint. Throws when it cannot be read (the caller then treats it as unreadable).
+   */
+  private async contentDigest(git: typeof runGit, path: string, statusZ: string): Promise<string> {
+    let hasHead = true
+    try {
+      await git(path, ['rev-parse', '--verify', '--quiet', 'HEAD'])
+    } catch (e) {
+      if (e instanceof GitError && e.code === 'failed') hasHead = false
+      else throw e
+    }
+    const patch = await git(
+      path,
+      hasHead
+        ? ['diff', 'HEAD', '--no-ext-diff', '--no-textconv', '--binary']
+        : ['diff', '--cached', '--no-ext-diff', '--no-textconv', '--binary']
+    )
+    const untracked: string[] = []
+    for (const p of statusZ.split('\0')) if (p.startsWith('?? ')) untracked.push(p.slice(3))
+    untracked.sort()
+    const stats: string[] = []
+    for (const rel of untracked) {
+      try {
+        const st = await fsp.lstat(join(path, rel))
+        if (st.isSymbolicLink()) continue
+        stats.push(`${rel}\t${st.size}\t${st.mtimeMs}`)
+      } catch {
+        stats.push(`${rel}\t?`)
+      }
+    }
+    return `${patch}\0${stats.join('\n')}`
+  }
+
+  /**
    * Changed files of a worktree, or null when they cannot be read reliably. A worktree whose
    * `.git` link is broken would report the main checkout, so the toplevel must be the worktree.
    */
@@ -225,7 +260,11 @@ export class WorktreeService {
       const top = (await git(rec.path, ['rev-parse', '--show-toplevel'])).trim()
       if (top === '' || pathKey(top) !== pathKey(rec.path)) return null
       const out = await git(rec.path, ['status', '--porcelain', '-z', '--untracked-files=all'])
-      return { count: countPorcelainZ(out), fingerprint: statusFingerprint(out) }
+      if (countPorcelainZ(out) === 0) return { count: 0, fingerprint: null }
+      return {
+        count: countPorcelainZ(out),
+        fingerprint: statusFingerprint(out, await this.contentDigest(git, rec.path, out))
+      }
     } catch {
       return null
     }

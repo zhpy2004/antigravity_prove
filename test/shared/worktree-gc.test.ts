@@ -74,6 +74,12 @@ describe('statusFingerprint', () => {
     expect(statusFingerprint(a)).not.toBe(statusFingerprint(' M a.txt\0?? c.txt\0'))
     expect(statusFingerprint(a)).not.toBe(statusFingerprint(' M a.txt\0'))
   })
+  it('covers the content digest and is versioned so older path-only fingerprints never match', () => {
+    const a = ' M a.txt\0'
+    expect(statusFingerprint(a, 'patch 1')).not.toBe(statusFingerprint(a, 'patch 2'))
+    expect(statusFingerprint(a, 'patch 1')).toBe(statusFingerprint(a, 'patch 1'))
+    expect(statusFingerprint(a, 'x')).toMatch(/^v2:1:/)
+  })
   it('counts a rename as one file', () => {
     expect(countPorcelainZ('R  new.txt\0old.txt\0 M a.txt\0')).toBe(2)
   })
