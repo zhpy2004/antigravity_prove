@@ -10,7 +10,7 @@ import type {
 import type { AgyApi } from '../../../../shared/ipc-contract'
 import type { SessionView } from '../../../../shared/types'
 import { useGitDiff } from '../../git-store'
-import { useI18n } from '../../i18n'
+import { useI18n, type MessageKey } from '../../i18n'
 import { DiffFileBlock } from './DiffFileBlock'
 import { DiffToolbar } from './DiffToolbar'
 import { CHAT_MIN, PANE_MIN, clampPaneWidth } from './pane-width'
@@ -92,6 +92,15 @@ export function DiffPane({
     [result, files, scope, commit]
   )
   const many = entries.length > MANY_FILES
+
+  // A failed file action (copy, show, open) says so for a few seconds.
+  const [notice, setNotice] = useState<MessageKey | null>(null)
+  useEffect(() => {
+    if (!notice) return
+    const timer = setTimeout(() => setNotice(null), 4000)
+    return () => clearTimeout(timer)
+  }, [notice])
+  const fail = (m: MessageKey): void => setNotice(m)
 
   // Per-file choices; a file with none follows the defaults (large ones start closed).
   const [overrides, setOverrides] = useState<Record<string, boolean>>({})
@@ -200,6 +209,7 @@ export function DiffPane({
         file={e.file}
         big={e.big}
         expanded={isOpen(e)}
+        onFail={fail}
         onToggle={() => setOverrides((o) => ({ ...o, [e.stat.path]: !isOpen(e) }))}
       />
     ))
@@ -262,6 +272,11 @@ export function DiffPane({
       {error && result && (
         <div className="diff-note diff-stale" role="status">
           {t('diffStale')}
+        </div>
+      )}
+      {notice && (
+        <div className="diff-note diff-stale" role="status">
+          {t(notice)}
         </div>
       )}
       <div className="diff-files" ref={listRef}>

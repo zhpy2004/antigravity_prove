@@ -172,6 +172,8 @@ const en = {
   revealInFolder: 'Show in file manager',
   openDefault: 'Open with default app',
   attachToChat: 'Attach to chat',
+  copyFailed: "Couldn't copy the path",
+  openFailed: "Couldn't open the file",
   // settings
   settings: 'Settings',
   settingsTip: 'Settings (Ctrl+,)',
@@ -456,6 +458,8 @@ const zh: Record<MessageKey, string> = {
   revealInFolder: '在资源管理器中显示',
   openDefault: '用默认程序打开',
   attachToChat: '附加到对话',
+  copyFailed: '无法复制路径',
+  openFailed: '无法打开文件',
   settings: '设置',
   settingsTip: '设置 (Ctrl+,)',
   back: '返回',

@@ -1,6 +1,6 @@
 import type { DiffFile, FileStat } from '../../../../shared/git-types'
 import type { AgyApi } from '../../../../shared/ipc-contract'
-import { useI18n } from '../../i18n'
+import { useI18n, type MessageKey } from '../../i18n'
 import { Icon } from '../Icon'
 import { DiffFileMenu } from './DiffFileMenu'
 import { DiffLines } from './DiffLines'
@@ -16,7 +16,8 @@ export function DiffFileBlock({
   file,
   expanded,
   big,
-  onToggle
+  onToggle,
+  onFail
 }: {
   api: AgyApi
   sessionId: string
@@ -30,6 +31,7 @@ export function DiffFileBlock({
   /** Too large to open by default. */
   big: boolean
   onToggle(): void
+  onFail(message: MessageKey): void
 }): React.JSX.Element {
   const { t } = useI18n()
   const binary = stat.binary || !!file?.binary
@@ -69,7 +71,14 @@ export function DiffFileBlock({
             </span>
           )}
         </button>
-        <DiffFileMenu api={api} sessionId={sessionId} root={root} path={stat.path} />
+        <DiffFileMenu
+          api={api}
+          sessionId={sessionId}
+          root={root}
+          path={stat.path}
+          deleted={stat.status === 'D'}
+          onFail={onFail}
+        />
       </div>
       {body}
     </section>

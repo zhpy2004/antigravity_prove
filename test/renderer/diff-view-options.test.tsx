@@ -157,6 +157,50 @@ describe('diff view options', () => {
     expect(within(tray).getByText('a.ts')).toBeInTheDocument()
   })
 
+  test('the open menu is drawn outside the scrolling file list', async () => {
+    const user = userEvent.setup()
+    setup(A)
+    await screen.findByText('tail')
+    await user.click(screen.getByRole('button', { name: 'File actions' }))
+    const menu = screen.getByRole('menu')
+    expect(menu.closest('.diff-files')).toBeNull()
+    expect(menu.closest('.diff-file-bar')).toBeNull()
+    expect(document.body.contains(menu)).toBe(true)
+  })
+
+  test('a failed action says so', async () => {
+    const user = userEvent.setup()
+    const { api } = setup(A)
+    api.revealPath.mockRejectedValue(new Error('outside'))
+    await screen.findByText('tail')
+    await user.click(screen.getByRole('button', { name: 'File actions' }))
+    await user.click(screen.getByRole('menuitem', { name: 'Show in file manager' }))
+    expect(await screen.findByText("Couldn't open the file")).toBeInTheDocument()
+  })
+
+  test('a failed copy says so', async () => {
+    const user = userEvent.setup()
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText: vi.fn().mockRejectedValue(new Error('denied')) },
+      configurable: true
+    })
+    setup(A)
+    await screen.findByText('tail')
+    await user.click(screen.getByRole('button', { name: 'File actions' }))
+    await user.click(screen.getByRole('menuitem', { name: 'Copy path' }))
+    expect(await screen.findByText("Couldn't copy the path")).toBeInTheDocument()
+  })
+
+  test('a deleted file keeps copy but cannot be shown, opened or attached', async () => {
+    const user = userEvent.setup()
+    setup(result([stat('gone.ts', { status: 'D' })], patch('gone.ts', ' x\n-y\n')))
+    await screen.findByText('x')
+    await user.click(screen.getByRole('button', { name: 'File actions' }))
+    expect(screen.getByRole('menuitem', { name: 'Copy path' })).toBeEnabled()
+    for (const n of ['Show in file manager', 'Open with default app', 'Attach to chat'])
+      expect(screen.getByRole('menuitem', { name: n })).toBeDisabled()
+  })
+
   test('the file menu closes on Escape', async () => {
     const user = userEvent.setup()
     setup(A)

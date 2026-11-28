@@ -2062,12 +2062,16 @@ body.resizing .diff-resize {
   flex: none;
   margin-right: 6px;
 }
-.diff-file-menu .menu,
 .diff-view-menu {
   top: calc(100% + 4px);
   bottom: auto;
   left: auto;
   right: 0;
+}
+.diff-file-menu-list {
+  position: fixed;
+  left: auto;
+  z-index: 50;
 }
 .dp-text mark {
   background: rgba(255, 200, 60, 0.35);
