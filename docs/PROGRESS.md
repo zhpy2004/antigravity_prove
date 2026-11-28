@@ -1,6 +1,6 @@
 # 进度记录：Antigravity Desktop
 
-> 最后更新：2026-11-28（Claude Code，第 2 块在分支 `block2` 上做完第一、二段（任务 1–10），按用户要求停在第三段之前）。状态：M1 Task 1–11 完成，界面已按 CCD 改版、打磨并汉化；Task 12 真机验收 8 项全部通过（第 2 项的带 diff 审批卡片未在真机出现过，见验收记录）；第 1 块（设置 / 账户 / 用量 / 输入框，加应用内 Google 登录）已实现、真机验收、最终审查的 Critical/Important 已修完，用户在场的确认（系统通知、退出登录、应用内登录）也都通过。M1 和第 1 块已于 11-27 快进合并进 `main`（`m1`、`block1` 分支已删除），下一步是第 2 块（Git）。
+> 最后更新：2026-11-28（Claude Code，第 2 块 19 个任务在分支 `block2` 上全部完成，整分支审查和一轮修复已做，剩 2 个 Important 待修；未合并、未真机验收）。状态：M1 Task 1–11 完成，界面已按 CCD 改版、打磨并汉化；Task 12 真机验收 8 项全部通过（第 2 项的带 diff 审批卡片未在真机出现过，见验收记录）；第 1 块（设置 / 账户 / 用量 / 输入框，加应用内 Google 登录）已实现、真机验收、最终审查的 Critical/Important 已修完，用户在场的确认（系统通知、退出登录、应用内登录）也都通过。M1 和第 1 块已于 11-27 快进合并进 `main`（`m1`、`block1` 分支已删除），下一步是第 2 块（Git）。
 > 每完成一个任务或会话结束前，更新本文件的 “Done so far / Current state / Next steps” 三节。
 
 ## Goal
@@ -72,11 +72,15 @@
    - 11-27 用 Claude Sonnet 4.6 补测（Gemini 组周额度 0%，用户同意用 Claude 组）：第 3 项（排队）、第 4 项（Esc 中断）通过；`session/load` 后系统提示词和 agyhost 工具都生效；第 5 项第一次失败——agy 对每次 MCP 工具调用固定 3 分钟超时（单独实验确认，`timeoutSeconds` 和进度通知都延长不了）；按用户同意的方案改为"回合内最多等 2.5 分钟，没答就让 agent 结束回合、卡片保持打开、晚到的回答作为新消息发出"，重测通过（6 分 11 秒作答，回复正确）。补测中还发现并修了：欢迎页选 Claude 后第一条消息发不出去（换模型后可选思考强度变了，`set_config_option` 返回的新列表被丢掉）。227 个测试通过。详见 `docs/m1-acceptance.md`。
    - **第 1 块（2026-11-27，分支 `block1`）**：按 `docs/superpowers/plans/2026-11-27-block1-settings-account-usage-composer.md` 的 15 个任务原生执行（executing-plans），记录在 `docs/block1-ledger.md`（含全部取舍 `Ruling:` 和延后的次要问题）。做了：设置页（通用 / 账户 / 用量 / agy 配置只读 / 关于，`Ctrl+,`）、`userData/app-settings.json`（语言、主题、默认视图、新会话默认、通知；旧 localStorage 选择迁移一次）、只读 agy 命令运行器（`agy -p "/<cmd>" --output-format json`，参数数组不经 shell，30 秒超时、最多 4 个并发、缓存）、每回合用量日志 `userData/usage-log.jsonl`、账户页（退出登录 / 切换登录都先弹确认框）、输入框额度数字和 0% 横幅、额度报错补本地重置时间、系统通知、斜杠命令菜单、图片 / 文件附件（`image`、`resource_link` 块；排队只存路径）、`@` 引用文件。真机验收（Claude Sonnet 4.6）：用量与 agy `/usage` 一致、账户 / agy 配置 / 关于为真实数据、`@` 引用模型正确读文件、图片模型答对颜色、`/compact` 正常，见 `docs/block1-acceptance.md`。最终审查（独立审查员）无 Critical，7 个 Important 加 1 个升级的问题全部用先写失败测试的方式修完。352 个测试通过，typecheck、lint 干净。agy 已自行更新到 1.5.18（仍满足 ≥ 1.5.9）。
    - **应用内 Google 登录（11-27，block1）**：ACP 的 `authenticate` 没法传授权码，改用 agy 官方给客户端的 `agy acp --login`。它需要真实控制台，所以通过 `cmd start /wait` 开一个独立窗口（见 `src/main/login-window.ts`）。应用每 15 秒查一次 `/credits`，查到已登录就把应用调到前台、关掉登录窗口、重连 agy。用户实测发现：浏览器登录后 agy 通常自己就完成登录，不用贴授权码，窗口随即被关，用户会以为没地方贴码，所以说明文字改成"一般自动完成，没反应时才贴码"。另修了三处：登录后侧栏会话列表不刷新（它停在登出时的认证错误上）、横幅"登录"的请求不清除导致每次进设置都弹登录框、退出后缓存的旧结果把横幅清掉。共 362 个测试通过。用户已在真机上确认（11-27）：登录后会话正常加载，再进设置不再弹登录框。
-   - **第 2 块第一、二段（2026-11-28，分支 `block2`）**：按计划 `docs/superpowers/plans/2026-11-28-block2-git.md` 用 subagent-driven 方式执行（每个任务一个实现子代理 + 一个独立审查，有问题就修到审查通过）。记录（含全部 `Ruling:` 和延后的次要问题）在 `docs/block2-ledger.md`。
+   - **第 2 块（2026-11-28，分支 `block2`）**：按计划 `docs/superpowers/plans/2026-11-28-block2-git.md` 用 subagent-driven 方式执行（每个任务一个实现子代理 + 一个独立审查，有问题就修到审查通过）。记录（含全部 `Ruling:` 和延后的次要问题）在 `docs/block2-ledger.md`。
      - 第一段（任务 1–7）：`src/shared/git-types.ts`、`diff-parse.ts`、`word-diff.ts`；主进程 `src/main/git/`（`run-git.ts` 加固的 git 调用、`repo-info.ts` 仓库状态和基准分支、`changes.ts` 相对分叉点 / 未提交 / 单个提交的改动、`git-service.ts` IPC 入口和 `userData/session-git.json`）；右栏 Changes 卡片；Diff 面板（对话区和右栏之间、可拖宽、`Ctrl+Shift+D`，范围和 Compare against 选择，Unified / Split，隐藏空白，按词高亮，大文件折叠，文件菜单）。
      - 第二段（任务 8–10）：`src/shared/review-comments.ts`（评论块拼装 / 解析 / 重新对位）；Diff 面板里写评论（`+` 或拖选行号，`Ctrl+Enter` 立即发），随下一条消息发出，输入框上方提示条；对话里把 `<review-comments>` 块显示成评论卡片（实时和 `session/load` 回放都一样）。
      - 审查中加的安全措施（Ruling R3–R6a）：git 从临时目录启动并用 `-C`，防止项目里放的 `git.exe` 被执行；只读命令严格白名单；每条 git 都带 `-c core.fsmonitor=false`，diff/show/log 强制 `--no-ext-diff --no-textconv`；`revealPath` / `openPath` 只接受已打开会话目录里的绝对路径，`openPath` 遇到可执行文件、脚本或可疑文件名只在资源管理器里显示，不打开。
-     - 结果：543 个测试通过（原 362），typecheck、lint 干净（11-28 实跑）。**没有在真实窗口里跑过**：各段末的 `npm run dev` 冒烟按 Ruling R7 挪到计划任务 19，由用户终端启动。
+     - 第三段（任务 11–13）：`src/main/git/gh.ts`、`src/shared/agent-actions.ts`（Create PR / Commit 提示词、标记解析、PR 网址识别）；从 `gh pr create` 输出和 `<pr-created>` 标签认出 PR、按"会话 + 分支"绑定（`session/load` 回放不绑定，Ruling R10）；Diff 面板的 Create PR / Create draft PR / Manually create PR / Commit changes / View PR，防重复点击。
+     - 第四段（任务 14–18）：侧栏归档（`archived-sessions.json`）；worktree 记录、slug、不跟随 junction 的删除（`safe-remove.ts`）；创建 worktree（`--no-checkout` + 空 hooksPath 检出、`.worktreeinclude`、失败 / Stop 用 compare-and-delete 清分支）；欢迎页 Worktree 开关（Ruling R15：放在输入框上方一行，不在文件夹菜单里，因为欢迎页没有文件夹菜单）、设置页 Git 组、侧栏按原文件夹分组；归档时检查未提交改动、30 天自动清理、清理后的会话只读。
+     - 任务 19：`docs/block2-acceptance.md` 验收清单。
+     - 整分支审查（opus）：无 Critical，修了 4 个 Important（基准未知时改为和 HEAD 比、`openPath` 改为白名单、归档指纹包含文件内容、轮询开销）和若干次要问题。修完后复审还剩 2 个 Important（见 Next steps）。
+     - 结果：803 个测试通过（原 362），typecheck、lint 干净（11-28 实跑，提交 736305c）。**没有在真实窗口里跑过**：各段末的 `npm run dev` 冒烟按 Ruling R7 挪到计划任务 19，由用户终端启动。
    - **环境坑**：从 Claude Code 沙箱 shell 启动的应用，对 `AppData` 的写入会被重定向，原子写 rename 报 `EXDEV`。验收必须在用户自己的终端里启动应用（`$env:AGY_DEV_CDP_PORT = '9333'; npm run dev`），Claude 可以用 Terminal 面板工具启动它。
 7. **关键取舍**（已写进计划）：
    - M1 只做"会话核心闭环"，界面用固定三栏，自由面板网格放到 M3。
@@ -85,7 +89,7 @@
    - "本会话放行"由宿主维护白名单；对命令类工具，按"工具名 + 命令首词"区分。
 
 ## Current state
-- 第 2 块在分支 `block2`（从 `main` 切出，22 个提交，未推送、未合并）：任务 1–10 完成并逐个审查通过，543 个测试通过，typecheck、lint 干净。`main` 仍是 M1 + 第 1 块（362 个测试）。
+- 第 2 块在分支 `block2`（从 `main` 切出，50 多个提交，未推送、未合并）：19 个任务全部完成并逐个审查通过，整分支审查后修了一轮，803 个测试通过，typecheck、lint 干净。**从没在真实窗口里跑过**，验收清单还没做。`main` 仍是 M1 + 第 1 块（362 个测试）。
 - 代码在 `main`（M1 和第 1 块已合并，362 个测试通过，typecheck、lint 干净）。结构按计划的 File Structure：`src/shared`（types、paths、transcript reducer、ipc-contract）、`src/main`（agy 定位、JSON-RPC、ACP 客户端、宿主桥、权限、队列、SessionManager、入口）、`src/preload`、`src/renderer/src`（store + 组件 + styles.css）、`resources/agyhost-mcp.mjs`、`test/`（fixtures + `fake-agy.mjs` 替身）。
 - 依赖版本跟模板走：Electron 44、React 19、Vite 8、Vitest 5（计划写的是 React 18，已记 Ruling）。
 - fixture `test/fixtures/turn1-updates.json`：工具调用和 usage 是 Phase 1 抓包原文；agent 文本是把抓包里的 `fullText` 重新切成 14 块放在工具调用之后（抓包没保留逐块顺序）。细节见 `test/fixtures/extract-fixtures.py` 顶部说明。
@@ -105,8 +109,13 @@
    - 11-27 用户要求"都参考 CCD 的做法"：已查清 CCD 的 diff 基准、行评论、Create PR、worktree 做法，写在 `docs/spec/ccd-git-findings.md`（有几处和设计书 §2.4 不同，等用户确认）。
    - 11-28 用户确认"各项都照 CCD"。设计书草稿已写好：`docs/superpowers/specs/2026-11-28-block2-git-design.md`（G1–G9；Diff 基准改为相对分叉点、Create PR 由 agent 完成、补了一个最小"归档"功能作为 worktree 清理的前提）。builder 检查提出的 6 个问题都已按 CCD 做法或作者判断写进文档，没有需要用户另外拍板的。
    - 11-28 用户批准设计书。实施计划已写好：`docs/superpowers/plans/2026-11-28-block2-git.md`（19 个任务，分四段：读改动 + Diff 面板 → 行评论 → Commit / Create PR → 归档 + Worktree + 清理）。
-   - 11-28 用户选 subagent-driven 执行，并要求"完成 stage2 后先停下来"。**现在停在第三段之前**：任务 1–10 已完成（见 Done so far）。下一步等用户说继续，再从计划的任务 11（gh 状态、PR 识别和绑定）做起，之后任务 12–19；最后做整分支审查。恢复时先读 `docs/block2-ledger.md`，里面有每个任务的提交范围、全部 Ruling 和延后的次要问题。
-   - 留到最后一起处理：各段的 `npm run dev` 冒烟（Ruling R7，挪到任务 19）；ledger 里的 `minor (deferred)` 交给整分支审查分拣。
+   - 11-28 用户选 subagent-driven 执行，中途要求"完成 stage2 后先停下来"，之后又说"继续把后面的都做完"。19 个任务都已完成。
+   - **合并前必须修的 2 个 Important**（整分支修复后的复审发现，按流程不再开第二轮修复，交给用户决定）：
+     1. Diff 面板在提交之后不刷新：`DiffPane.tsx` 判断"内容没变就不重新取 diff"的键没包含 `repo.head`、`dirty`、`base`，agent 提交后 Uncommitted 范围、Commits 列表、领先数都停在旧值。改法：键用 `JSON.stringify(summary)` 加 compare 版本。
+     2. `gh pr list --head <分支>` 会匹配到 fork 里同名分支的 PR（`--state all --limit 1`），在 `main`、`patch-1` 这类分支上可能显示别人的 PR。改法：`--json` 加 `isCrossRepository,headRepositoryOwner`，`--limit 30`，只取同仓库的 PR，默认分支上忽略已关闭 / 已合并的。
+   - 然后做验收：`docs/block2-acceptance.md` 前 10 项不耗额度，在用户终端里启动应用；后 6 项耗额度，每项先问用户。
+   - 恢复时先读 `docs/block2-ledger.md`：每个任务的提交范围、全部 Ruling（R1–R25）和延后的次要问题（整分支审查已分拣：其余都可以以后再做）。
+   - **踩过的坑（11-28）**：一个子代理为了对比，手动给本仓库建了临时 git worktree 并在里面放了 `node_modules` 的 junction，然后用普通 `git worktree remove --force` 删除，结果 git 顺着 junction 把项目的 `node_modules` 清空了（正是 CCD 出过的那个 bug，我们的 `safe-remove.ts` 就是为防它写的）。已用 `npm ci` 恢复，`package.json` / lockfile 没变。以后测试只在 `os.tmpdir()` 下建仓库，**绝不给本仓库建 worktree**。
 2. 第 1 块延后的次要问题见实施记录 `docs/block1-ledger.md` 的 `minor (deferred)` 行（如发送失败时附件丢失、额度百分比取整、设置写入没有重试等），按需再修。
 3. 之后按用户确认的顺序做第 3 块（面板，原 M3）、第 4 块（agy 高级功能）。
 
