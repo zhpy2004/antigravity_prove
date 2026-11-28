@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os'
  * working tree or branch, and never commits, pushes or fetches.
  */
 
-export type GitErrorCode = 'no_git' | 'not_repo' | 'timeout' | 'denied' | 'failed'
+export type GitErrorCode = 'no_git' | 'not_repo' | 'timeout' | 'denied' | 'failed' | 'cancelled'
 
 export class GitError extends Error {
   code: GitErrorCode
@@ -77,23 +77,30 @@ const READ_COMMANDS = new Set([
   'check-ignore'
 ])
 
+const OUTPUT_ABBREV = /^--o(u(t(p(u(t)?)?)?)?)?(=|$)/
+
 function isAllowedRead(args: string[]): boolean {
   const [cmd, sub] = args
   if (!cmd) return false
   if (READ_COMMANDS.has(cmd)) {
-    // diff/show/log can write a file with --output.
-    if (['diff', 'show', 'log'].includes(cmd) && args.some((a) => a.startsWith('--output')))
+    // diff/show/log can write a file with --output (git accepts any unambiguous prefix).
+    if (['diff', 'show', 'log'].includes(cmd) && args.some((a) => OUTPUT_ABBREV.test(a)))
       return false
-    // symbolic-ref can rewrite a ref: only the one-argument read form passes.
+    // symbolic-ref can rewrite or delete a ref: only `[-q|--quiet] [--short] <one ref>` passes.
     if (cmd === 'symbolic-ref') {
-      if (args.some((a) => a === '-d' || a === '--delete')) return false
-      if (args.slice(1).filter((a) => !a.startsWith('-')).length > 1) return false
+      const rest = args.slice(1)
+      const refs = rest.filter((a) => !['-q', '--quiet', '--short'].includes(a))
+      return refs.length === 1 && !refs[0].startsWith('-')
     }
     return true
   }
   if (cmd === 'worktree') return sub === 'list'
-  if (cmd === 'remote') return sub === undefined || sub === '-v' || sub === 'get-url'
-  if (cmd === 'config') return sub === '--get'
+  if (cmd === 'remote') {
+    if (args.length === 1) return true
+    if (args.length === 2) return sub === '-v'
+    return args.length === 3 && sub === 'get-url' && !args[2].startsWith('-')
+  }
+  if (cmd === 'config') return args.length === 3 && sub === '--get' && !args[2].startsWith('-')
   return false
 }
 
@@ -103,6 +110,11 @@ function toGitError(
   args: string[]
 ): GitError {
   if (err.code === 'ENOENT') return new GitError('no_git', 'git is not installed')
+  // Node also sets `killed` for maxBuffer and abort, so those are told apart first.
+  if (err.code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER')
+    return new GitError('failed', `git ${args[0]} output too large`, stderr)
+  if (err.name === 'AbortError' || err.code === 'ABORT_ERR')
+    return new GitError('cancelled', `git ${args[0]} was cancelled`, stderr)
   if (err.killed) return new GitError('timeout', `git ${args[0]} timed out`, stderr)
   if (/not a git repository/i.test(stderr))
     return new GitError('not_repo', 'not a git repository', stderr)
@@ -116,7 +128,8 @@ function spawnGit(
   timeoutMs: number,
   o: { input?: string; signal?: AbortSignal } = {}
 ): Promise<string> {
-  const full = ['-C', cwd, '-c', 'core.quotepath=false']
+  // fsmonitor is a repo-controlled hook that would run a program from an untrusted repo.
+  const full = ['-C', cwd, '-c', 'core.quotepath=false', '-c', 'core.fsmonitor=false']
   for (const [k, v] of Object.entries(config ?? {})) full.push('-c', `${k}=${v}`)
   full.push(...args)
   return new Promise<string>((resolve, reject) => {
@@ -175,7 +188,13 @@ export function runGit(
   if (!isAllowedRead(args)) {
     return Promise.reject(new GitError('denied', `git ${args[0] ?? ''} is not allowed`))
   }
-  return spawnGit(cwd, undefined, args, o.timeoutMs ?? READ_TIMEOUT_MS, { input: o.input })
+  // Repo-controlled diff.external and textconv drivers would run programs from an untrusted repo.
+  let safe = args
+  if (['diff', 'show', 'log'].includes(args[0])) {
+    const add = ['--no-ext-diff', '--no-textconv'].filter((f) => !args.includes(f))
+    safe = [args[0], ...add, ...args.slice(1)]
+  }
+  return spawnGit(cwd, undefined, safe, o.timeoutMs ?? READ_TIMEOUT_MS, { input: o.input })
 }
 
 const WRITE_PREFIX: Record<GitWriteOp, string[]> = {

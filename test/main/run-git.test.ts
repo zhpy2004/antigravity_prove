@@ -41,6 +41,8 @@ describe('runGit', () => {
       '/repo',
       '-c',
       'core.quotepath=false',
+      '-c',
+      'core.fsmonitor=false',
       'status',
       '--porcelain'
     ])
@@ -71,6 +73,14 @@ describe('runGit', () => {
       ['symbolic-ref', 'HEAD', 'refs/heads/x'],
       ['symbolic-ref', '-d', 'refs/remotes/origin/HEAD'],
       ['log', '--output=x'],
+      ['log', '--outp=x'],
+      ['diff', '--o'],
+      ['remote', '-v', 'add', 'o', 'u'],
+      ['remote', '-v', 'remove', 'o'],
+      ['symbolic-ref', '-qd', 'HEAD'],
+      ['symbolic-ref', '--del', 'HEAD'],
+      ['symbolic-ref', '--short'],
+      ['config', '--get', 'a', 'b'],
       ['show', '--output', 'x'],
       ['remote', 'remove', 'o'],
       ['config', '--get-all', 'x'],
@@ -121,6 +131,68 @@ describe('runGit', () => {
   })
 })
 
+describe('runGit hardening', () => {
+  it('forces --no-ext-diff and --no-textconv on diff/show/log', async () => {
+    const { calls, fn } = okExec()
+    __setExec(fn)
+    await runGit('/r', ['diff', '--stat'])
+    await runGit('/r', ['log', '--no-textconv', '-1'])
+    await runGit('/r', ['show', 'HEAD'])
+    expect(calls[0].args.slice(6)).toEqual(['diff', '--no-ext-diff', '--no-textconv', '--stat'])
+    expect(calls[1].args.slice(6)).toEqual(['log', '--no-ext-diff', '--no-textconv', '-1'])
+    expect(calls[2].args.slice(6)).toEqual(['show', '--no-ext-diff', '--no-textconv', 'HEAD'])
+  })
+
+  it('does not add them to other commands', async () => {
+    const { calls, fn } = okExec()
+    __setExec(fn)
+    await runGit('/r', ['status'])
+    expect(calls[0].args.slice(6)).toEqual(['status'])
+  })
+
+  it('allows the exact read forms', async () => {
+    const { calls, fn } = okExec()
+    __setExec(fn)
+    await runGit('/r', ['remote', '-v'])
+    await runGit('/r', ['remote', 'get-url', 'origin'])
+    await runGit('/r', ['symbolic-ref', '-q', '--short', 'HEAD'])
+    expect(calls).toHaveLength(3)
+  })
+
+  it('tells maxBuffer and abort apart from timeout', async () => {
+    __setExec((_c, _a, _o, cb) => {
+      cb(
+        Object.assign(new RangeError('too big'), {
+          code: 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER',
+          killed: true
+        }),
+        '',
+        ''
+      )
+      return undefined
+    })
+    await expect(runGit('/r', ['status'])).rejects.toMatchObject({ code: 'failed' })
+    __setExec((_c, _a, _o, cb) => {
+      cb(
+        Object.assign(new Error('aborted'), {
+          name: 'AbortError',
+          code: 'ABORT_ERR',
+          killed: true
+        }),
+        '',
+        ''
+      )
+      return undefined
+    })
+    await expect(runGitWrite('/r', 'checkout', ['x'])).rejects.toMatchObject({ code: 'cancelled' })
+    __setExec((_c, _a, _o, cb) => {
+      cb(Object.assign(new Error('t'), { killed: true }), '', '')
+      return undefined
+    })
+    await expect(runGit('/r', ['status'])).rejects.toMatchObject({ code: 'timeout' })
+  })
+})
+
 describe('runGitWrite', () => {
   it('emits extra -c pairs before the subcommand', async () => {
     const { calls, fn } = okExec()
@@ -131,6 +203,8 @@ describe('runGitWrite', () => {
       '/wt',
       '-c',
       'core.quotepath=false',
+      '-c',
+      'core.fsmonitor=false',
       '-c',
       'core.hooksPath=/empty',
       'checkout',
@@ -143,8 +217,8 @@ describe('runGitWrite', () => {
     __setExec(fn)
     await runGitWrite('/r', 'worktree-add', ['-b', 'x', '/p'])
     await runGitWrite('/r', 'branch-delete', ['x'])
-    expect(calls[0].args.slice(4)).toEqual(['worktree', 'add', '-b', 'x', '/p'])
-    expect(calls[1].args.slice(4)).toEqual(['branch', '-d', 'x'])
+    expect(calls[0].args.slice(6)).toEqual(['worktree', 'add', '-b', 'x', '/p'])
+    expect(calls[1].args.slice(6)).toEqual(['branch', '-d', 'x'])
   })
 
   it('gives worktree add and checkout 120 s, others 15 s', async () => {

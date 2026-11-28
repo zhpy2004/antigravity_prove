@@ -3,6 +3,7 @@ import { mkdtempSync, realpathSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
+import { __setExec } from '../../src/main/git/run-git'
 import { defaultBranch, listBranches, repoState, resolveBase } from '../../src/main/git/repo-info'
 import { normalizeCwd } from '../../src/shared/paths'
 import { makeRepo, type TempRepo } from './git-helpers'
@@ -35,6 +36,27 @@ describe('repoState', () => {
     dirs.push(d)
     execFileSync('git', ['init', '-q', '--bare'], { cwd: d, windowsHide: true })
     expect(await repoState(d)).toEqual({ kind: 'not_repo' })
+  })
+
+  it('rethrows real git failures instead of calling them not_repo', async () => {
+    __setExec((cmd, args, _o, cb) => {
+      if (args[0] === '--version') cb(null, 'git version 2.47.1\n', '')
+      else
+        cb(
+          Object.assign(new Error('x'), { code: 128 }),
+          '',
+          'fatal: detected dubious ownership in repository'
+        )
+      return undefined
+    })
+    try {
+      await expect(repoState(tmpdir())).rejects.toMatchObject({
+        code: 'failed',
+        stderr: expect.stringContaining('dubious ownership')
+      })
+    } finally {
+      __setExec(null)
+    }
   })
 
   it('repo with a branch', async () => {

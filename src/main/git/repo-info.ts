@@ -31,8 +31,11 @@ export async function repoState(cwd: string): Promise<RepoState> {
   } catch (e) {
     if (e instanceof GitError) {
       if (e.code === 'no_git') return { kind: 'no_git' }
-      // Not a repo, or a bare repo / the inside of .git (no work tree).
-      if (e.code === 'not_repo' || e.code === 'failed') return { kind: 'not_repo' }
+      // Not a repo, or a bare repo / the inside of .git (no work tree). Anything else
+      // (dubious ownership, corruption, permissions) is a real error and propagates.
+      if (e.code === 'not_repo') return { kind: 'not_repo' }
+      if (e.code === 'failed' && /must be run in a work tree|bare repository/i.test(e.stderr))
+        return { kind: 'not_repo' }
     }
     throw e
   }
