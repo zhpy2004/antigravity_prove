@@ -130,6 +130,7 @@ const en = {
   notRepo: 'Not a git repository',
   noChanges: 'No changes',
   moreFiles: '{count} more',
+  openDiffTotals: 'Open diff, +{add} -{del}',
   // settings
   settings: 'Settings',
   settingsTip: 'Settings (Ctrl+,)',
@@ -372,6 +373,7 @@ const zh: Record<MessageKey, string> = {
   notRepo: '不是 Git 仓库',
   noChanges: '没有改动',
   moreFiles: '还有 {count} 个',
+  openDiffTotals: '打开 Diff，+{add} -{del}',
   settings: '设置',
   settingsTip: '设置 (Ctrl+,)',
   back: '返回',

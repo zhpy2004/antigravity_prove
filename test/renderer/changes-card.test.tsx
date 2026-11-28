@@ -208,6 +208,41 @@ describe('useGitChanges', () => {
     expect(hook.result.current.summary).toBeNull()
   })
 
+  test('going A to B to A shows A last summary at once', async () => {
+    const api = fakeApi()
+    api.gitChanges.mockResolvedValue(summary([file('a.ts')]))
+    const hook = renderHook(
+      ({ v }: { v: SessionView }) => useGitChanges(api, v, { paneOpen: false }),
+      { initialProps: { v: baseView() } }
+    )
+    await act(async () => {})
+    api.gitChanges.mockResolvedValue(summary([file('b1.ts'), file('b2.ts')]))
+    hook.rerender({ v: { ...baseView(), sessionId: 's2' } })
+    await act(async () => {})
+    expect(hook.result.current.summary?.files).toHaveLength(2)
+    api.gitChanges.mockImplementation(() => new Promise(() => {}))
+    hook.rerender({ v: baseView() })
+    expect(hook.result.current.summary?.files.map((f) => f.path)).toEqual(['a.ts'])
+  })
+
+  test('an older response that lands last does not overwrite a newer one', async () => {
+    const api = fakeApi()
+    const pending: ((s: ChangesSummary) => void)[] = []
+    api.gitChanges.mockImplementation(() => new Promise((r) => pending.push(r)))
+    const hook = renderHook(() => useGitChanges(api, baseView(), { paneOpen: false }))
+    await act(async () => {
+      hook.result.current.refresh()
+    })
+    expect(pending).toHaveLength(2)
+    await act(async () => {
+      pending[1](summary([file('new.ts')]))
+    })
+    await act(async () => {
+      pending[0](summary([file('old.ts')]))
+    })
+    expect(hook.result.current.summary?.files.map((f) => f.path)).toEqual(['new.ts'])
+  })
+
   test('a failing call keeps the last summary', async () => {
     const { api, hook } = await setup(baseView())
     api.gitChanges.mockRejectedValue(new Error('boom'))

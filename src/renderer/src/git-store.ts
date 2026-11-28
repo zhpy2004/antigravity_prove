@@ -20,18 +20,17 @@ export function useGitChanges(
   const sessionId = view?.sessionId
   const cwd = view?.cwd
   const key = sessionId && cwd ? `${sessionId}\n${cwd}` : null
-  const [state, setState] = useState<{ key: string; summary: ChangesSummary } | null>(null)
-  const keyRef = useRef<string | null>(null)
-  useEffect(() => {
-    keyRef.current = key
-  }, [key])
+  const [store, setStore] = useState<Record<string, ChangesSummary>>({})
+  // Per-key request counter: only the latest response for a key is accepted.
+  const seq = useRef<Record<string, number>>({})
 
   const refresh = useCallback((): void => {
     if (!sessionId || !cwd) return
     const asked = `${sessionId}\n${cwd}`
+    const n = (seq.current[asked] = (seq.current[asked] ?? 0) + 1)
     api.gitChanges(sessionId, cwd).then(
       (summary) => {
-        if (keyRef.current === asked) setState({ key: asked, summary })
+        if (seq.current[asked] === n) setStore((m) => ({ ...m, [asked]: summary }))
       },
       () => {
         /* keep the last summary */
@@ -108,5 +107,5 @@ export function useGitChanges(
     return () => clearInterval(id)
   }, [paneOpen, key])
 
-  return { summary: state && state.key === key ? state.summary : null, refresh }
+  return { summary: (key && store[key]) || null, refresh }
 }

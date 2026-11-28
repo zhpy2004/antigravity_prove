@@ -17,7 +17,12 @@ export function ChangesCard({
   const { t } = useI18n()
   const hasChanges = summary?.repo.kind === 'repo' && summary.files.length > 0
   const totals = hasChanges ? (
-    <button type="button" className="changes-totals" onClick={() => onOpenDiff()}>
+    <button
+      type="button"
+      className="changes-totals"
+      aria-label={t('openDiffTotals', { add: summary.additions, del: summary.deletions })}
+      onClick={() => onOpenDiff()}
+    >
       <span className="add">+{summary.additions}</span>
       <span className="del">-{summary.deletions}</span>
     </button>
