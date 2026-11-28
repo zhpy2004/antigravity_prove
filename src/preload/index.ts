@@ -47,6 +47,10 @@ const api: AgyApi = {
   openPath: call('openPath'),
   archiveSession: call('archiveSession'),
   unarchiveSession: call('unarchiveSession'),
+  repoInfo: call('repoInfo'),
+  createWorktree: call('createWorktree'),
+  cancelWorktree: call('cancelWorktree'),
+  attachWorktreeSession: call('attachWorktreeSession'),
   // Sandboxed renderers no longer get File.path; Electron's webUtils gives the real path.
   pathForFile: (file) => webUtils.getPathForFile(file),
   onHost(cb) {

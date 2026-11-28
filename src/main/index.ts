@@ -29,6 +29,8 @@ import { AgyCli } from './agy/agy-cli'
 import { AppSettingsStore } from './app-settings'
 import { HostServices, isHostMethod } from './host-services'
 import { GitService, isGitMethod } from './git/git-service'
+import { WorktreeStore } from './git/worktree'
+import { WorktreeService, isWorktreeMethod } from './git/worktree-service'
 import { UsageLog } from './usage-log'
 import { holdUntilDone, shouldNotify } from './notify'
 import { openLoginWindow } from './login-window'
@@ -50,6 +52,7 @@ let sessionConfig: SessionConfigStore | null = null
 let host: HostServices | null = null
 let usageLog: UsageLog | null = null
 let git: GitService | null = null
+let worktrees: WorktreeService | null = null
 let archive: SessionArchive | null = null
 let archived: ArchivedSessions | null = null
 /** agy's working dir: desktop conversations without a project report it as their cwd. */
@@ -200,11 +203,24 @@ async function boot(): Promise<void> {
       mainWindow.focus()
     }
   })
+  const worktreeStore = new WorktreeStore(join(app.getPath('userData'), 'worktrees.json'))
+  worktrees = new WorktreeService({
+    store: worktreeStore,
+    settings: () => {
+      const g = settings.get().git
+      return { branchPrefix: g.branchPrefix, worktreeRoot: g.worktreeRoot }
+    },
+    emptyHooksDir: join(app.getPath('userData'), 'empty-hooks'),
+    broadcast: (e) => {
+      if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(IPC.host, e)
+    }
+  })
   git = new GitService({
     file: join(app.getPath('userData'), 'session-git.json'),
     broadcast: (e) => {
       if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(IPC.host, e)
     },
+    worktrees: worktreeStore,
     shell: {
       showItemInFolder: (p) => shell.showItemInFolder(p),
       openPath: (p) => shell.openPath(p)
@@ -277,6 +293,12 @@ async function dispatch(method: string, args: unknown[]): Promise<unknown> {
     const g = git as unknown as Record<string, (...a: unknown[]) => unknown>
     return g[method](...args)
   }
+  if (isWorktreeMethod(method)) {
+    if (!worktrees) await agentReady.catch(() => {}) // created early in boot
+    if (!worktrees) throw new Error('Not ready')
+    const w = worktrees as unknown as Record<string, (...a: unknown[]) => unknown>
+    return w[method](...args)
+  }
   if (isArchiveMethod(method)) {
     if (!archive) await agentReady.catch(() => {}) // created early in boot
     if (!archive) throw new Error('Not ready')
@@ -297,7 +319,10 @@ async function dispatch(method: string, args: unknown[]): Promise<unknown> {
   if ((method === 'newSession' || method === 'loadSession') && args.length > 0) {
     const sessionId = method === 'newSession' ? (result as SessionInit).sessionId : args[0]
     const cwd = method === 'newSession' ? args[0] : args[1]
-    if (typeof sessionId === 'string' && typeof cwd === 'string') git?.noteSession(sessionId, cwd)
+    if (typeof sessionId === 'string' && typeof cwd === 'string') {
+      git?.noteSession(sessionId, cwd)
+      worktrees?.touch(cwd)
+    }
   }
   return result
 }

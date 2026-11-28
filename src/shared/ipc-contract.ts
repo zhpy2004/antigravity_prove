@@ -7,7 +7,9 @@ import type {
   DiffRequest,
   DiffResult,
   GhStatus,
-  PrInfo
+  PrInfo,
+  RepoState,
+  WorktreeStep
 } from './git-types'
 import type {
   AgentInfo,
@@ -36,6 +38,15 @@ export type HostBroadcast =
   | { type: 'pr'; sessionId: string; pr: PrInfo }
   /** Archive state changed: the sidebar re-reads the session list. */
   | { type: 'sessions' }
+  /** Progress of a worktree being created for a new session. */
+  | {
+      type: 'worktree'
+      id: string
+      step: WorktreeStep
+      state: 'running' | 'done' | 'failed' | 'cancelled'
+      error?: string
+      truncated?: boolean
+    }
 
 export type AgyMethod =
   | 'newSession'
@@ -76,6 +87,10 @@ export type AgyMethod =
   | 'openPath'
   | 'archiveSession'
   | 'unarchiveSession'
+  | 'repoInfo'
+  | 'createWorktree'
+  | 'cancelWorktree'
+  | 'attachWorktreeSession'
 
 const METHODS: ReadonlySet<string> = new Set<AgyMethod>([
   'newSession',
@@ -115,7 +130,11 @@ const METHODS: ReadonlySet<string> = new Set<AgyMethod>([
   'revealPath',
   'openPath',
   'archiveSession',
-  'unarchiveSession'
+  'unarchiveSession',
+  'repoInfo',
+  'createWorktree',
+  'cancelWorktree',
+  'attachWorktreeSession'
 ])
 
 /** The main process dispatches only these names, so the renderer can't reach arbitrary properties. */
@@ -204,6 +223,22 @@ export interface AgyApi {
     { ok: true } | { ok: false; reason: 'running' } | { ok: false; reason: 'dirty'; files: number }
   >
   unarchiveSession(sessionId: string): Promise<void>
+  /** Repo state of a folder plus its branches (`branches` is null when it is not a repo). */
+  repoInfo(
+    folder: string
+  ): Promise<{ repo: RepoState; defaultBranch: string | null; branches: BranchList | null }>
+  /**
+   * Creates a worktree for a new session (progress arrives as `worktree` broadcasts). Rejects on
+   * failure or cancel, after the half-made directory and branch are removed.
+   */
+  createWorktree(o: {
+    folder: string
+    sourceBranch: string
+    firstMessage: string
+  }): Promise<{ id: string; cwd: string }>
+  cancelWorktree(id: string): Promise<void>
+  /** Records which session runs in the worktree. */
+  attachWorktreeSession(id: string, sessionId: string): Promise<void>
   /** Local path of a dropped file (preload only, no IPC). */
   pathForFile(file: File): string
   onHost(cb: (e: HostBroadcast) => void): () => void

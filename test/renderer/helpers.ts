@@ -94,6 +94,14 @@ export function fakeApi(): AgyApi & { [K in keyof AgyApi]: ReturnType<typeof vi.
     openPath: vi.fn(async () => {}),
     archiveSession: vi.fn(async () => ({ ok: true as const })),
     unarchiveSession: vi.fn(async () => {}),
+    repoInfo: vi.fn(async () => ({
+      repo: { kind: 'not_repo' as const },
+      defaultBranch: null,
+      branches: null
+    })),
+    createWorktree: vi.fn(async () => ({ id: 'wt1', cwd: 'C:\\wt\\wt1' })),
+    cancelWorktree: vi.fn(async () => {}),
+    attachWorktreeSession: vi.fn(async () => {}),
     pathForFile: vi.fn((f: File) => `C:\\drop\\${f.name}`),
     onHost: vi.fn(() => () => {})
   } as never

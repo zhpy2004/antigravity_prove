@@ -39,7 +39,11 @@ test('whitelisted methods pass', () => {
     'revealPath',
     'openPath',
     'archiveSession',
-    'unarchiveSession'
+    'unarchiveSession',
+    'repoInfo',
+    'createWorktree',
+    'cancelWorktree',
+    'attachWorktreeSession'
   ])
     expect(isAgyMethod(m)).toBe(true)
 })

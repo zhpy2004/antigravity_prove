@@ -331,6 +331,14 @@ const api: AgyApi = {
     return { ok: true as const }
   },
   unarchiveSession: ok,
+  async repoInfo() {
+    return { repo: { kind: 'not_repo' as const }, defaultBranch: null, branches: null }
+  },
+  async createWorktree() {
+    return { id: 'preview', cwd: 'E:\\demo-workspace' }
+  },
+  cancelWorktree: ok,
+  attachWorktreeSession: ok,
   async searchFiles() {
     return ['src/parser.ts', 'src/tokenizer.ts']
   },
