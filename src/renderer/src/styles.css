@@ -2593,3 +2593,8 @@ body.resizing .diff-resize {
   color: var(--muted);
   font-size: 11.5px;
 }
+.composer-notice {
+  color: var(--muted);
+  font-size: 12.5px;
+  padding: 0 16px 4px;
+}

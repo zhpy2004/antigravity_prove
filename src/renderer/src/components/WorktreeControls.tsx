@@ -72,8 +72,7 @@ export function WorktreeProgress({
 }: {
   step: WorktreeStep | null
   truncated: boolean
-  /** Undefined until the worktree id is known (the first progress broadcast). */
-  onStop?: () => void
+  onStop: () => void
 }): React.JSX.Element {
   const { t } = useI18n()
   return (
@@ -82,7 +81,7 @@ export function WorktreeProgress({
         {step ? t(STEP_TEXT[step]) : t('worktreeStepCheck')}
       </span>
       {truncated && <span className="worktree-note">{t('worktreeTruncated')}</span>}
-      <button type="button" className="worktree-stop" disabled={!onStop} onClick={onStop}>
+      <button type="button" className="worktree-stop" onClick={onStop}>
         {t('worktreeStop')}
       </button>
     </div>

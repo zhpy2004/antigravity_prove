@@ -3,13 +3,30 @@ import type { AgyApi } from '../../../shared/ipc-contract'
 import type { HostState } from '../host-store'
 import { useI18n } from '../i18n'
 
+/** Same rule the settings file applies (anything else is silently reset), plus git ref basics. */
+const validPrefix = (v: string): boolean =>
+  /^[A-Za-z0-9._-]{1,30}$/.test(v) &&
+  !/^[.-]/.test(v) &&
+  !v.includes('..') &&
+  !/(\.lock|\.)$/.test(v)
+
 /** Git preferences: branch prefix for worktree branches, and where worktrees are made. */
 export function GitSection({ host, api }: { host: HostState; api: AgyApi }): React.JSX.Element {
   const { t } = useI18n()
   const { git } = host.settings
-  const save = (p: Partial<typeof git>): void => void host.updateSettings({ git: { ...git, ...p } })
+  const [error, setError] = useState<string | null>(null)
+  // Only the changed key is sent: the host merges it into what is stored, so a stale
+  // snapshot here can never overwrite other git settings (e.g. the per-repo switches).
+  const save = (p: Partial<typeof git>): void => {
+    setError(null)
+    host.updateSettings({ git: p }).catch((e: unknown) => {
+      setError(e instanceof Error ? e.message : String(e))
+      setPrefix(host.settings.git.branchPrefix)
+    })
+  }
   // Typed text is kept locally: the saved value comes back asynchronously.
   const [prefix, setPrefix] = useState(git.branchPrefix)
+  const [invalid, setInvalid] = useState(false)
   const custom = git.worktreeRoot !== null
 
   const pickCustom = async (): Promise<void> => {
@@ -28,12 +45,28 @@ export function GitSection({ host, api }: { host: HostState; api: AgyApi }): Rea
           aria-label={t('branchPrefix')}
           spellCheck={false}
           value={prefix}
+          aria-invalid={invalid}
           onChange={(e) => {
             setPrefix(e.target.value)
-            save({ branchPrefix: e.target.value })
+            setInvalid(false)
+          }}
+          onBlur={() => {
+            if (prefix === git.branchPrefix) return
+            if (!validPrefix(prefix)) setInvalid(true)
+            else save({ branchPrefix: prefix })
           }}
         />
       </label>
+      {invalid && (
+        <p className="composer-error" role="alert">
+          {t('branchPrefixInvalid')}
+        </p>
+      )}
+      {error && (
+        <p className="composer-error" role="alert">
+          {error}
+        </p>
+      )}
       <label className="settings-row">
         <span className="settings-label">{t('worktreeLocation')}</span>
         <select

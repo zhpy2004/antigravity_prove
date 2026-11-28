@@ -158,21 +158,46 @@ test('session card shows the current branch for a repo session', () => {
   expect(within(card).queryByText('Worktree')).toBeNull()
 })
 
-test('session card marks a worktree session and shows its source branch', () => {
+test('session card marks a ready worktree session and shows its recorded source branch', () => {
   render(
     <SessionRail
       view={turn1View()}
       api={fakeApi()}
-      summary={repoSummary(
-        'C:\\work\\proj\\.agy\\worktrees\\x',
-        'C:\\work\\proj\\.git',
-        'agy/x',
-        'main'
-      )}
+      summary={repoSummary('C:/wt/x', 'D:/elsewhere/.git', 'agy/x', 'other-compare-base')}
+      row={{ sessionId: 's1', worktree: 'ready', sourceBranch: 'main', branch: 'agy/x' }}
     />
   )
   const card = screen.getByRole('region', { name: 'Session' })
   expect(within(card).getByText('agy/x')).toBeInTheDocument()
   expect(within(card).getByText('Worktree')).toBeInTheDocument()
   expect(within(card).getByText('main')).toBeInTheDocument()
+  expect(within(card).queryByText('other-compare-base')).toBeNull()
+})
+
+test('a repo whose git dir is elsewhere (not a worktree) gets no Worktree badge', () => {
+  render(
+    <SessionRail
+      view={turn1View()}
+      api={fakeApi()}
+      summary={repoSummary('C:/work/proj', 'D:/gitdirs/proj', 'dev', 'main')}
+      row={{ sessionId: 's1' }}
+    />
+  )
+  const card = screen.getByRole('region', { name: 'Session' })
+  expect(within(card).getByText('dev')).toBeInTheDocument()
+  expect(within(card).queryByText('Worktree')).toBeNull()
+  expect(within(card).queryByText('Source branch')).toBeNull()
+})
+
+test('a removed worktree session says it was cleaned up', () => {
+  render(
+    <SessionRail
+      view={turn1View()}
+      api={fakeApi()}
+      row={{ sessionId: 's1', worktree: 'removed', sourceBranch: 'main' }}
+    />
+  )
+  const card = screen.getByRole('region', { name: 'Session' })
+  expect(within(card).getByText('worktree cleaned up')).toBeInTheDocument()
+  expect(within(card).queryByText('Worktree', { selector: '.fact-badge' })).toBeNull()
 })

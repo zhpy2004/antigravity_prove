@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import type { AgyCliCommand, AgyCliResult } from '../../shared/agy-cli-data'
-import { DEFAULT_SETTINGS, type AppSettings } from '../../shared/app-settings'
+import { DEFAULT_SETTINGS, type AppSettings, type SettingsPatch } from '../../shared/app-settings'
 import type { AgyApi } from '../../shared/ipc-contract'
 import type { AgentInfo } from '../../shared/types'
 
@@ -8,7 +8,7 @@ export interface HostState {
   settings: AppSettings
   /** The settings file has been read (before that `settings` are the defaults). */
   loaded: boolean
-  updateSettings(patch: Partial<AppSettings>): Promise<void>
+  updateSettings(patch: SettingsPatch): Promise<void>
   agent: { info: AgentInfo | null; loggedOut: boolean }
   /** Latest result per read-only agy command. */
   cli: Partial<Record<AgyCliCommand, AgyCliResult>>
@@ -95,7 +95,7 @@ export function useHost(api: AgyApi): HostState {
   }, [api])
 
   const updateSettings = useCallback(
-    async (patch: Partial<AppSettings>) => setSettings(await api.updateSettings(patch)),
+    async (patch: SettingsPatch) => setSettings(await api.updateSettings(patch)),
     [api]
   )
   const refreshCli = useCallback(

@@ -103,6 +103,8 @@ export interface SessionSummary {
   /** Worktree sessions: the folder the worktree was made from, its branch and state. */
   originFolder?: string
   branch?: string
+  /** The branch the worktree was started from. */
+  sourceBranch?: string
   worktree?: 'ready' | 'removed'
 }
 export interface McpServerSpec {

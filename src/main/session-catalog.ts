@@ -89,6 +89,7 @@ export function annotateSessions(
     if (wt && wt.status !== 'failed') {
       out.originFolder = wt.originFolder
       out.branch = wt.branch
+      out.sourceBranch = wt.sourceBranch
       out.worktree = wt.status === 'removed' ? 'removed' : 'ready'
     }
     return out

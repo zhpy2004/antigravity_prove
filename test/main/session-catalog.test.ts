@@ -104,6 +104,7 @@ test('annotateSessions marks archived sessions and worktree sessions', () => {
   const wt = {
     originFolder: 'E:/proj',
     branch: 'feat',
+    sourceBranch: 'main',
     status: 'ready'
   } as WorktreeRecord
   const list: SessionSummary[] = [
@@ -119,6 +120,7 @@ test('annotateSessions marks archived sessions and worktree sessions', () => {
     archivedAt: 42,
     originFolder: 'E:/proj',
     branch: 'feat',
+    sourceBranch: 'main',
     worktree: 'ready'
   })
   expect(out[1]).toEqual({ sessionId: 'b', cwd: 'E:/proj' })

@@ -1,5 +1,5 @@
 import type { AgyCliCommand, AgyCliResult } from './agy-cli-data'
-import type { AppSettings } from './app-settings'
+import type { AppSettings, SettingsPatch } from './app-settings'
 import type { UsageEntry } from './usage-summary'
 import type {
   BranchList,
@@ -164,7 +164,7 @@ export interface AgyApi {
   restartAgent(): Promise<void>
   onEvent(cb: (e: ManagerEvent) => void): () => void
   getSettings(): Promise<AppSettings>
-  updateSettings(patch: Partial<AppSettings>): Promise<AppSettings>
+  updateSettings(patch: SettingsPatch): Promise<AppSettings>
   agentInfo(): Promise<{ info: AgentInfo | null; loggedOut: boolean }>
   /** agy's read-only slash commands (no agent turn, no quota). */
   agyCli(cmd: AgyCliCommand, force?: boolean): Promise<AgyCliResult>
@@ -235,6 +235,8 @@ export interface AgyApi {
     folder: string
     sourceBranch: string
     firstMessage: string
+    /** Renderer-chosen id (8-64 of A-Za-z0-9-): the worktree id and the id on its progress broadcasts. */
+    requestId?: string
   }): Promise<{ id: string; cwd: string }>
   cancelWorktree(id: string): Promise<void>
   /** Records which session runs in the worktree. */

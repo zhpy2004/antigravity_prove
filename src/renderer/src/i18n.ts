@@ -261,6 +261,8 @@ const en = {
   branchLabel: 'Branch',
   secGit: 'Git',
   branchPrefix: 'Branch prefix',
+  branchPrefixInvalid:
+    'Use 1-30 letters, digits, dots, dashes or underscores (not starting with . or -).',
   worktreeLocation: 'Worktree location',
   worktreeInProject: 'Inside the project',
   worktreeCustom: 'Custom folder',
@@ -618,6 +620,7 @@ const zh: Record<MessageKey, string> = {
   branchLabel: '分支',
   secGit: 'Git',
   branchPrefix: '分支前缀',
+  branchPrefixInvalid: '1-30 个字母、数字、点、短横线或下划线，不能以 . 或 - 开头。',
   worktreeLocation: 'Worktree 位置',
   worktreeInProject: '项目内',
   worktreeCustom: '自定义文件夹',

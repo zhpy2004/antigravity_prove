@@ -136,6 +136,7 @@ export function Sidebar({
   activeId,
   openIds = [],
   onOpen,
+  onList,
   onActivate,
   onSelect,
   onNew,
@@ -151,6 +152,8 @@ export function Sidebar({
   /** Sessions already open in this window: clicking them only switches to them. */
   openIds?: string[]
   onOpen: (init: SessionInit, cwd: string) => void
+  /** Receives every list this sidebar loads (the right rail reads worktree info from it). */
+  onList?: (list: SessionSummary[]) => void
   onActivate?: (id: string) => void
   /** When given, the parent owns opening/loading (instant open + loading state). */
   onSelect?: (s: SessionSummary) => void
@@ -222,6 +225,10 @@ export function Sidebar({
       live = false
     }
   }, [api, refreshKey])
+
+  useEffect(() => {
+    onList?.(sessions)
+  }, [onList, sessions])
 
   // Archive changes (from any window) re-read the list.
   useEffect(

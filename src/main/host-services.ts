@@ -4,7 +4,7 @@ import { searchFiles } from './file-search'
 import type { AgyCli } from './agy/agy-cli'
 import type { AppSettingsStore } from './app-settings'
 import type { AgyCliCommand, AgyCliResult } from '../shared/agy-cli-data'
-import type { AppSettings } from '../shared/app-settings'
+import type { AppSettings, SettingsPatch } from '../shared/app-settings'
 import type { HostBroadcast } from '../shared/ipc-contract'
 import type { AgentInfo, Attachment, ManagerEvent, Tier } from '../shared/types'
 import type { UsageEntry } from '../shared/usage-summary'
@@ -76,7 +76,7 @@ export class HostServices {
     return this.d.settings.get()
   }
 
-  updateSettings(patch: Partial<AppSettings>): AppSettings {
+  updateSettings(patch: SettingsPatch): AppSettings {
     const before = this.d.settings.get().theme
     const settings = this.d.settings.patch(patch)
     if (patch.theme !== undefined || settings.theme !== before) this.d.applyTheme(settings.theme)

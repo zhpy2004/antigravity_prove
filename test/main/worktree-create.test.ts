@@ -488,6 +488,56 @@ describe('WorktreeService', () => {
     await expect(service.attachWorktreeSession('nope', 's')).rejects.toThrow()
   })
 
+  it('uses the renderer request id for the record and every broadcast', async () => {
+    const r = repo()
+    const { service, store, events, folder } = svc(r)
+    const res = await service.createWorktree({
+      folder,
+      sourceBranch: 'main',
+      firstMessage: 'x',
+      requestId: 'req-12345678'
+    })
+    expect(res.id).toBe('req-12345678')
+    expect(store.byId('req-12345678')?.status).toBe('ready')
+    expect(events.every((e) => e.type === 'worktree' && e.id === 'req-12345678')).toBe(true)
+    for (const requestId of ['short', 'has space 123456', '../../../etc/passwd', 'a'.repeat(65)])
+      await expect(
+        service.createWorktree({ folder, sourceBranch: 'main', firstMessage: 'x', requestId })
+      ).rejects.toThrow(/invalid request id/)
+    await expect(
+      service.createWorktree({
+        folder,
+        sourceBranch: 'main',
+        firstMessage: 'x',
+        requestId: 'req-12345678'
+      })
+    ).rejects.toThrow(/already in use/)
+  })
+
+  it('a cancel that arrives before the create registered still stops it', async () => {
+    const r = repo()
+    const { service, store, folder } = svc(r)
+    const p = service.createWorktree({
+      folder,
+      sourceBranch: 'main',
+      firstMessage: 'x',
+      requestId: 'req-87654321'
+    })
+    void service.cancelWorktree('req-87654321') // right after the call, before its first await resolves
+    await expect(p).rejects.toMatchObject({ code: 'cancelled' })
+    expect(store.all().filter((x) => x.status === 'ready')).toEqual([])
+    const early = svc(r)
+    await early.service.cancelWorktree('req-11112222') // before the create is even called
+    await expect(
+      early.service.createWorktree({
+        folder,
+        sourceBranch: 'main',
+        firstMessage: 'x',
+        requestId: 'req-11112222'
+      })
+    ).rejects.toMatchObject({ code: 'cancelled' })
+  })
+
   it('reports a failure and rejects invalid input', async () => {
     const r = repo()
     const { service, events, folder } = svc(r)

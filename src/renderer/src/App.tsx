@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import type { AgyApi } from '../../shared/ipc-contract'
 import { folderName } from '../../shared/paths'
-import type { ConfigOption } from '../../shared/types'
+import type { ConfigOption, SessionSummary } from '../../shared/types'
 import { Chat } from './components/Chat'
 import { DiffPane } from './components/diff/DiffPane'
 import { Composer } from './components/Composer'
@@ -88,6 +88,8 @@ function Shell({ api, host }: { api: AgyApi; host: HostState }): React.JSX.Eleme
   // "New session in <folder>": the welcome screen is re-mounted with that folder chosen.
   const [welcome, setWelcome] = useState<{ key: number; folder?: string }>({ key: 0 })
   const [listVersion, setListVersion] = useState(0)
+  // The sidebar's session list: the rail reads the active session's worktree annotation from it.
+  const [rows, setRows] = useState<SessionSummary[]>([])
   // Mode/model option lists for the welcome screen: from any open session, else the last cached.
   const [cachedOptions] = useState<ConfigOption[]>(() => {
     try {
@@ -207,6 +209,7 @@ function Shell({ api, host }: { api: AgyApi; host: HostState }): React.JSX.Eleme
             openIds={s.open}
             views={s.views}
             onOpen={s.openSession}
+            onList={setRows}
             onActivate={(id) => {
               setPage('chat')
               s.setActive(id)
@@ -327,6 +330,7 @@ function Shell({ api, host }: { api: AgyApi; host: HostState }): React.JSX.Eleme
             summary={summary}
             onOpenDiff={openDiff}
             pr={pr.state?.pr ?? null}
+            row={rows.find((r) => r.sessionId === view.sessionId)}
           />
         )}
       </div>

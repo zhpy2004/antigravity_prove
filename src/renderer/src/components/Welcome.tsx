@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from 'react'
-import type { AppSettings } from '../../../shared/app-settings'
 import type { RepoState, BranchList, WorktreeStep } from '../../../shared/git-types'
 import type { AgyApi } from '../../../shared/ipc-contract'
 import { folderName, normalizeCwd } from '../../../shared/paths'
@@ -146,28 +145,37 @@ export function Welcome({
   const savePref = (next: { on: boolean; source: string }): void => {
     if (!repoRoot) return
     setLocalPrefs((p) => ({ ...p, [repoRoot]: next }))
-    void api.updateSettings({
-      git: { worktreeByRepo: { [repoRoot]: next } }
-    } as unknown as Partial<AppSettings>)
+    // Only the changed key is sent, so nothing else in the settings file is overwritten.
+    api.updateSettings({ git: { worktreeByRepo: { [repoRoot]: next } } }).catch((e: unknown) => {
+      // Not saved: show what is actually in effect again.
+      setLocalPrefs((p) => {
+        const rest = { ...p }
+        delete rest[repoRoot]
+        return rest
+      })
+      setError(e instanceof Error ? e.message : String(e))
+    })
   }
-  // Progress of the worktree being created. Broadcasts carry only the worktree id, which
-  // this window learns from the first one (one create runs at a time from here).
+  // Progress of the worktree being created. This window picks the id (`requestId`), so only
+  // broadcasts for its own create are shown and Stop can address it before any broadcast.
   const [wt, setWt] = useState<{
-    id: string | null
+    id: string
     step: WorktreeStep | null
     truncated: boolean
   } | null>(null)
-  const wtRun = useRef<{ id: string | null; error?: string; stopped: boolean } | null>(null)
+  const wtRun = useRef<{ id: string; error?: string; stopped: boolean } | null>(null)
+  // A worktree that was created but whose session was not: the next send reuses it.
+  const madeRef = useRef<{ id: string; cwd: string; folder: string; source: string } | null>(null)
+  const [notice, setNotice] = useState<string | null>(null)
   useEffect(
     () =>
       api.onHost((e) => {
         const run = wtRun.current
         if (e.type !== 'worktree' || !run) return
-        if (run.id === null) run.id = e.id
-        else if (run.id !== e.id) return
+        if (run.id !== e.id) return
         if (e.state === 'failed' && e.error) run.error = e.error
         setWt((w) => ({
-          id: e.id,
+          id: run.id,
           step: e.step,
           truncated: !!(w?.truncated || e.truncated)
         }))
@@ -213,6 +221,7 @@ export function Welcome({
     const files = att.items
     if ((!message.trim() && files.length === 0) || busy) return
     setError(null)
+    setNotice(null)
     const cwd = folder ?? (await choose())
     if (!cwd) return // picker cancelled: keep the draft
     setBusy(true)
@@ -220,29 +229,47 @@ export function Welcome({
       let sessionCwd = cwd
       let worktreeId: string | null = null
       if (wtOn && repoRoot) {
-        wtRun.current = { id: null, stopped: false }
-        setWt({ id: null, step: null, truncated: false })
-        try {
-          const made = await api.createWorktree({
-            folder: cwd,
-            sourceBranch: wtSource,
-            firstMessage: message
-          })
-          worktreeId = made.id
-          sessionCwd = made.cwd
-        } catch (e) {
-          const run = wtRun.current
-          if (!run?.stopped) {
-            setError(run?.error ?? (e instanceof Error ? e.message : String(e)))
+        let made = madeRef.current
+        // Reuse only for the same folder and source branch; anything else starts afresh.
+        if (made && (made.folder !== cwd || made.source !== wtSource)) made = null
+        if (!made) {
+          const requestId = globalThis.crypto.randomUUID()
+          wtRun.current = { id: requestId, stopped: false }
+          setWt({ id: requestId, step: null, truncated: false })
+          try {
+            const r = await api.createWorktree({
+              folder: cwd,
+              sourceBranch: wtSource,
+              firstMessage: message,
+              requestId
+            })
+            made = { ...r, folder: cwd, source: wtSource }
+            madeRef.current = made
+          } catch (e) {
+            const run = wtRun.current
+            if (!run?.stopped) {
+              setError(run?.error ?? (e instanceof Error ? e.message : String(e)))
+            }
+            return
+          } finally {
+            setWt(null)
           }
-          return
-        } finally {
-          wtRun.current = null
-          setWt(null)
+          // Stop pressed just as it finished: keep the worktree for the next send, make no session.
+          if (wtRun.current?.stopped) return
         }
+        worktreeId = made.id
+        sessionCwd = made.cwd
       }
       const created = await api.newSession(sessionCwd)
-      if (worktreeId) await api.attachWorktreeSession(worktreeId, created.sessionId)
+      if (worktreeId) {
+        try {
+          await api.attachWorktreeSession(worktreeId, created.sessionId)
+        } catch (e) {
+          // The session exists and works; only the link to its worktree record is missing.
+          setNotice(e instanceof Error ? e.message : String(e))
+        }
+      }
+      madeRef.current = null
       writeStorage(LAST_FOLDER, cwd)
       // Apply the chosen mode / model / thinking level before the first message.
       let options = created.configOptions
@@ -264,6 +291,7 @@ export function Welcome({
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
     } finally {
+      wtRun.current = null
       setBusy(false)
     }
   }
@@ -367,15 +395,16 @@ export function Welcome({
             <WorktreeProgress
               step={wt.step}
               truncated={wt.truncated}
-              onStop={
-                wt.id
-                  ? () => {
-                      if (wtRun.current) wtRun.current.stopped = true
-                      void api.cancelWorktree(wt.id as string)
-                    }
-                  : undefined
-              }
+              onStop={() => {
+                if (wtRun.current) wtRun.current.stopped = true
+                void api.cancelWorktree(wt.id)
+              }}
             />
+          )}
+          {notice && (
+            <div className="composer-notice" role="note">
+              {notice}
+            </div>
           )}
           {error && (
             <div className="composer-error" role="alert">

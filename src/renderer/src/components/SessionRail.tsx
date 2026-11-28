@@ -1,6 +1,6 @@
 import type { AgyApi } from '../../../shared/ipc-contract'
 import type { ChangesSummary, PrInfo } from '../../../shared/git-types'
-import type { SessionView } from '../../../shared/types'
+import type { SessionSummary, SessionView } from '../../../shared/types'
 import { ChangesCard } from './ChangesCard'
 import { ContextCard } from './ContextCard'
 import { FilesCard, SessionCard } from './RailCards'
@@ -15,7 +15,8 @@ export function SessionRail({
   api,
   summary = null,
   onOpenDiff = () => {},
-  pr = null
+  pr = null,
+  row
 }: {
   view: SessionView
   api: AgyApi
@@ -23,12 +24,14 @@ export function SessionRail({
   onOpenDiff?: (path?: string) => void
   /** The PR bound to the session's branch, shown at the bottom of the Changes card. */
   pr?: PrInfo | null
+  /** The session's sidebar row (worktree annotation). */
+  row?: SessionSummary
 }): React.JSX.Element {
   const { t } = useI18n()
   return (
     <aside className="rail" aria-label={t('sessionRail')}>
       <ContextCard usage={view.usage} sessionId={view.sessionId} api={api} />
-      <SessionCard view={view} summary={summary} />
+      <SessionCard view={view} summary={summary} row={row} />
       <FilesCard view={view} />
       <ChangesCard view={view} summary={summary} onOpenDiff={onOpenDiff} pr={pr} api={api} />
     </aside>

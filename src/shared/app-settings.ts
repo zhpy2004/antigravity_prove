@@ -119,9 +119,14 @@ function isTier(v: unknown): v is Tier & { seenAt: number } {
   return !!t && typeof t.name === 'string' && typeof t.seenAt === 'number'
 }
 
+/** A settings update: top-level fields optional, and `git` may carry only the keys that changed. */
+export type SettingsPatch = Omit<Partial<AppSettings>, 'git'> & {
+  git?: Partial<AppSettings['git']>
+}
+
 /** Patch semantics: top-level fields replace, `newSession`, `notifications`, `diff` and `git` merge
  * (`git.worktreeByRepo` per repo key). */
-export function mergeSettings(base: AppSettings, patch: Partial<AppSettings>): AppSettings {
+export function mergeSettings(base: AppSettings, patch: SettingsPatch): AppSettings {
   return normalizeSettings({
     ...base,
     ...patch,

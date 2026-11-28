@@ -18,6 +18,7 @@ export const isWorktreeMethod = (m: string): m is WorktreeMethod =>
   (WORKTREE_METHODS as readonly string[]).includes(m)
 
 const MAX_MESSAGE = 4000
+const REQUEST_ID = /^[A-Za-z0-9-]{8,64}$/
 
 function str(v: unknown, what: string): string {
   if (typeof v !== 'string' || v === '' || v.includes('\0'))
@@ -38,6 +39,8 @@ export interface WorktreeServiceDeps {
 export class WorktreeService {
   private running = new Map<string, AbortController>()
   private busyRepos = new Set<string>()
+  /** Cancels that arrived before their create registered (consumed by that create). */
+  private earlyCancels = new Set<string>()
 
   constructor(private readonly d: WorktreeServiceDeps) {}
 
@@ -57,7 +60,33 @@ export class WorktreeService {
     folder: string
     sourceBranch: string
     firstMessage: string
+    /** Renderer-chosen id: the record id and the id on every progress broadcast. */
+    requestId?: string
   }): Promise<{ id: string; cwd: string }> {
+    const id = o?.requestId === undefined ? randomUUID() : o.requestId
+    if (typeof id !== 'string' || !REQUEST_ID.test(id))
+      throw new GitError('denied', 'invalid request id')
+    if (this.running.has(id) || this.d.store.byId(id))
+      throw new GitError('denied', 'request id already in use')
+    // Registered before any await, so a Stop that arrives right away finds it.
+    const ctl = new AbortController()
+    this.running.set(id, ctl)
+    if (this.earlyCancels.delete(id)) ctl.abort()
+    let repoKey: string | null = null
+    try {
+      return await this.create(o, id, ctl, (k) => (repoKey = k))
+    } finally {
+      this.running.delete(id)
+      if (repoKey) this.busyRepos.delete(repoKey)
+    }
+  }
+
+  private async create(
+    o: { folder: string; sourceBranch: string; firstMessage: string },
+    id: string,
+    ctl: AbortController,
+    setRepoKey: (k: string) => void
+  ): Promise<{ id: string; cwd: string }> {
     const folder = str(o?.folder, 'folder')
     const sourceBranch = str(o.sourceBranch, 'source branch')
     const firstMessage =
@@ -65,15 +94,17 @@ export class WorktreeService {
     const state = await repoState(folder)
     if (state.kind !== 'repo')
       throw new GitError(state.kind === 'no_git' ? 'no_git' : 'not_repo', 'not a git repository')
+    if (ctl.signal.aborted) {
+      this.d.broadcast({ type: 'worktree', id, step: 'check', state: 'cancelled' })
+      throw new GitError('cancelled', 'worktree creation was cancelled')
+    }
     // One creation at a time per repository.
     const repoKey = state.commonDir.toLowerCase()
     if (this.busyRepos.has(repoKey))
       throw new GitError('failed', 'a worktree is already being created for this repository')
     this.busyRepos.add(repoKey)
+    setRepoKey(repoKey)
 
-    const id = randomUUID()
-    const ctl = new AbortController()
-    this.running.set(id, ctl)
     let step: WorktreeStep = 'check'
     let truncated = false
     const send = (
@@ -107,15 +138,15 @@ export class WorktreeService {
         error: e instanceof Error ? e.message : String(e)
       })
       throw e
-    } finally {
-      this.running.delete(id)
-      this.busyRepos.delete(repoKey)
     }
   }
 
   /** Stops a creation in progress; it cleans up after itself and ends as `cancelled`. */
   async cancelWorktree(id: string): Promise<void> {
-    this.running.get(str(id, 'worktree id'))?.abort()
+    const key = str(id, 'worktree id')
+    const ctl = this.running.get(key)
+    if (ctl) ctl.abort()
+    else if (REQUEST_ID.test(key) && this.earlyCancels.size < 64) this.earlyCancels.add(key)
   }
 
   async attachWorktreeSession(id: string, sessionId: string): Promise<void> {

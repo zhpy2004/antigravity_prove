@@ -3,6 +3,7 @@ import { dirname } from 'node:path'
 import {
   DEFAULT_SETTINGS,
   mergeSettings,
+  type SettingsPatch,
   normalizeSettings,
   type AppSettings
 } from '../shared/app-settings'
@@ -39,7 +40,7 @@ export class AppSettingsStore {
     return this.value
   }
 
-  patch(p: Partial<AppSettings>): AppSettings {
+  patch(p: SettingsPatch): AppSettings {
     const next = mergeSettings(this.value, p)
     fs.mkdirSync(dirname(this.file), { recursive: true })
     const tmp = `${this.file}.tmp`
