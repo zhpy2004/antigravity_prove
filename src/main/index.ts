@@ -21,6 +21,7 @@ import { SessionConfigStore } from './session-config'
 import { AgyCli } from './agy/agy-cli'
 import { AppSettingsStore } from './app-settings'
 import { HostServices, isHostMethod } from './host-services'
+import { GitService, isGitMethod } from './git/git-service'
 import { UsageLog } from './usage-log'
 import { holdUntilDone, shouldNotify } from './notify'
 import { openLoginWindow } from './login-window'
@@ -28,7 +29,7 @@ import { openLoginWindow } from './login-window'
 const heldNotifications = new Set<object>()
 import { mkdirSync } from 'fs'
 import { IPC, isAgyMethod } from '../shared/ipc-contract'
-import type { ManagerEvent } from '../shared/types'
+import type { ManagerEvent, SessionInit } from '../shared/types'
 
 let mainWindow: BrowserWindow | null = null
 let agyPath: string | null = null
@@ -41,6 +42,7 @@ let sessionConfig: SessionConfigStore | null = null
 /** Preferences, agy's read-only commands, agent info (see host-services.ts). */
 let host: HostServices | null = null
 let usageLog: UsageLog | null = null
+let git: GitService | null = null
 /** agy's working dir: desktop conversations without a project report it as their cwd. */
 let agyHome = ''
 /** Settles when agy is up (boot or restart); IPC calls wait on it instead of racing it. */
@@ -185,6 +187,16 @@ async function boot(): Promise<void> {
       mainWindow.focus()
     }
   })
+  git = new GitService({
+    file: join(app.getPath('userData'), 'session-git.json'),
+    broadcast: (e) => {
+      if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(IPC.host, e)
+    },
+    shell: {
+      showItemInFolder: (p) => shell.showItemInFolder(p),
+      openPath: (p) => shell.openPath(p)
+    }
+  })
   queue = new PromptQueue(join(app.getPath('userData'), 'queue.json'))
   queue.load()
   bridge = new HostBridgeServer((hostKey, tool, args) => {
@@ -237,10 +249,22 @@ async function dispatch(method: string, args: unknown[]): Promise<unknown> {
     const h = host as unknown as Record<string, (...a: unknown[]) => unknown>
     return h[method](...args)
   }
+  if (isGitMethod(method)) {
+    if (!git) await agentReady.catch(() => {}) // created early in boot
+    if (!git) throw new Error('Not ready')
+    const g = git as unknown as Record<string, (...a: unknown[]) => unknown>
+    return g[method](...args)
+  }
   await agentReady
   if (!manager) throw new Error('Agent is not running')
   const m = manager as unknown as Record<string, (...a: unknown[]) => unknown>
-  return m[method](...args)
+  const result = await m[method](...args)
+  if ((method === 'newSession' || method === 'loadSession') && args.length > 0) {
+    const sessionId = method === 'newSession' ? (result as SessionInit).sessionId : args[0]
+    const cwd = method === 'newSession' ? args[0] : args[1]
+    if (typeof sessionId === 'string' && typeof cwd === 'string') git?.noteSession(sessionId, cwd)
+  }
+  return result
 }
 
 /** Caption-button colours that match the renderer's title bar (see styles.css --sidebar). */

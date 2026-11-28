@@ -37,6 +37,12 @@ const api: AgyApi = {
   pickFiles: call('pickFiles'),
   searchFiles: call('searchFiles'),
   loginWithGoogle: call('loginWithGoogle'),
+  gitChanges: call('gitChanges'),
+  gitDiff: call('gitDiff'),
+  gitBranches: call('gitBranches'),
+  gitSetCompare: call('gitSetCompare'),
+  revealPath: call('revealPath'),
+  openPath: call('openPath'),
   // Sandboxed renderers no longer get File.path; Electron's webUtils gives the real path.
   pathForFile: (file) => webUtils.getPathForFile(file),
   onHost(cb) {

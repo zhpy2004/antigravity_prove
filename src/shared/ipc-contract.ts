@@ -1,6 +1,7 @@
 import type { AgyCliCommand, AgyCliResult } from './agy-cli-data'
 import type { AppSettings } from './app-settings'
 import type { UsageEntry } from './usage-summary'
+import type { BranchList, ChangesSummary, DiffRequest, DiffResult } from './git-types'
 import type {
   AgentInfo,
   AskAnswers,
@@ -54,6 +55,12 @@ export type AgyMethod =
   | 'pickFiles'
   | 'searchFiles'
   | 'loginWithGoogle'
+  | 'gitChanges'
+  | 'gitDiff'
+  | 'gitBranches'
+  | 'gitSetCompare'
+  | 'revealPath'
+  | 'openPath'
 
 const METHODS: ReadonlySet<string> = new Set<AgyMethod>([
   'newSession',
@@ -83,7 +90,13 @@ const METHODS: ReadonlySet<string> = new Set<AgyMethod>([
   'saveAttachment',
   'pickFiles',
   'searchFiles',
-  'loginWithGoogle'
+  'loginWithGoogle',
+  'gitChanges',
+  'gitDiff',
+  'gitBranches',
+  'gitSetCompare',
+  'revealPath',
+  'openPath'
 ])
 
 /** The main process dispatches only these names, so the renderer can't reach arbitrary properties. */
@@ -136,6 +149,15 @@ export interface AgyApi {
   searchFiles(cwd: string, query: string): Promise<string[]>
   /** Opens agy's own login window (`agy acp --login`) and waits for the login. */
   loginWithGoogle(): Promise<void>
+  /** Everything changed in `cwd` since the fork point from the session's compare branch. */
+  gitChanges(sessionId: string, cwd: string): Promise<ChangesSummary>
+  gitDiff(sessionId: string, cwd: string, req: DiffRequest): Promise<DiffResult>
+  gitBranches(cwd: string): Promise<BranchList>
+  /** Remembers the compare branch for the session; null restores the default. */
+  gitSetCompare(sessionId: string, branch: string | null): Promise<void>
+  /** Absolute paths inside a known session folder only; rejects otherwise. */
+  revealPath(path: string): Promise<void>
+  openPath(path: string): Promise<void>
   /** Local path of a dropped file (preload only, no IPC). */
   pathForFile(file: File): string
   onHost(cb: (e: HostBroadcast) => void): () => void

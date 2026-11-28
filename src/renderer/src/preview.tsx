@@ -296,6 +296,25 @@ const api: AgyApi = {
     return []
   },
   loginWithGoogle: ok,
+  async gitChanges() {
+    return { repo: { kind: 'not_repo' }, files: [], additions: 0, deletions: 0, dirty: false }
+  },
+  async gitDiff() {
+    return {
+      repo: { kind: 'not_repo' },
+      files: [],
+      additions: 0,
+      deletions: 0,
+      dirty: false,
+      patch: ''
+    }
+  },
+  async gitBranches() {
+    return { defaultBranch: null, local: [], remote: [] }
+  },
+  gitSetCompare: ok,
+  revealPath: ok,
+  openPath: ok,
   async searchFiles() {
     return ['src/parser.ts', 'src/tokenizer.ts']
   },

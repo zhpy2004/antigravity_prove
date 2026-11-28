@@ -65,6 +65,25 @@ export function fakeApi(): AgyApi & { [K in keyof AgyApi]: ReturnType<typeof vi.
     pickFiles: vi.fn(async () => []),
     searchFiles: vi.fn(async () => []),
     loginWithGoogle: vi.fn(async () => {}),
+    gitChanges: vi.fn(async () => ({
+      repo: { kind: 'not_repo' },
+      files: [],
+      additions: 0,
+      deletions: 0,
+      dirty: false
+    })),
+    gitDiff: vi.fn(async () => ({
+      repo: { kind: 'not_repo' },
+      files: [],
+      additions: 0,
+      deletions: 0,
+      dirty: false,
+      patch: ''
+    })),
+    gitBranches: vi.fn(async () => ({ defaultBranch: null, local: [], remote: [] })),
+    gitSetCompare: vi.fn(async () => {}),
+    revealPath: vi.fn(async () => {}),
+    openPath: vi.fn(async () => {}),
     pathForFile: vi.fn((f: File) => `C:\\drop\\${f.name}`),
     onHost: vi.fn(() => () => {})
   } as never

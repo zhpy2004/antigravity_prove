@@ -29,7 +29,13 @@ test('whitelisted methods pass', () => {
     'saveAttachment',
     'pickFiles',
     'searchFiles',
-    'loginWithGoogle'
+    'loginWithGoogle',
+    'gitChanges',
+    'gitDiff',
+    'gitBranches',
+    'gitSetCompare',
+    'revealPath',
+    'openPath'
   ])
     expect(isAgyMethod(m)).toBe(true)
 })
