@@ -12,6 +12,7 @@ import { Welcome } from './components/Welcome'
 import { nextViewMode, useSessions, type ViewMode } from './store'
 import { useI18n } from './i18n'
 import { I18nProvider } from './I18nProvider'
+import { useGitChanges } from './git-store'
 import { useHost, type HostState } from './host-store'
 import { SettingsPage, type SettingsSection } from './settings/SettingsPage'
 
@@ -113,6 +114,10 @@ function Shell({ api, host }: { api: AgyApi; host: HostState }): React.JSX.Eleme
     }
   }, [liveOptions])
   const view = s.activeId ? s.views[s.activeId] : undefined
+  // The Diff pane itself arrives in a later task; for now only its open flag (polling) is read.
+  const [diff, setDiff] = useState<{ open: boolean; focusPath?: string }>({ open: false })
+  const { summary } = useGitChanges(api, view, { paneOpen: diff.open })
+  const openDiff = useCallback((focusPath?: string): void => setDiff({ open: true, focusPath }), [])
   const runningIds = Object.values(s.views)
     .filter((v) => v.running)
     .map((v) => v.sessionId)
@@ -281,7 +286,9 @@ function Shell({ api, host }: { api: AgyApi; host: HostState }): React.JSX.Eleme
             />
           )}
         </main>
-        {view && railOpen && !inSettings && <SessionRail view={view} api={api} />}
+        {view && railOpen && !inSettings && (
+          <SessionRail view={view} api={api} summary={summary} onOpenDiff={openDiff} />
+        )}
       </div>
     </div>
   )

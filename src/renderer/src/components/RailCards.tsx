@@ -5,25 +5,38 @@ import { Icon } from './Icon'
 import { useI18n, type MessageKey } from '../i18n'
 
 /** Collapsible card in the session rail (same look as the Context card). */
-function RailCard({
+export function RailCard({
   title,
+  aside,
   children
 }: {
   title: string
+  /** Control shown on the title row, outside the collapse button (buttons cannot nest). */
+  aside?: React.ReactNode
   children: React.ReactNode
 }): React.JSX.Element {
   const [open, setOpen] = useState(true)
+  const head = (
+    <button
+      type="button"
+      className="rail-card-head"
+      aria-expanded={open}
+      onClick={() => setOpen(!open)}
+    >
+      <h4>{title}</h4>
+      <Icon name={open ? 'chevronDown' : 'chevronRight'} size={14} />
+    </button>
+  )
   return (
     <section className="rail-card" aria-label={title}>
-      <button
-        type="button"
-        className="rail-card-head"
-        aria-expanded={open}
-        onClick={() => setOpen(!open)}
-      >
-        <h4>{title}</h4>
-        <Icon name={open ? 'chevronDown' : 'chevronRight'} size={14} />
-      </button>
+      {aside ? (
+        <div className="rail-card-headrow">
+          {head}
+          {aside}
+        </div>
+      ) : (
+        head
+      )}
       {open && <div className="rail-card-body">{children}</div>}
     </section>
   )

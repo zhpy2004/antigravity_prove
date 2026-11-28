@@ -1407,6 +1407,55 @@ body.resizing .sidebar-resize {
 .file-badge.changed {
   color: var(--ok);
 }
+.rail-card-headrow {
+  display: flex;
+  align-items: center;
+  padding-right: 12px;
+  gap: 6px;
+}
+.rail-card-headrow .rail-card-head {
+  flex: 1;
+  width: auto;
+}
+.changes-totals {
+  display: flex;
+  gap: 6px;
+  font-family: var(--mono);
+  font-size: 12px;
+  padding: 2px 6px;
+  border-radius: 6px;
+}
+.changes-totals:hover,
+.change-row:hover {
+  background: var(--hover);
+}
+.changes-totals .add,
+.change-status.s-A {
+  color: var(--ok);
+}
+.changes-totals .del,
+.change-status.s-D {
+  color: var(--danger);
+}
+.rail-files li:has(.change-row) {
+  padding: 0;
+}
+.change-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 3px 4px;
+  border-radius: 6px;
+  text-align: left;
+}
+.change-status {
+  flex: none;
+  width: 12px;
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--faint);
+}
 
 @media (prefers-reduced-motion: reduce) {
   * {
