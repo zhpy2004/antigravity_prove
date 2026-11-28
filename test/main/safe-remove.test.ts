@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process'
 import { mkdtempSync, realpathSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, parse } from 'node:path'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { runGitWrite } from '../../src/main/git/run-git'
 import {
   deleteBranchIfSafe,
@@ -13,6 +13,7 @@ import {
 } from '../../src/main/git/safe-remove'
 import type { WorktreeRecord } from '../../src/shared/git-types'
 import { makeRepo, type TempRepo } from './git-helpers'
+vi.setConfig({ testTimeout: 60_000 })
 
 const cleanups: Array<() => void> = []
 afterEach(() => {

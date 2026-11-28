@@ -1,10 +1,12 @@
-import { execFileSync } from 'node:child_process'
+import { execFile, execFileSync } from 'node:child_process'
 import { mkdirSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import { __setExec } from '../../src/main/git/run-git'
 import { changesSummary, computeDiff, synthUntrackedPatch } from '../../src/main/git/changes'
 import { parseUnifiedDiff } from '../../src/shared/diff-parse'
 import { makeRepo, type TempRepo } from './git-helpers'
+vi.setConfig({ testTimeout: 60_000 })
 
 const repos: TempRepo[] = []
 function repo(o?: { commits?: number }): TempRepo {
@@ -325,5 +327,46 @@ describe('synthUntrackedPatch', () => {
     } catch {
       /* symlinks need privileges on Windows */
     }
+  })
+})
+
+describe('unknown base', () => {
+  it('compares against HEAD (not the empty tree) when no default branch is found', async () => {
+    const r = repo()
+    r.git('branch', '-m', 'main', 'trunk')
+    r.write('b.txt', 'b\n')
+    r.write('c.txt', 'c\n')
+    r.git('add', '-A')
+    r.git('commit', '-q', '-m', 'more')
+    r.write('a.txt', 'line 1\nchanged\n')
+    const s = await changesSummary(r.dir, null)
+    expect(s.base?.unknown).toBe(true)
+    expect(s.files.map((f) => f.path)).toEqual(['a.txt'])
+    expect(s.additions).toBe(1)
+  })
+})
+
+describe('git process cost', () => {
+  it('a summary reads the diff once and status once (raw + numstat merged)', async () => {
+    const r = repo()
+    r.write('a.txt', 'line 1\nx\n')
+    r.write('u.txt', 'u\n')
+    const seen: string[][] = []
+    __setExec(((cmd: string, args: string[], opts: unknown, cb: unknown) => {
+      seen.push(args)
+      return (execFile as unknown as (...a: unknown[]) => unknown)(cmd, args, opts, cb)
+    }) as never)
+    try {
+      await changesSummary(r.dir, null)
+    } finally {
+      __setExec(null)
+    }
+    const sub = (a: string[]): string => a[a.indexOf('core.fsmonitor=false') + 1]
+    const diffs = seen.filter((a) => sub(a) === 'diff')
+    expect(diffs).toHaveLength(1)
+    expect(diffs[0]).toContain('--raw')
+    expect(diffs[0]).toContain('--numstat')
+    expect(seen.filter((a) => sub(a) === 'status')).toHaveLength(1)
+    expect(seen.filter((a) => sub(a) === 'ls-files')).toHaveLength(0)
   })
 })

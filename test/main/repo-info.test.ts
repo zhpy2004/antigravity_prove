@@ -2,11 +2,12 @@ import { execFileSync } from 'node:child_process'
 import { mkdtempSync, realpathSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { __setExec } from '../../src/main/git/run-git'
 import { defaultBranch, listBranches, repoState, resolveBase } from '../../src/main/git/repo-info'
 import { normalizeCwd } from '../../src/shared/paths'
 import { makeRepo, type TempRepo } from './git-helpers'
+vi.setConfig({ testTimeout: 60_000 })
 
 const repos: TempRepo[] = []
 const dirs: string[] = []

@@ -41,9 +41,9 @@ interface SessionGit {
 const MAX_PRS = 20
 const TAG_TAIL = 500
 
-/** Executable and script types that openPath must never launch (Ruling R6). */
-const EXECUTABLE_EXT = new Set(
-  '.exe .com .bat .cmd .ps1 .psm1 .vbs .vbe .js .jse .wsf .wsh .msi .msp .scr .lnk .url .hta .cpl .reg .jar .appref-ms .pif .msc .chm .application .gadget .inf .sct .ws .wsc .scf'.split(
+/** The only file types openPath launches (Ruling R24); everything else is revealed in the folder. */
+const VIEW_EXT = new Set(
+  '.txt .md .markdown .json .jsonc .yaml .yml .toml .ini .cfg .conf .csv .tsv .log .xml .png .jpg .jpeg .gif .webp .bmp .ico .svg .pdf'.split(
     ' '
   )
 )
@@ -387,9 +387,9 @@ export class GitService {
     if (
       /[. ]$/.test(base) ||
       base.includes(':') ||
-      EXECUTABLE_EXT.has(win32.extname(base).toLowerCase())
+      !VIEW_EXT.has(win32.extname(base).toLowerCase())
     ) {
-      this.d.shell.showItemInFolder(full) // never launch programs or scripts
+      this.d.shell.showItemInFolder(full) // only known viewing types are launched
       return
     }
     const err = await this.d.shell.openPath(full)

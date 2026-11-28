@@ -78,12 +78,29 @@ interface Counts {
   binary: boolean
 }
 
-function parseNumstat(out: string): Counts[] {
+/** One `git diff --raw --numstat -z` read: raw records (`:<meta>\0<path>\0`) then numstat records. */
+function parseRawNumstat(out: string): {
+  counts: Counts[]
+  kinds: Map<string, { status: FileStatus; oldPath?: string }>
+} {
   const tok = out.split('\0')
   const res: Counts[] = []
+  const kinds = new Map<string, { status: FileStatus; oldPath?: string }>()
   for (let i = 0; i < tok.length; i++) {
     const t = tok[i]
     if (!t) continue
+    if (t[0] === ':') {
+      const code = t.slice(t.lastIndexOf(' ') + 1)
+      if (code[0] === 'R' || code[0] === 'C') {
+        kinds.set(tok[i + 2], { status: 'R', oldPath: tok[i + 1] })
+        i += 2
+      } else {
+        const status: FileStatus = code[0] === 'A' ? 'A' : code[0] === 'D' ? 'D' : 'M'
+        kinds.set(tok[i + 1], { status })
+        i += 1
+      }
+      continue
+    }
     const m = /^(-|\d+)\t(-|\d+)\t([\s\S]*)$/.exec(t)
     if (!m) continue
     const binary = m[1] === '-'
@@ -101,25 +118,19 @@ function parseNumstat(out: string): Counts[] {
     }
     res.push(c)
   }
-  return res
+  return { counts: res, kinds }
 }
 
-function parseNameStatus(out: string): Map<string, { status: FileStatus; oldPath?: string }> {
-  const tok = out.split('\0')
-  const res = new Map<string, { status: FileStatus; oldPath?: string }>()
-  for (let i = 0; i < tok.length; i++) {
-    const code = tok[i]
-    if (!code) continue
-    if (code[0] === 'R' || code[0] === 'C') {
-      res.set(tok[i + 2], { status: 'R', oldPath: tok[i + 1] })
-      i += 2
-    } else {
-      const status: FileStatus = code[0] === 'A' ? 'A' : code[0] === 'D' ? 'D' : 'M'
-      res.set(tok[i + 1], { status })
-      i += 1
-    }
+/** `git status --porcelain -z --untracked-files=all`: whether anything is changed, and the untracked paths. */
+function parseStatus(out: string): { dirty: boolean; untracked: string[] } {
+  const parts = out.split('\0').filter((p) => p !== '')
+  const untracked: string[] = []
+  for (let i = 0; i < parts.length; i++) {
+    const p = parts[i]
+    if (p.startsWith('?? ')) untracked.push(p.slice(3))
+    else if (p[0] === 'R' || p[0] === 'C' || p[1] === 'R' || p[1] === 'C') i++
   }
-  return res
+  return { dirty: parts.length > 0, untracked }
 }
 
 async function commitList(
@@ -166,27 +177,25 @@ async function compute(
   } else if (req.scope === 'uncommitted') {
     revs = [hasHead ? 'HEAD' : EMPTY_TREE]
   } else {
-    revs = [base.mergeBase ?? EMPTY_TREE]
+    // Unknown base (G2): compare with HEAD; the empty tree only when there is no commit at all.
+    revs = [base.mergeBase ?? (hasHead ? 'HEAD' : EMPTY_TREE)]
   }
   const withUntracked = req.scope !== 'commit'
 
-  const [numstat, nameStatus, patch, status, untrackedOut, commitInfo] = await Promise.all([
-    runGit(root, [...diffArgs(['--numstat', '-z'], req), ...revs, '--']),
-    runGit(root, [...diffArgs(['--name-status', '-z'], req), ...revs, '--']),
+  const [rawNumstat, patch, statusOut, commitInfo] = await Promise.all([
+    runGit(root, [...diffArgs(['--raw', '--numstat', '-z'], req), ...revs, '--']),
     withPatch
       ? runGit(root, [...diffArgs(['--no-color'], req), ...revs, '--'])
       : Promise.resolve(''),
-    runGit(root, ['status', '--porcelain']),
-    withUntracked
-      ? runGit(root, ['ls-files', '--others', '--exclude-standard', '-z'])
-      : Promise.resolve(''),
+    runGit(root, ['status', '--porcelain', '-z', '--untracked-files=all']),
     withPatch && hasHead
       ? commitList(root, base.mergeBase ? `${base.mergeBase}..HEAD` : 'HEAD')
       : Promise.resolve(null)
   ])
 
-  const kinds = parseNameStatus(nameStatus)
-  const files: FileStat[] = parseNumstat(numstat).map((c) => {
+  const { counts, kinds } = parseRawNumstat(rawNumstat)
+  const status = parseStatus(statusOut)
+  const files: FileStat[] = counts.map((c) => {
     const k = kinds.get(c.path)
     const f: FileStat = {
       path: c.path,
@@ -202,7 +211,7 @@ async function compute(
   })
 
   let fullPatch = patch
-  const untracked = untrackedOut.split('\0').filter(Boolean).sort()
+  const untracked = withUntracked ? [...status.untracked].sort() : []
   untracked.forEach((rel, i) => {
     const s = i < MAX_UNTRACKED ? synthUntrackedPatch(root, rel) : null
     files.push({
@@ -223,7 +232,7 @@ async function compute(
     files,
     additions: files.reduce((n, f) => n + f.additions, 0),
     deletions: files.reduce((n, f) => n + f.deletions, 0),
-    dirty: status.trim() !== '',
+    dirty: status.dirty,
     patch: fullPatch
   }
   if (withPatch) {

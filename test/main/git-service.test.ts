@@ -183,7 +183,7 @@ describe('GitService', () => {
     })
   })
 
-  it('openPath reveals instead of launching executables', async () => {
+  it('openPath opens only allowlisted viewing types and reveals everything else (R24)', async () => {
     const r = repo()
     const { svc, shell } = service(tmpFile())
     svc.noteSession('s1', r.dir)
@@ -197,14 +197,28 @@ describe('GitService', () => {
       'x.exe.',
       'x.exe ',
       'x.exe. ',
-      'x.bat:s'
+      'x.bat:s',
+      'run.sh',
+      'a.py',
+      'a.pyw',
+      'a.pl',
+      'a.rb',
+      'x.settingcontent-ms',
+      'm.docm',
+      'Makefile',
+      'noext',
+      'a.txt.',
+      'a.txt:s'
     ]) {
       await svc.openPath(join(r.dir, f))
       expect(shell.showItemInFolder).toHaveBeenLastCalledWith(join(r.dir, f))
     }
     expect(shell.openPath).not.toHaveBeenCalled()
-    await svc.openPath(join(r.dir, 'notes.txt'))
-    expect(shell.openPath).toHaveBeenCalledWith(join(r.dir, 'notes.txt'))
+    for (const f of ['notes.txt', 'README.MD', 'pic.PNG', 'doc.pdf', 'd.json']) {
+      shell.openPath.mockClear()
+      await svc.openPath(join(r.dir, f))
+      expect(shell.openPath).toHaveBeenCalledWith(join(r.dir, f))
+    }
   })
 
   it('gitDiff passes the request and compare choice through and shares in-flight calls', async () => {
