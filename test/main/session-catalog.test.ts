@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readdirSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
@@ -122,4 +122,21 @@ test('annotateSessions marks archived sessions and worktree sessions', () => {
     worktree: 'ready'
   })
   expect(out[1]).toEqual({ sessionId: 'b', cwd: 'E:/proj' })
+})
+
+test('ArchivedSessions: a failed write throws and leaves memory unchanged', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'arch-'))
+  const blocker = join(dir, 'file')
+  writeFileSync(blocker, 'x', 'utf8')
+  const a = new ArchivedSessions(join(blocker, 'archived.json')) // parent is a file: writes fail
+  expect(() => a.set('s1', 1)).toThrow()
+  expect(a.get('s1')).toBeUndefined()
+
+  const ok = join(dir, 'ok.json')
+  const b = new ArchivedSessions(ok)
+  b.set('s1', 1)
+  rmSync(ok)
+  mkdirSync(ok) // renaming the temp file over a directory fails
+  expect(() => b.delete('s1')).toThrow()
+  expect(b.get('s1')).toBe(1)
 })

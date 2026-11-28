@@ -233,11 +233,6 @@ export class SessionManager extends EventEmitter {
     }
   }
 
-  /** Whether this session is open in this manager. */
-  isLoaded(sessionId: string): boolean {
-    return this.sessions.has(sessionId)
-  }
-
   /** Whether a turn is in progress in the session. */
   isRunning(sessionId: string): boolean {
     return this.sessions.get(sessionId)?.running === true

@@ -119,19 +119,25 @@ export class ArchivedSessions {
     return this.map
   }
 
+  /** Disk first: a failed write throws and leaves memory unchanged. */
   set(id: string, at: number): void {
-    this.map.set(id, at)
-    this.save()
+    const next = new Map(this.map).set(id, at)
+    this.save(next)
+    this.map = next
   }
 
   delete(id: string): void {
-    if (this.map.delete(id)) this.save()
+    if (!this.map.has(id)) return
+    const next = new Map(this.map)
+    next.delete(id)
+    this.save(next)
+    this.map = next
   }
 
-  private save(): void {
+  private save(map: ReadonlyMap<string, number>): void {
     fs.mkdirSync(dirname(this.filePath), { recursive: true })
     const tmp = `${this.filePath}.tmp`
-    const items = [...this.map].map(([id, at]) => ({ id, at }))
+    const items = [...map].map(([id, at]) => ({ id, at }))
     fs.writeFileSync(tmp, JSON.stringify({ version: 1, items }), 'utf8')
     fs.renameSync(tmp, this.filePath)
   }

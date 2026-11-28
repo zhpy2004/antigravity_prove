@@ -96,3 +96,50 @@ test('a { type: "sessions" } broadcast re-reads the list', async () => {
   expect(await screen.findByRole('button', { name: /Archived \(1\)/ })).toBeTruthy()
   expect(api.listSessions).toHaveBeenCalledTimes(2)
 })
+
+test('one archive causes no list read from the click; the broadcast causes exactly one', async () => {
+  const { api, push } = setup([LIVE])
+  await screen.findByRole('button', { name: 'Alpha' })
+  await userEvent.pointer({ keys: '[MouseRight]', target: screen.getByText('Alpha') })
+  await userEvent.click(screen.getByRole('menuitem', { name: /Archive/ }))
+  expect(api.listSessions).toHaveBeenCalledTimes(1)
+  api.listSessions.mockResolvedValue([{ ...LIVE, archivedAt: 9 }])
+  await push({ type: 'sessions' })
+  expect(api.listSessions).toHaveBeenCalledTimes(2)
+})
+
+test('an older listSessions response cannot overwrite a newer one', async () => {
+  const { api, push } = setup([LIVE])
+  await screen.findByRole('button', { name: 'Alpha' })
+  let slow: (l: SessionSummary[]) => void = () => {}
+  api.listSessions.mockImplementationOnce(() => new Promise((r) => (slow = r)))
+  api.listSessions.mockResolvedValueOnce([LIVE, OLD])
+  await push({ type: 'sessions' })
+  await push({ type: 'sessions' })
+  expect(await screen.findByRole('button', { name: /Archived \(1\)/ })).toBeTruthy()
+  await act(async () => slow([LIVE]))
+  expect(screen.getByRole('button', { name: /Archived \(1\)/ })).toBeTruthy()
+})
+
+test('clicking the opener again closes its menu; Esc from a right-click menu refocuses the row', async () => {
+  setup([LIVE])
+  const more = (await screen.findAllByRole('button', { name: 'Session actions' }))[0]
+  await userEvent.click(more)
+  expect(more).toHaveAttribute('aria-expanded', 'true')
+  await userEvent.click(more)
+  expect(screen.queryByRole('menu')).toBeNull()
+  expect(more).toHaveAttribute('aria-expanded', 'false')
+  await userEvent.pointer({ keys: '[MouseRight]', target: screen.getByText('Alpha') })
+  await userEvent.keyboard('{Escape}')
+  expect(screen.getByRole('button', { name: 'Alpha' })).toHaveFocus()
+})
+
+test('a refused archive returns focus to the opener', async () => {
+  const { api } = setup([LIVE])
+  api.archiveSession.mockResolvedValue({ ok: false, reason: 'running' })
+  const more = (await screen.findAllByRole('button', { name: 'Session actions' }))[0]
+  await userEvent.click(more)
+  await userEvent.click(screen.getByRole('menuitem', { name: /Archive/ }))
+  await screen.findByRole('alert')
+  expect(more).toHaveFocus()
+})

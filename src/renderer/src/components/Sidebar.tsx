@@ -55,12 +55,15 @@ function SessionMenu({
   x,
   y,
   running,
+  opener,
   onArchive,
   onClose
 }: {
   x: number
   y: number
   running: boolean
+  /** Clicks on it are the opener's own toggle, not an outside click. */
+  opener: HTMLElement | null
   onArchive: () => void
   onClose: () => void
 }): React.JSX.Element {
@@ -78,7 +81,8 @@ function SessionMenu({
       }
     }
     const onDown = (e: MouseEvent): void => {
-      if (!el?.contains(e.target as Node)) onClose()
+      const target = e.target as Node
+      if (!el?.contains(target) && !opener?.contains(target)) onClose()
     }
     document.addEventListener('keydown', onKey, true)
     document.addEventListener('mousedown', onDown, true)
@@ -86,7 +90,7 @@ function SessionMenu({
       document.removeEventListener('keydown', onKey, true)
       document.removeEventListener('mousedown', onDown, true)
     }
-  }, [onClose])
+  }, [onClose, opener])
   return createPortal(
     <div
       ref={ref}
@@ -165,11 +169,17 @@ export function Sidebar({
   } | null>(null)
   const drag = useRef<{ x: number; width: number } | null>(null)
 
+  // Only the newest listSessions response may land.
+  const listSeq = useRef(0)
   const refresh = useCallback(async () => {
+    const seq = ++listSeq.current
     try {
-      setSessions(await api.listSessions())
+      const list = await api.listSessions()
+      if (seq !== listSeq.current) return
+      setSessions(list)
       setError(null)
     } catch (e) {
+      if (seq !== listSeq.current) return
       setError(e instanceof Error ? e.message : String(e))
     }
   }, [api])
@@ -177,15 +187,16 @@ export function Sidebar({
   // Subscribe-style effect with a cancel flag (state is only set after the await).
   useEffect(() => {
     let live = true
+    const seq = ++listSeq.current
     api.listSessions().then(
       (list) => {
-        if (!live) return
+        if (!live || seq !== listSeq.current) return
         setSessions(list)
         setError(null)
         setLoaded(true)
       },
       (e: unknown) => {
-        if (!live) return
+        if (!live || seq !== listSeq.current) return
         setError(e instanceof Error ? e.message : String(e))
         setLoaded(true)
       }
@@ -211,24 +222,24 @@ export function Sidebar({
     })
   }, [])
 
-  const archive = async (s: SessionSummary): Promise<void> => {
+  // The list is re-read by the `sessions` broadcast, not here.
+  const archive = async (s: SessionSummary, opener: HTMLElement | null): Promise<void> => {
     setMenu(null)
     try {
       const r = await api.archiveSession(s.sessionId)
       if (!r.ok) {
         if (r.reason === 'running') setError(t('archiveRunning'))
-        return
+        opener?.focus()
       }
-      void refresh()
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
+      opener?.focus()
     }
   }
 
   const unarchive = async (s: SessionSummary): Promise<void> => {
     try {
       await api.unarchiveSession(s.sessionId)
-      void refresh()
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
     }
@@ -414,7 +425,12 @@ export function Sidebar({
                       className="sidebar-row"
                       onContextMenu={(e) => {
                         e.preventDefault()
-                        setMenu({ s, x: e.clientX, y: e.clientY, opener: null })
+                        setMenu({
+                          s,
+                          x: e.clientX,
+                          y: e.clientY,
+                          opener: e.currentTarget.querySelector<HTMLElement>('.sidebar-item')
+                        })
                       }}
                     >
                       <button
@@ -444,8 +460,16 @@ export function Sidebar({
                         type="button"
                         className="icon-button item-more"
                         aria-haspopup="menu"
+                        aria-expanded={
+                          menu?.opener?.classList.contains('item-more') === true &&
+                          menu.s.sessionId === s.sessionId
+                        }
                         aria-label={t('sessionActions')}
                         onClick={(e) => {
+                          if (menu?.opener === e.currentTarget) {
+                            closeMenu()
+                            return
+                          }
                           const r = e.currentTarget.getBoundingClientRect()
                           setMenu({ s, x: r.left, y: r.bottom + 4, opener: e.currentTarget })
                         }}
@@ -504,7 +528,8 @@ export function Sidebar({
           x={menu.x}
           y={menu.y}
           running={!!views[menu.s.sessionId]?.running}
-          onArchive={() => void archive(menu.s)}
+          opener={menu.opener}
+          onArchive={() => void archive(menu.s, menu.opener)}
           onClose={closeMenu}
         />
       )}
