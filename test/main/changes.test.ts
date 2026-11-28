@@ -1,12 +1,10 @@
+import { execFileSync } from 'node:child_process'
 import { mkdirSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { changesSummary, computeDiff, synthUntrackedPatch } from '../../src/main/git/changes'
 import { parseUnifiedDiff } from '../../src/shared/diff-parse'
 import { makeRepo, type TempRepo } from './git-helpers'
-
-// Real git on Windows spawns slowly, especially while the whole suite runs in parallel.
-vi.setConfig({ testTimeout: 60_000 })
 
 const repos: TempRepo[] = []
 function repo(o?: { commits?: number }): TempRepo {
@@ -36,8 +34,16 @@ function featRepo(): TempRepo {
 }
 
 describe('changesSummary / computeDiff', () => {
+  // Read-only cases share one fixture; tests that change the repo build their own.
+  let shared: TempRepo
+  beforeAll(() => {
+    shared = featRepo()
+    repos.splice(repos.indexOf(shared), 1) // the per-test cleanup must not remove it
+  })
+  afterAll(() => shared.cleanup())
+
   it('all changes include committed, staged, unstaged and untracked', async () => {
-    const r = featRepo()
+    const r = shared
     const s = await changesSummary(r.dir, null)
     expect(s.files.map((f) => f.path).sort()).toEqual(['a.txt', 'b.txt', 'c.txt', 'u.txt'])
     expect(s.files.filter((f) => f.untracked).map((f) => f.path)).toEqual(['u.txt'])
@@ -62,20 +68,20 @@ describe('changesSummary / computeDiff', () => {
   })
 
   it('uncommitted excludes branch commits', async () => {
-    const r = featRepo()
+    const r = shared
     const d = await computeDiff(r.dir, null, { scope: 'uncommitted' })
     expect(d.files.map((f) => f.path).sort()).toEqual(['a.txt', 'c.txt', 'u.txt'])
   })
 
   it('works from a subfolder with root-relative paths', async () => {
-    const r = featRepo()
+    const r = shared
     mkdirSync(join(r.dir, 'sub'))
     const s = await changesSummary(join(r.dir, 'sub'), null)
     expect(s.files.map((f) => f.path).sort()).toEqual(['a.txt', 'b.txt', 'c.txt', 'u.txt'])
   })
 
   it('commit scope shows one commit', async () => {
-    const r = featRepo()
+    const r = shared
     const sha = r.git('rev-parse', 'HEAD').trim()
     const d = await computeDiff(r.dir, null, { scope: 'commit', commit: sha })
     expect(d.commits?.map((c) => c.sha)).toEqual([sha])
@@ -102,7 +108,21 @@ describe('changesSummary / computeDiff', () => {
   it('lists at most 50 commits', async () => {
     const r = repo()
     r.git('checkout', '-q', '-b', 'feat')
-    for (let i = 0; i < 53; i++) r.git('commit', '-q', '--allow-empty', '-m', `e${i}`)
+    // One fast-import stream instead of 53 `git commit` processes.
+    const lines: string[] = []
+    for (let i = 0; i < 53; i++) {
+      lines.push('commit refs/heads/feat', `committer T <t@example.com> ${1700000000 + i} +0000`)
+      lines.push(`data ${`e${i}`.length}`, `e${i}`)
+      if (i === 0) lines.push('from refs/heads/main')
+      lines.push('')
+    }
+    const stream = lines.join('\n') + '\n'
+    execFileSync('git', ['fast-import', '--quiet'], {
+      cwd: r.dir,
+      input: stream,
+      windowsHide: true
+    })
+    r.git('reset', '-q', '--hard', 'feat')
     const d = await computeDiff(r.dir, null, { scope: 'all' })
     expect(d.commits).toHaveLength(50)
     expect(d.olderCommits).toBe(3)
@@ -177,6 +197,49 @@ describe('changesSummary / computeDiff', () => {
     ])
   })
 
+  it('reports a rename that also edits the file', async () => {
+    const r = repo()
+    r.write('old.txt', 'one\ntwo\nthree\nfour\nfive\nsix\n')
+    r.git('add', '-A')
+    r.git('commit', '-q', '-m', 'old')
+    r.git('mv', 'old.txt', 'new.txt')
+    r.write('new.txt', 'one\ntwo\nthree\nfour\nfive\nSIX\nseven\n')
+    const s = await changesSummary(r.dir, null)
+    expect(s.files).toEqual([
+      expect.objectContaining({
+        path: 'new.txt',
+        oldPath: 'old.txt',
+        status: 'R',
+        additions: 2,
+        deletions: 1
+      })
+    ])
+    const d = await computeDiff(r.dir, null, { scope: 'uncommitted' })
+    expect(parseUnifiedDiff(d.patch)).toMatchObject([
+      { path: 'new.txt', oldPath: 'old.txt', status: 'R' }
+    ])
+  })
+
+  it('tracked binary files report binary with zero counts', async () => {
+    const r = repo()
+    writeFileSync(join(r.dir, 'img.bin'), Buffer.from([0, 1, 2, 3]))
+    r.git('add', '-A')
+    r.git('commit', '-q', '-m', 'bin')
+    writeFileSync(join(r.dir, 'img.bin'), Buffer.from([0, 9, 8, 7, 6]))
+    const s = await changesSummary(r.dir, null)
+    expect(s.files).toEqual([
+      expect.objectContaining({
+        path: 'img.bin',
+        status: 'M',
+        binary: true,
+        additions: 0,
+        deletions: 0,
+        untracked: false
+      })
+    ])
+    expect(s.additions).toBe(0)
+  })
+
   it('a locked index does not block reads', async () => {
     const r = featRepo()
     writeFileSync(join(r.dir, '.git', 'index.lock'), '')
@@ -187,10 +250,14 @@ describe('changesSummary / computeDiff', () => {
 
   it('compare override', async () => {
     const r = featRepo()
-    r.git('branch', 'feat2', 'feat~1')
+    // feat2 sits at feat's tip, so the fork point moves there and b.txt (a branch commit) drops out.
+    r.git('branch', 'feat2', 'feat')
     const s = await changesSummary(r.dir, 'feat2')
     expect(s.base?.branch).toBe('feat2')
-    expect(s.files.map((f) => f.path).sort()).toEqual(['a.txt', 'b.txt', 'c.txt', 'u.txt'])
+    expect(s.base?.mergeBase).toBe(r.git('rev-parse', 'feat').trim())
+    expect(s.files.map((f) => f.path).sort()).toEqual(['a.txt', 'c.txt', 'u.txt'])
+    const def = await changesSummary(r.dir, null)
+    expect(def.files.map((f) => f.path)).toContain('b.txt')
     await expect(changesSummary(r.dir, '-x')).rejects.toMatchObject({ code: 'denied' })
   })
 
@@ -225,7 +292,7 @@ describe('changesSummary / computeDiff', () => {
   })
 
   it('does not touch the index', async () => {
-    const r = featRepo()
+    const r = shared
     const before = r.git('status', '--porcelain=v2')
     await computeDiff(r.dir, null, { scope: 'all' })
     expect(r.git('status', '--porcelain=v2')).toBe(before)
