@@ -9,6 +9,13 @@ export interface AppSettings {
   newSession: { model?: string; thought_level?: string; mode?: string }
   /** System notifications while the window is in the background. */
   notifications: { permission: boolean; ask: boolean; turnEnd: boolean }
+  /** Diff pane preferences. */
+  diff: {
+    layout: 'unified' | 'split'
+    hideWhitespace: boolean
+    wordHighlight: boolean
+    paneWidth: number
+  }
   /** Last tier agy reported, for the account page before any session is open. */
   lastTier?: Tier & { seenAt: number }
   /** Last slash-command list a session received, for the welcome screen. */
@@ -20,7 +27,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
   theme: 'system',
   defaultView: 'normal',
   newSession: {},
-  notifications: { permission: true, ask: true, turnEnd: true }
+  notifications: { permission: true, ask: true, turnEnd: true },
+  diff: { layout: 'unified', hideWhitespace: false, wordHighlight: true, paneWidth: 560 }
 }
 
 const oneOf = <T extends string>(v: unknown, allowed: readonly T[], dflt: T): T =>
@@ -36,6 +44,10 @@ export function normalizeSettings(raw: unknown): AppSettings {
   const n = (
     typeof r.notifications === 'object' && r.notifications !== null ? r.notifications : {}
   ) as Record<string, unknown>
+  const df = (typeof r.diff === 'object' && r.diff !== null ? r.diff : {}) as Record<
+    string,
+    unknown
+  >
   const bool = (v: unknown, d: boolean): boolean => (typeof v === 'boolean' ? v : d)
   const d = DEFAULT_SETTINGS
   const ns = strings(r.newSession)
@@ -52,6 +64,15 @@ export function normalizeSettings(raw: unknown): AppSettings {
       permission: bool(n.permission, d.notifications.permission),
       ask: bool(n.ask, d.notifications.ask),
       turnEnd: bool(n.turnEnd, d.notifications.turnEnd)
+    },
+    diff: {
+      layout: oneOf(df.layout, ['unified', 'split'], d.diff.layout),
+      hideWhitespace: bool(df.hideWhitespace, d.diff.hideWhitespace),
+      wordHighlight: bool(df.wordHighlight, d.diff.wordHighlight),
+      paneWidth:
+        typeof df.paneWidth === 'number' && Number.isFinite(df.paneWidth) && df.paneWidth >= 420
+          ? Math.round(df.paneWidth)
+          : d.diff.paneWidth
     },
     ...(isTier(r.lastTier) ? { lastTier: r.lastTier } : {}),
     ...(Array.isArray(r.lastCommands)
@@ -70,12 +91,13 @@ function isTier(v: unknown): v is Tier & { seenAt: number } {
   return !!t && typeof t.name === 'string' && typeof t.seenAt === 'number'
 }
 
-/** Patch semantics: top-level fields replace, `newSession` and `notifications` merge. */
+/** Patch semantics: top-level fields replace, `newSession`, `notifications` and `diff` merge. */
 export function mergeSettings(base: AppSettings, patch: Partial<AppSettings>): AppSettings {
   return normalizeSettings({
     ...base,
     ...patch,
     newSession: { ...base.newSession, ...patch.newSession },
-    notifications: { ...base.notifications, ...patch.notifications }
+    notifications: { ...base.notifications, ...patch.notifications },
+    diff: { ...base.diff, ...patch.diff }
   })
 }

@@ -13,7 +13,8 @@ test('a missing file gives the defaults', () => {
     theme: 'system',
     defaultView: 'normal',
     newSession: {},
-    notifications: { permission: true, ask: true, turnEnd: true }
+    notifications: { permission: true, ask: true, turnEnd: true },
+    diff: { layout: 'unified', hideWhitespace: false, wordHighlight: true, paneWidth: 560 }
   })
 })
 
@@ -44,4 +45,15 @@ test('unknown values in the file fall back to defaults per field', () => {
   const s = new AppSettingsStore(f).get()
   expect(s.lang).toBe('system')
   expect(s.theme).toBe('dark')
+})
+
+test('a missing diff group gives defaults; patching diff changes only the given field', () => {
+  const f = file()
+  writeFileSync(f, JSON.stringify({ settings: { lang: 'en' } }), 'utf8')
+  const a = new AppSettingsStore(f)
+  expect(a.get().diff).toEqual(DEFAULT_SETTINGS.diff)
+  a.patch({ diff: { layout: 'split' } as never })
+  expect(new AppSettingsStore(f).get().diff).toEqual({ ...DEFAULT_SETTINGS.diff, layout: 'split' })
+  a.patch({ diff: { paneWidth: 100 } as never })
+  expect(a.get().diff.paneWidth).toBe(560)
 })

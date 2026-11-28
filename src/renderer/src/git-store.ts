@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { parseUnifiedDiff } from '../../shared/diff-parse'
 import type { AgyApi } from '../../shared/ipc-contract'
-import type { ChangesSummary } from '../../shared/git-types'
+import type { ChangesSummary, DiffFile, DiffRequest, DiffResult } from '../../shared/git-types'
 import type { SessionView } from '../../shared/types'
 
 /** Edits can land in bursts; one refresh covers the burst. */
@@ -108,4 +109,57 @@ export function useGitChanges(
   }, [paneOpen, key])
 
   return { summary: (key && store[key]) || null, refresh }
+}
+
+const NO_FILES: DiffFile[] = []
+
+/**
+ * The patch for one request. It refetches when the session, folder or request changes and
+ * whenever `refreshKey` changes; the last result stays visible while the next one loads.
+ * Only the latest request may answer, and a result belongs to one session + folder.
+ */
+export function useGitDiff(
+  api: AgyApi,
+  view: SessionView | undefined,
+  req: DiffRequest,
+  refreshKey: unknown
+): { result: DiffResult | null; files: DiffFile[]; loading: boolean; error: string | null } {
+  const sessionId = view?.sessionId
+  const cwd = view?.cwd
+  const key =
+    sessionId && cwd
+      ? `${sessionId}
+${cwd}`
+      : null
+  const reqKey = JSON.stringify(req)
+  const [state, setState] = useState<{
+    key: string
+    result: DiffResult | null
+    error: string | null
+    /** What the answer was for, to tell whether a newer ask is still out. */
+    for: { reqKey: string; refreshKey: unknown }
+  } | null>(null)
+  const seq = useRef(0)
+
+  useEffect(() => {
+    if (!sessionId || !cwd || !key) return
+    const n = ++seq.current
+    const asked = { reqKey, refreshKey }
+    api.gitDiff(sessionId, cwd, JSON.parse(reqKey) as DiffRequest).then(
+      (result) => {
+        if (seq.current === n) setState({ key, result, error: null, for: asked })
+      },
+      (e: unknown) => {
+        if (seq.current !== n) return
+        const error = e instanceof Error ? e.message : String(e)
+        setState((s) => ({ key, result: s?.key === key ? s.result : null, error, for: asked }))
+      }
+    )
+  }, [api, sessionId, cwd, key, reqKey, refreshKey])
+
+  const mine = state && state.key === key ? state : null
+  const result = mine?.result ?? null
+  const files = useMemo(() => (result ? parseUnifiedDiff(result.patch) : NO_FILES), [result])
+  const current = !!mine && mine.for.reqKey === reqKey && Object.is(mine.for.refreshKey, refreshKey)
+  return { result, files, loading: !!key && !current, error: mine?.error ?? null }
 }

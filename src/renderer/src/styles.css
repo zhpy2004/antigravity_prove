@@ -1899,3 +1899,216 @@ body.resizing .sidebar-resize {
   font-size: 11.5px;
   color: var(--faint);
 }
+
+/* ---------- diff pane ---------- */
+.diff-pane {
+  position: relative;
+  flex: none;
+  min-width: 420px;
+  display: flex;
+  flex-direction: column;
+  border-left: 1px solid var(--border);
+  background: var(--bg);
+  min-height: 0;
+}
+.diff-resize {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -3px;
+  width: 6px;
+  cursor: col-resize;
+  z-index: 5;
+}
+.diff-resize:hover,
+.diff-resize:focus-visible,
+body.resizing .diff-resize {
+  background: linear-gradient(
+    to right,
+    transparent 2px,
+    var(--accent) 2px,
+    var(--accent) 4px,
+    transparent 4px
+  );
+  outline: none;
+}
+.diff-toolbar {
+  flex: none;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border);
+}
+.diff-toolbar-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.diff-toolbar-spacer {
+  flex: 1;
+}
+.diff-menu {
+  top: calc(100% + 6px);
+  bottom: auto;
+}
+.diff-compare-menu {
+  min-width: 260px;
+}
+.diff-compare-text {
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.diff-search {
+  width: 100%;
+  margin-bottom: 4px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--text);
+  font-size: 13px;
+}
+.diff-link,
+.diff-close {
+  padding: 3px 8px;
+  border-radius: 6px;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+.diff-link:hover,
+.diff-close:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+.diff-note {
+  padding: 8px 12px;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+.diff-big {
+  width: 100%;
+  text-align: left;
+}
+.diff-big:hover {
+  background: var(--hover);
+}
+.diff-commits {
+  max-height: 200px;
+  margin-top: 6px;
+  overflow-y: auto;
+}
+.diff-commit {
+  display: grid;
+  grid-template-columns: 56px 1fr auto;
+  column-gap: 8px;
+  width: 100%;
+  padding: 4px 8px;
+  border-radius: 6px;
+  text-align: left;
+  font-size: 12.5px;
+}
+.diff-commit:hover,
+.diff-commit[aria-selected='true'] {
+  background: var(--hover);
+}
+.diff-commit[aria-selected='true'] {
+  box-shadow: inset 2px 0 var(--accent);
+}
+.diff-sha {
+  font-family: var(--mono);
+  color: var(--faint);
+}
+.diff-subject {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.diff-author {
+  color: var(--faint);
+}
+.diff-count {
+  flex: none;
+  padding: 6px 12px;
+  font-size: 12px;
+  color: var(--faint);
+}
+.diff-files {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+.diff-file + .diff-file {
+  border-top: 1px solid var(--border);
+}
+.diff-file-head {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 12px;
+  background: var(--surface);
+  font-size: 12.5px;
+  text-align: left;
+}
+.diff-file-head .file-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.diff-file-counts {
+  display: flex;
+  gap: 6px;
+  font-family: var(--mono);
+  font-size: 12px;
+}
+.diff-file-counts .add {
+  color: var(--ok);
+}
+.diff-file-counts .del {
+  color: var(--danger);
+}
+.dp-body {
+  font-family: var(--mono);
+  font-size: 12px;
+  line-height: 1.5;
+  width: max-content;
+  min-width: 100%;
+}
+.dp-hunk-bar {
+  padding: 2px 12px;
+  color: var(--faint);
+  background: var(--hover);
+  white-space: pre;
+}
+.dp-line {
+  display: flex;
+  white-space: pre;
+}
+.dp-line.add {
+  background: var(--diff-add);
+}
+.dp-line.del {
+  background: var(--diff-del);
+}
+.dp-no {
+  flex: none;
+  width: 44px;
+  padding-right: 8px;
+  text-align: right;
+  color: var(--faint);
+  user-select: none;
+}
+.dp-mark {
+  flex: none;
+  width: 14px;
+  user-select: none;
+}
+.dp-text {
+  flex: 1;
+  padding-right: 12px;
+}

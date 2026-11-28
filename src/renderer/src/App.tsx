@@ -3,6 +3,7 @@ import type { AgyApi } from '../../shared/ipc-contract'
 import { folderName } from '../../shared/paths'
 import type { ConfigOption } from '../../shared/types'
 import { Chat } from './components/Chat'
+import { DiffPane } from './components/diff/DiffPane'
 import { Composer } from './components/Composer'
 import { PlanBox } from './components/PlanBox'
 import { SessionRail } from './components/SessionRail'
@@ -114,10 +115,16 @@ function Shell({ api, host }: { api: AgyApi; host: HostState }): React.JSX.Eleme
     }
   }, [liveOptions])
   const view = s.activeId ? s.views[s.activeId] : undefined
-  // The Diff pane itself arrives in a later task; for now only its open flag (polling) is read.
-  const [diff, setDiff] = useState<{ open: boolean; focusPath?: string }>({ open: false })
-  const { summary } = useGitChanges(api, view, { paneOpen: diff.open })
-  const openDiff = useCallback((focusPath?: string): void => setDiff({ open: true, focusPath }), [])
+  const [diff, setDiff] = useState<{ open: boolean; focusPath?: string; seq: number }>({
+    open: false,
+    seq: 0
+  })
+  const { summary, refresh: refreshChanges } = useGitChanges(api, view, { paneOpen: diff.open })
+  const openDiff = useCallback(
+    (focusPath?: string): void => setDiff((d) => ({ open: true, focusPath, seq: d.seq + 1 })),
+    []
+  )
+  const closeDiff = useCallback((): void => setDiff((d) => ({ ...d, open: false })), [])
   const runningIds = Object.values(s.views)
     .filter((v) => v.running)
     .map((v) => v.sessionId)
@@ -149,7 +156,10 @@ function Shell({ api, host }: { api: AgyApi; host: HostState }): React.JSX.Eleme
       }
       if (!e.ctrlKey || e.altKey || e.metaKey) return
       const k = e.key.toLowerCase()
-      if (!e.shiftKey && k === 'o') {
+      if (e.shiftKey && k === 'd') {
+        e.preventDefault()
+        setDiff((d) => ({ ...d, open: !d.open, focusPath: undefined }))
+      } else if (!e.shiftKey && k === 'o') {
         e.preventDefault()
         setMode(nextViewMode)
       } else if (!e.shiftKey && k === 'b') {
@@ -286,6 +296,20 @@ function Shell({ api, host }: { api: AgyApi; host: HostState }): React.JSX.Eleme
             />
           )}
         </main>
+        {view && diff.open && !inSettings && (
+          <DiffPane
+            key={view.sessionId}
+            api={api}
+            view={view}
+            summary={summary}
+            focusPath={diff.focusPath}
+            focusSeq={diff.seq}
+            onClose={closeDiff}
+            onCompareChanged={refreshChanges}
+            settings={host.settings.diff}
+            onSettings={(d) => void host.updateSettings({ diff: d })}
+          />
+        )}
         {view && railOpen && !inSettings && (
           <SessionRail view={view} api={api} summary={summary} onOpenDiff={openDiff} />
         )}
