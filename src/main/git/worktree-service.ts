@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
-import { existsSync, mkdirSync } from 'node:fs'
+import { existsSync, mkdirSync, type PathLike } from 'node:fs'
+import * as fsp from 'node:fs/promises'
 import { basename, dirname, join, resolve } from 'node:path'
 import type { HostBroadcast } from '../../shared/ipc-contract'
 import type { BranchList, RepoState, WorktreeRecord, WorktreeStep } from '../../shared/git-types'
@@ -48,6 +49,8 @@ export interface WorktreeServiceDeps {
   isOpen?: (sessionId: string) => boolean
   /** Test seam; defaults to the real safe removal. */
   remove?: typeof removeWorktree
+  /** Test seam for the deleting calls; defaults to node:fs/promises. */
+  fsOps?: Pick<typeof fsp, 'unlink' | 'rmdir'>
   /** Test seam; defaults to runGit. */
   git?: typeof runGit
   /** Folders of all loaded sessions (a session opened without a recorded link). */
@@ -407,7 +410,24 @@ export class WorktreeService {
             removeTree: async (dir) => {
               this.d.store.patch(rec.id, { removeStartedAt: now })
               began = true
-              await removeTreeNoFollow(dir)
+              let deleted = 0
+              const base = this.d.fsOps ?? fsp
+              const counting = {
+                lstat: fsp.lstat,
+                readdir: fsp.readdir,
+                unlink: async (p: PathLike) => (await base.unlink(p), void deleted++),
+                rmdir: async (p: PathLike) => (await base.rmdir(p), void deleted++)
+              }
+              try {
+                await removeTreeNoFollow(dir, counting)
+              } catch (e) {
+                if (deleted === 0) {
+                  // Stopped before anything went: the tree is intact, so nothing has begun.
+                  began = false
+                  this.d.store.patch(rec.id, { removeStartedAt: rec.removeStartedAt })
+                }
+                throw e
+              }
             }
           }
         )
@@ -415,10 +435,12 @@ export class WorktreeService {
         /* denied or unexpected */
       }
       if (result !== 'removed') {
-        if (began || rec.removeStartedAt !== undefined)
+        if (began || rec.removeStartedAt !== undefined) {
           // Deletion began: keep going on later runs, without re-reading the changes.
           this.d.store.patch(rec.id, { status: 'removing' })
-        else this.d.store.patch(rec.id, { status: rec.status })
+          // The sidebar must now show the session as cleaned up, not offer a broken folder.
+          if (began) this.d.broadcast({ type: 'sessions' })
+        } else this.d.store.patch(rec.id, { status: rec.status })
         return false
       }
       try {

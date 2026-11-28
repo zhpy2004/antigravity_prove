@@ -8,7 +8,7 @@ import { WorktreeService } from '../../src/main/git/worktree-service'
 import { GitError, runGit } from '../../src/main/git/run-git'
 import { removeWorktree } from '../../src/main/git/safe-remove'
 import { SessionArchive } from '../../src/main/session-archive'
-import { ArchivedSessions } from '../../src/main/session-catalog'
+import { ArchivedSessions, annotateSessions } from '../../src/main/session-catalog'
 import { makeRepo, type TempRepo } from './git-helpers'
 
 vi.setConfig({ testTimeout: 60_000 })
@@ -30,6 +30,7 @@ async function setup(
     remove?: typeof removeWorktree
     open?: Set<string>
     git?: typeof runGit
+    fsOps?: { unlink: (p: string) => Promise<void>; rmdir: (p: string) => Promise<void> }
     cwds?: () => string[]
   } = {}
 ) {
@@ -49,6 +50,7 @@ async function setup(
     isOpen: (id) => open.has(id),
     remove: o.remove,
     git: o.git,
+    fsOps: o.fsOps,
     loadedCwds: o.cwds
   })
   const archive = new SessionArchive({
@@ -209,6 +211,51 @@ describe('gc', () => {
     await svc.runGc(1000 + 31 * DAY + 6 * 3600_000)
     expect(store.byId(rec.id)?.status).toBe('removed')
     expect(statusCalls).toBe(afterFirst)
+  })
+
+  it('a busy after deletion began tells the sidebar, which then shows the session as cleaned up', async () => {
+    const remove = vi.fn<typeof removeWorktree>(async (r, opts) => {
+      await opts.removeTree!(r.path)
+      return 'busy'
+    })
+    const { svc, archive, rec, store, broadcast } = await setup({ remove })
+    await archive.archiveSession('sess-1')
+    broadcast.mockClear()
+    await svc.runGc(1000 + 31 * DAY)
+    expect(broadcast).toHaveBeenCalledWith({ type: 'sessions' })
+    const out = annotateSessions([{ sessionId: 'sess-1', cwd: rec.cwd }], {
+      archived: new Map(),
+      worktreeOf: () => store.byId(rec.id)
+    })
+    expect(out[0].worktree).toBe('removed')
+  })
+
+  it('a removal whose very first deletion fails has not begun: mark cleared, status restored', async () => {
+    const fsOps = {
+      unlink: vi.fn(async () => {
+        throw Object.assign(new Error('busy'), { code: 'EBUSY' })
+      }),
+      rmdir: vi.fn(async () => {
+        throw Object.assign(new Error('busy'), { code: 'EBUSY' })
+      })
+    }
+    let statusCalls = 0
+    const git: typeof runGit = (cwd, args, o) => {
+      if (args[0] === 'status') statusCalls++
+      return runGit(cwd, args, o)
+    }
+    const { svc, archive, rec, store, broadcast } = await setup({ fsOps, git })
+    await archive.archiveSession('sess-1')
+    broadcast.mockClear()
+    await svc.runGc(1000 + 31 * DAY)
+    expect(fsOps.unlink).toHaveBeenCalled()
+    expect(store.byId(rec.id)?.status).toBe('ready')
+    expect(store.byId(rec.id)?.removeStartedAt).toBeUndefined()
+    expect(fs.existsSync(rec.path)).toBe(true)
+    expect(broadcast).not.toHaveBeenCalled()
+    const before = statusCalls
+    await svc.runGc(1000 + 31 * DAY + 6 * 3600_000)
+    expect(statusCalls).toBeGreaterThan(before)
   })
 
   it('a removal that began waits while the session is open', async () => {
