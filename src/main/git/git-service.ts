@@ -1,5 +1,5 @@
 import * as fs from 'node:fs'
-import { dirname, isAbsolute, resolve } from 'node:path'
+import { dirname, win32 } from 'node:path'
 import { normalizeAgyPath, normalizeCwd } from '../../shared/paths'
 import type { HostBroadcast } from '../../shared/ipc-contract'
 import type {
@@ -12,7 +12,7 @@ import type {
 } from '../../shared/git-types'
 import { changesSummary as realChangesSummary, computeDiff as realComputeDiff } from './changes'
 import { listBranches, repoState } from './repo-info'
-import { GitError } from './run-git'
+import { GitError, validateBranch } from './run-git'
 
 /** IPC methods served by GitService (see index.ts dispatch). */
 export const GIT_METHODS = [
@@ -32,15 +32,37 @@ interface SessionGit {
   prs: PrInfo[]
 }
 
-/** Case-insensitive, separator-normalized absolute path; null when not absolute or it climbs with `..`. */
-function canonical(p: unknown): string | null {
-  if (typeof p !== 'string' || p === '') return null
+/** Executable and script types that openPath must never launch (Ruling R6). */
+const EXECUTABLE_EXT = new Set(
+  '.exe .com .bat .cmd .ps1 .psm1 .vbs .vbe .js .jse .wsf .wsh .msi .msp .scr .lnk .url .hta .cpl .reg .jar .appref-ms'.split(
+    ' '
+  )
+)
+
+/** Lower-cased comparison key of a folder reported by agy (may be percent-encoded or `/E:/x`). */
+function folderKey(p: string): string | null {
   const n = normalizeAgyPath(normalizeCwd(p))
-  if (!isAbsolute(n)) return null
-  if (n.split(/[\\/]/).includes('..')) return null
-  return resolve(n)
+  if (!/^[A-Za-z]:[\\/]|^\\\\/.test(n)) return null
+  return win32
+    .resolve(n)
     .replace(/[\\/]+$/, '')
     .toLowerCase()
+}
+
+/**
+ * A renderer-supplied path, taken literally (no percent-decoding): it must start with a drive
+ * letter or be UNC. Resolved once; that resolved path is what gets checked and handed to the shell.
+ */
+function resolveUserPath(p: unknown): string {
+  if (typeof p !== 'string' || !/^[A-Za-z]:[\\/]|^\\\\[^\\/]/.test(p) || p.includes('\0'))
+    throw new GitError('denied', 'path must be absolute')
+  return win32.resolve(p)
+}
+
+/** Session ids and cwds come from the renderer: plain non-empty strings only. */
+function checkIds(sessionId: unknown, cwd: unknown = 'x'): void {
+  if (typeof sessionId !== 'string' || sessionId === '' || typeof cwd !== 'string')
+    throw new GitError('denied', 'invalid session')
 }
 
 function isInside(path: string, folder: string): boolean {
@@ -52,7 +74,7 @@ function isInside(path: string, folder: string): boolean {
  * compare branch (persisted), and reveal/open limited to folders of known sessions.
  */
 export class GitService {
-  private sessions: Record<string, SessionGit> = {}
+  private sessions = new Map<string, SessionGit>()
   /** sessionId -> cwd, from noteSession (in memory only; agy lists sessions with their cwd). */
   private cwds = new Map<string, string>()
   private inflight = new Map<string, Promise<unknown>>()
@@ -72,12 +94,12 @@ export class GitService {
       const parsed = JSON.parse(fs.readFileSync(d.file, 'utf8'))
       if (parsed && typeof parsed === 'object' && parsed.sessions) {
         for (const [id, v] of Object.entries(parsed.sessions as Record<string, unknown>)) {
-          if (!v || typeof v !== 'object') continue
+          if (!id || !v || typeof v !== 'object') continue
           const s = v as { compare?: unknown; prs?: unknown }
-          this.sessions[id] = {
+          this.sessions.set(id, {
             ...(typeof s.compare === 'string' ? { compare: s.compare } : {}),
             prs: Array.isArray(s.prs) ? (s.prs as PrInfo[]) : []
-          }
+          })
         }
       }
     } catch {
@@ -92,12 +114,18 @@ export class GitService {
   private persist(): void {
     fs.mkdirSync(dirname(this.d.file), { recursive: true })
     const tmp = `${this.d.file}.tmp`
-    fs.writeFileSync(tmp, JSON.stringify({ version: 1, sessions: this.sessions }), 'utf8')
+    fs.writeFileSync(
+      tmp,
+      JSON.stringify({ version: 1, sessions: Object.fromEntries(this.sessions) }),
+      'utf8'
+    )
     fs.renameSync(tmp, this.d.file)
   }
 
   private compareFor(sessionId: string, cwd: string): string | null {
-    return this.sessions[sessionId]?.compare ?? this.d.worktrees?.byCwd(cwd)?.sourceBranch ?? null
+    return (
+      this.sessions.get(sessionId)?.compare ?? this.d.worktrees?.byCwd(cwd)?.sourceBranch ?? null
+    )
   }
 
   /** Concurrent identical calls share one computation. */
@@ -110,6 +138,7 @@ export class GitService {
   }
 
   async gitChanges(sessionId: string, cwd: string): Promise<ChangesSummary> {
+    checkIds(sessionId, cwd)
     const compare = this.compareFor(sessionId, cwd)
     return this.shared(`c\0${sessionId}\0${cwd}\0${compare}`, () =>
       (this.d.changesSummary ?? realChangesSummary)(cwd, compare)
@@ -117,6 +146,7 @@ export class GitService {
   }
 
   async gitDiff(sessionId: string, cwd: string, req: DiffRequest): Promise<DiffResult> {
+    checkIds(sessionId, cwd)
     const compare = this.compareFor(sessionId, cwd)
     return this.shared(`d\0${sessionId}\0${cwd}\0${compare}\0${JSON.stringify(req)}`, () =>
       (this.d.computeDiff ?? realComputeDiff)(cwd, compare, req)
@@ -130,25 +160,29 @@ export class GitService {
   }
 
   async gitSetCompare(sessionId: string, branch: string | null): Promise<void> {
-    const cur = this.sessions[sessionId] ?? { prs: [] }
-    if (branch === null || branch === '') delete cur.compare
-    else cur.compare = branch
-    this.sessions[sessionId] = cur
+    checkIds(sessionId)
+    const cleared = branch === null
+    if (!cleared && typeof branch !== 'string') throw new GitError('denied', 'invalid branch')
+    const name = cleared ? null : validateBranch(branch)
+    const cur = this.sessions.get(sessionId) ?? { prs: [] }
+    if (name === null) delete cur.compare
+    else cur.compare = name
+    this.sessions.set(sessionId, cur)
     this.persist()
   }
 
-  /** The path must be absolute and inside the cwd or repo root of a session we know. */
+  /** The resolved path, once it is inside the cwd or repo root of a session we know. */
   private async assertKnown(path: unknown): Promise<string> {
-    const p = canonical(path)
-    if (!p) throw new GitError('denied', 'path must be absolute')
+    const full = resolveUserPath(path)
+    const p = full.toLowerCase()
     for (const cwd of new Set(this.cwds.values())) {
-      const c = canonical(cwd)
-      if (c && isInside(p, c)) return p
+      const c = folderKey(cwd)
+      if (c && isInside(p, c)) return full
       try {
         const st = await repoState(cwd)
         if (st.kind === 'repo') {
-          const r = canonical(st.root)
-          if (r && isInside(p, r)) return p
+          const r = folderKey(st.root)
+          if (r && isInside(p, r)) return full
         }
       } catch {
         /* unreadable repo: only the cwd check applies */
@@ -158,13 +192,16 @@ export class GitService {
   }
 
   async revealPath(path: string): Promise<void> {
-    await this.assertKnown(path)
-    this.d.shell.showItemInFolder(path)
+    this.d.shell.showItemInFolder(await this.assertKnown(path))
   }
 
   async openPath(path: string): Promise<void> {
-    await this.assertKnown(path)
-    const err = await this.d.shell.openPath(path)
+    const full = await this.assertKnown(path)
+    if (EXECUTABLE_EXT.has(win32.extname(full).toLowerCase())) {
+      this.d.shell.showItemInFolder(full) // never launch programs or scripts
+      return
+    }
+    const err = await this.d.shell.openPath(full)
     if (err) throw new GitError('failed', err)
   }
 }

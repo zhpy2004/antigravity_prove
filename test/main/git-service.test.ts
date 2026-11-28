@@ -133,4 +133,105 @@ describe('GitService', () => {
     shell.openPath.mockResolvedValueOnce('no app')
     await expect(svc.openPath(join(r.dir, 'a.txt'))).rejects.toMatchObject({ code: 'failed' })
   })
+
+  it('renderer-supplied session ids cannot reach Object.prototype', async () => {
+    const r = repo()
+    const { svc } = service(tmpFile())
+    for (const id of ['__proto__', 'constructor', 'toString']) {
+      await svc.gitSetCompare(id, 'main')
+      expect(({} as { compare?: string }).compare).toBeUndefined()
+    }
+    expect((await svc.gitChanges('__proto__', r.dir)).base?.branch).toBe('main')
+    expect(({} as { compare?: string }).compare).toBeUndefined()
+    for (const bad of ['', 42, null, undefined, {}]) {
+      await expect(svc.gitChanges(bad as never, r.dir)).rejects.toMatchObject({ code: 'denied' })
+      await expect(svc.gitSetCompare(bad as never, 'main')).rejects.toMatchObject({
+        code: 'denied'
+      })
+    }
+  })
+
+  it('gitSetCompare validates the branch at set time', async () => {
+    const r = repo()
+    r.git('branch', 'feat')
+    const { svc } = service(tmpFile())
+    for (const bad of ['-foo', '--upload-pack=x', 'a..b', 42, {}]) {
+      await expect(svc.gitSetCompare('s1', bad as never)).rejects.toBeDefined()
+    }
+    expect((await svc.gitChanges('s1', r.dir)).base?.branch).toBe('main') // nothing persisted
+    await svc.gitSetCompare('s1', 'feat')
+    await svc.gitSetCompare('s1', null)
+    expect((await svc.gitChanges('s1', r.dir)).base?.branch).toBe('main')
+  })
+
+  it('checks and passes the same resolved path', async () => {
+    const r = repo()
+    r.write('sub/a.txt', 'x')
+    const { svc, shell } = service(tmpFile())
+    svc.noteSession('s1', r.dir)
+    const drive = r.dir.slice(0, 2)
+    const enc =
+      '%' + drive.charCodeAt(0).toString(16) + drive.slice(1) + r.dir.slice(2) + '\\sub\\a.txt'
+    for (const bad of [enc, '/sub/a.txt', '\\sub\\a.txt', drive + 'sub\\a.txt', 'sub/a.txt']) {
+      await expect(svc.revealPath(bad)).rejects.toMatchObject({ code: 'denied' })
+    }
+    const fwd = r.dir.replace(/\\/g, '/') + '/sub/./x/../a.txt'
+    await svc.revealPath(fwd)
+    expect(shell.showItemInFolder).toHaveBeenLastCalledWith(join(r.dir, 'sub', 'a.txt'))
+    await expect(svc.revealPath(r.dir + '\\sub\\..\\..\\x')).rejects.toMatchObject({
+      code: 'denied'
+    })
+  })
+
+  it('openPath reveals instead of launching executables', async () => {
+    const r = repo()
+    const { svc, shell } = service(tmpFile())
+    svc.noteSession('s1', r.dir)
+    for (const f of ['tool.exe', 'RUN.BAT', 'x.ps1', 'a.lnk', 'b.js']) {
+      await svc.openPath(join(r.dir, f))
+      expect(shell.showItemInFolder).toHaveBeenLastCalledWith(join(r.dir, f))
+    }
+    expect(shell.openPath).not.toHaveBeenCalled()
+    await svc.openPath(join(r.dir, 'notes.txt'))
+    expect(shell.openPath).toHaveBeenCalledWith(join(r.dir, 'notes.txt'))
+  })
+
+  it('gitDiff passes the request and compare choice through and shares in-flight calls', async () => {
+    const r = repo()
+    r.git('branch', 'feat2')
+    const computeDiff = vi.fn(async () => ({
+      repo: { kind: 'not_repo' as const },
+      files: [],
+      additions: 0,
+      deletions: 0,
+      dirty: false,
+      patch: 'p'
+    }))
+    const { svc } = service(tmpFile(), { computeDiff })
+    await svc.gitSetCompare('s1', 'feat2')
+    const req = { scope: 'commit' as const, commit: 'abc', ignoreWhitespace: true }
+    const [a, b] = await Promise.all([svc.gitDiff('s1', r.dir, req), svc.gitDiff('s1', r.dir, req)])
+    expect(a).toBe(b)
+    expect(computeDiff).toHaveBeenCalledTimes(1)
+    expect(computeDiff).toHaveBeenCalledWith(r.dir, 'feat2', req)
+    await svc.gitDiff('s1', r.dir, { scope: 'all' }) // different request: separate run
+    expect(computeDiff).toHaveBeenCalledTimes(2)
+  })
+
+  it('an in-flight entry is cleared after a rejection', async () => {
+    const changesSummary = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('boom'))
+      .mockResolvedValueOnce({
+        repo: { kind: 'not_repo' },
+        files: [],
+        additions: 0,
+        deletions: 0,
+        dirty: false
+      })
+    const { svc } = service(tmpFile(), { changesSummary })
+    await expect(svc.gitChanges('s1', 'C:\\x')).rejects.toThrow('boom')
+    await expect(svc.gitChanges('s1', 'C:\\x')).resolves.toMatchObject({ dirty: false })
+    expect(changesSummary).toHaveBeenCalledTimes(2)
+  })
 })
