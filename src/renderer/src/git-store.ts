@@ -174,11 +174,12 @@ export type PrState = Awaited<ReturnType<AgyApi['gitPr']>>
 export function usePr(
   api: AgyApi,
   view: SessionView | undefined
-): { state: PrState | null; refresh(): void } {
+): { state: PrState | null; error: boolean; refresh(): void } {
   const sessionId = view?.sessionId
   const cwd = view?.cwd
   const key = sessionId && cwd ? `${sessionId}\n${cwd}` : null
   const [store, setStore] = useState<Record<string, PrState>>({})
+  const [failed, setFailed] = useState<Record<string, boolean>>({})
   const seq = useRef<Record<string, number>>({})
 
   const refresh = useCallback((): void => {
@@ -187,10 +188,13 @@ export function usePr(
     const n = (seq.current[asked] = (seq.current[asked] ?? 0) + 1)
     api.gitPr(sessionId, cwd).then(
       (s) => {
-        if (seq.current[asked] === n) setStore((m) => ({ ...m, [asked]: s }))
+        if (seq.current[asked] !== n) return
+        setStore((m) => ({ ...m, [asked]: s }))
+        setFailed((m) => ({ ...m, [asked]: false }))
       },
       () => {
-        /* keep the last state */
+        // The last state (if any) stays; the caller can say it is stale and offer a retry.
+        if (seq.current[asked] === n) setFailed((m) => ({ ...m, [asked]: true }))
       }
     )
   }, [api, sessionId, cwd])
@@ -229,5 +233,5 @@ export function usePr(
     [api, sessionId]
   )
 
-  return { state: (key && store[key]) || null, refresh }
+  return { state: (key && store[key]) || null, error: !!key && !!failed[key], refresh }
 }

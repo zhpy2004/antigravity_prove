@@ -350,7 +350,8 @@ export class GitService {
     const url =
       `https://github.com/${github.owner}/${github.repo}/compare/` +
       `${encodeURIComponent(base)}...${encodeURIComponent(branch)}?expand=1`
-    await this.d.openExternal?.(url)
+    if (!this.d.openExternal) throw new GitError('failed', 'cannot open the browser')
+    await this.d.openExternal(url)
     return 'opened'
   }
 

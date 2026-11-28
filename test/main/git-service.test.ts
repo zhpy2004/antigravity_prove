@@ -503,6 +503,14 @@ describe('GitService PR binding', () => {
       expect(openExternal).not.toHaveBeenCalled()
     })
 
+    it('fails instead of claiming success when it cannot open the browser', async () => {
+      const r = repo()
+      r.git('checkout', '-q', '-b', 'feat')
+      pushed(r, 'feat')
+      const { svc } = service(tmpFile())
+      await expect(svc.openCompare('s1', r.dir)).rejects.toThrow()
+    })
+
     it('says no_remote without a GitHub remote', async () => {
       const r = repo()
       const openExternal = vi.fn(async () => {})

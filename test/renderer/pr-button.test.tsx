@@ -80,9 +80,10 @@ function Harness({
   )
 }
 
-function setup(result: PrResult = ready(), lang: 'en' | 'zh' = 'en') {
+function setup(result: PrResult | Error = ready(), lang: 'en' | 'zh' = 'en') {
   const api = fakeApi()
-  api.gitPr.mockResolvedValue(result)
+  if (result instanceof Error) api.gitPr.mockRejectedValue(result)
+  else api.gitPr.mockResolvedValue(result)
   let host: ((e: HostBroadcast) => void) | undefined
   api.onHost.mockImplementation((cb: (e: HostBroadcast) => void) => {
     host = cb
@@ -264,5 +265,83 @@ describe('PrButton', () => {
     setup(ready(), 'zh')
     expect(await screen.findByRole('button', { name: '创建 PR' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '提交改动' })).toBeInTheDocument()
+  })
+
+  test('two rapid clicks send once; Commit too; enabled again once the send settles', async () => {
+    const s = setup()
+    let done: () => void = () => {}
+    s.api.send.mockImplementation(() => new Promise<'sent'>((r) => (done = () => r('sent'))))
+    const main = await screen.findByRole('button', { name: 'Create PR' })
+    await waitFor(() => expect(main).toBeEnabled())
+    await userEvent.dblClick(main)
+    expect(s.api.send).toHaveBeenCalledTimes(1)
+    expect(main).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Commit changes' })).toBeDisabled()
+    await act(async () => done())
+    await waitFor(() => expect(main).toBeEnabled())
+    const commit = screen.getByRole('button', { name: 'Commit changes' })
+    await userEvent.dblClick(commit)
+    expect(s.api.send).toHaveBeenCalledTimes(2)
+  })
+
+  test('actions are disabled while the agent is running', async () => {
+    const s = setup()
+    const main = await screen.findByRole('button', { name: 'Create PR' })
+    await waitFor(() => expect(main).toBeEnabled())
+    s.rerender({ ...s.view, running: true })
+    expect(main).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Commit changes' })).toBeDisabled()
+    await userEvent.click(screen.getByRole('button', { name: 'More ways to create a PR' }))
+    expect(screen.getByRole('menuitem', { name: /Create draft PR/ })).toBeDisabled()
+    expect(screen.getByRole('menuitem', { name: 'Manually create PR' })).toBeEnabled()
+    expect(s.api.send).not.toHaveBeenCalled()
+  })
+
+  test('keyboard: with gh missing the menu still reaches Manually create PR', async () => {
+    const s = setup(ready({ gh: { installed: false, authed: false, github: null } }))
+    await screen.findByText(/Install the GitHub CLI/)
+    s.api.openCompare.mockResolvedValue('opened')
+    screen.getByRole('button', { name: 'More ways to create a PR' }).focus()
+    await userEvent.keyboard('{Enter}')
+    const manual = screen.getByRole('menuitem', { name: 'Manually create PR' })
+    await waitFor(() => expect(manual).toHaveFocus())
+    await userEvent.keyboard('{ArrowDown}')
+    expect(manual).toHaveFocus()
+    await userEvent.keyboard('{Enter}')
+    expect(s.api.openCompare).toHaveBeenCalledWith('s1', 'C:\\work\\proj')
+  })
+
+  test('a failed first load says so, keeps manual usable and retries', async () => {
+    const s = setup(new Error('boom'))
+    expect(await screen.findByText(/Couldn.t read the PR status/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Create PR' })).toBeDisabled()
+    await userEvent.click(screen.getByRole('button', { name: 'More ways to create a PR' }))
+    expect(screen.getByRole('menuitem', { name: 'Manually create PR' })).toBeEnabled()
+    await userEvent.keyboard('{Escape}')
+
+    s.api.gitPr.mockResolvedValue(ready())
+    await userEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    expect(s.api.gitPr).toHaveBeenCalledTimes(2)
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Create PR' })).toBeEnabled())
+    expect(screen.queryByText(/Couldn.t read the PR status/)).toBeNull()
+  })
+
+  test('the push-first note goes away on the next successful refresh', async () => {
+    const s = setup()
+    s.api.openCompare.mockResolvedValue('not_pushed')
+    await screen.findByRole('button', { name: 'Create PR' })
+    await userEvent.click(screen.getByRole('button', { name: 'More ways to create a PR' }))
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Manually create PR' }))
+    expect(await screen.findByText('Push the branch first, then try again.')).toBeInTheDocument()
+    s.api.gitPr.mockImplementation(async () => ready()) // a fresh object, as over IPC
+    s.emit({ type: 'pr', sessionId: 's1', pr: pr() })
+    await waitFor(() =>
+      expect(screen.queryByText('Push the branch first, then try again.')).toBeNull()
+    )
+  })
+
+  test('a draft PR is labelled Draft', async () => {
+    setup(ready({ pr: pr('DRAFT') }))
+    expect(await screen.findByText('PR #12 · Draft')).toBeInTheDocument()
   })
 })

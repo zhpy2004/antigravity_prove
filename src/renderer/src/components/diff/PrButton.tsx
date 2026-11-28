@@ -28,6 +28,33 @@ function buildTarget(
   }
 }
 
+function MenuItem({
+  label,
+  hint,
+  disabled,
+  onClick
+}: {
+  label: string
+  hint?: string
+  disabled?: boolean
+  onClick(): void
+}): React.JSX.Element {
+  return (
+    <button
+      type="button"
+      role="menuitem"
+      tabIndex={-1}
+      className="menu-item"
+      disabled={disabled}
+      onClick={onClick}
+    >
+      <span />
+      <span>{label}</span>
+      {hint && <span className="desc">{hint}</span>}
+    </button>
+  )
+}
+
 /**
  * Diff toolbar actions: Create PR (split button: draft, manual) or View PR once one is bound,
  * and Commit changes. Create PR and Commit send a message to the agent, which costs quota.
@@ -43,13 +70,18 @@ export function PrButton({
   view: SessionView
   summary: ChangesSummary | null
   branchPrefix: string
-  pr: { state: PrState | null }
+  pr: { state: PrState | null; error?: boolean; refresh?(): void }
 }): React.JSX.Element {
   const { t } = useI18n()
   const state = pr.state
   const cwd = view.cwd ?? ''
   const [open, setOpen] = useState(false)
-  const [note, setNote] = useState<MessageKey | null>(null)
+  // A note belongs to the state it was raised against: the next fetched state clears it.
+  const [raised, setRaised] = useState<{ key: MessageKey; at: PrState | null } | null>(null)
+  const note = raised && raised.at === state ? raised.key : null
+  const setNote = (key: MessageKey | null): void => setRaised(key ? { key, at: state } : null)
+  const [sending, setSending] = useState(false)
+  const sendingRef = useRef(false)
   const anchor = useRef<HTMLSpanElement>(null)
   const chevron = useRef<HTMLButtonElement>(null)
   const menuId = useId()
@@ -58,7 +90,7 @@ export function PrButton({
 
   useEffect(() => {
     if (!open) return
-    anchor.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus()
+    anchor.current?.querySelector<HTMLElement>('[role="menuitem"]:not(:disabled)')?.focus()
     const onDown = (e: MouseEvent): void => {
       if (!anchor.current?.contains(e.target as Node)) setOpen(false)
     }
@@ -72,7 +104,9 @@ export function PrButton({
       setOpen(false)
       chevron.current?.focus()
     } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-      const opts = [...(anchor.current?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? [])]
+      const opts = [
+        ...(anchor.current?.querySelectorAll<HTMLElement>('[role="menuitem"]:not(:disabled)') ?? [])
+      ]
       if (!opts.length) return
       e.preventDefault()
       const i = opts.indexOf(document.activeElement as HTMLElement)
@@ -84,11 +118,22 @@ export function PrButton({
   const bound = state?.pr ?? null
   const ghNote: MessageKey | null =
     state && !state.gh.installed ? 'prNeedGh' : state && !state.gh.authed ? 'prNeedLogin' : null
-  const createDisabled = !state || ghNote !== null
+  // One send at a time, and none while the agent is working (it would queue a second one).
+  const busy = view.running || sending
+  const createDisabled = !state || ghNote !== null || busy
   const send = (prompt: string): void => {
     setNote(null)
     setOpen(false)
-    void api.send(view.sessionId, prompt).catch(() => {})
+    if (sendingRef.current || view.running) return
+    sendingRef.current = true
+    setSending(true)
+    api
+      .send(view.sessionId, prompt)
+      .catch(() => {})
+      .finally(() => {
+        sendingRef.current = false
+        setSending(false)
+      })
   }
   const create = (draft: boolean): void => {
     if (state) send(createPrPrompt(buildTarget(state, summary, cwd, branchPrefix), { draft }))
@@ -104,26 +149,8 @@ export function PrButton({
       () => setNote('prOpenFailed')
     )
   }
-  const shownNote = note ?? ghNote
-
-  const item = (
-    label: MessageKey,
-    onClick: () => void,
-    o: { quota: boolean; disabled?: boolean }
-  ): React.JSX.Element => (
-    <button
-      type="button"
-      role="menuitem"
-      tabIndex={-1}
-      className="menu-item"
-      disabled={o.disabled}
-      onClick={onClick}
-    >
-      <span />
-      <span>{t(label)}</span>
-      {o.quota && <span className="desc">{t('prSendsMessage')}</span>}
-    </button>
-  )
+  const loadFailed = pr.error && !state
+  const shownNote = note ?? (loadFailed ? 'prStatusFailed' : ghNote)
 
   return (
     <>
@@ -170,11 +197,13 @@ export function PrButton({
                 id={menuId}
                 aria-label={t('prMoreWays')}
               >
-                {item('prCreateDraft', () => create(true), {
-                  quota: true,
-                  disabled: createDisabled
-                })}
-                {item('prManual', manual, { quota: false })}
+                <MenuItem
+                  label={t('prCreateDraft')}
+                  hint={t('prSendsMessage')}
+                  disabled={createDisabled}
+                  onClick={() => create(true)}
+                />
+                <MenuItem label={t('prManual')} onClick={manual} />
               </div>
             )}
           </span>
@@ -182,7 +211,7 @@ export function PrButton({
         <button
           type="button"
           className="pill pr-commit"
-          disabled={!state?.dirty}
+          disabled={!state?.dirty || busy}
           aria-describedby={state && !state.dirty ? commitHintId : undefined}
           title={
             state && !state.dirty
@@ -202,6 +231,14 @@ export function PrButton({
       {shownNote && (
         <div className="pr-note" id={noteId} role="status">
           {t(shownNote)}
+          {shownNote === 'prStatusFailed' && pr.refresh && (
+            <>
+              {' '}
+              <button type="button" className="diff-link" onClick={() => pr.refresh?.()}>
+                {t('prRetry')}
+              </button>
+            </>
+          )}
           {shownNote === 'prNeedGh' && (
             <>
               {' '}
