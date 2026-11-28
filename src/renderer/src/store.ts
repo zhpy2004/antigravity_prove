@@ -28,7 +28,7 @@ type Action =
   | { type: 'deactivate' } // back to the welcome screen
   | { type: 'reset'; id: string } // about to re-load: agy will replay the whole history
   | { type: 'loading'; id: string; cwd: string; title?: string; source?: 'desktop' | 'app' }
-  | { type: 'loadFailed'; id: string; message: string }
+  | { type: 'loadFailed'; id: string; message: string; worktreeGone?: boolean }
   | { type: 'restarting'; value: boolean }
 
 function reducer(s: State, a: Action): State {
@@ -84,6 +84,12 @@ function reducer(s: State, a: Action): State {
     case 'loadFailed': {
       const prev = s.views[a.id]
       if (!prev) return s
+      // A cleaned-up worktree is not an error: the chat shows a read-only empty state instead.
+      if (a.worktreeGone)
+        return {
+          ...s,
+          views: { ...s.views, [a.id]: { ...prev, loading: false, worktreeGone: true } }
+        }
       const failed = applyHostEvent(
         { ...prev, loading: false },
         { kind: 'turn_error', message: a.message }
@@ -177,7 +183,12 @@ export function useSessions(api: AgyApi): {
       api.loadSession(id, cwd).then(
         (init) => dispatch({ type: 'open', init, cwd }),
         (e: unknown) =>
-          dispatch({ type: 'loadFailed', id, message: e instanceof Error ? e.message : String(e) })
+          dispatch({
+            type: 'loadFailed',
+            id,
+            message: e instanceof Error ? e.message : String(e),
+            worktreeGone: summary.worktree === 'removed'
+          })
       )
     },
     [api]

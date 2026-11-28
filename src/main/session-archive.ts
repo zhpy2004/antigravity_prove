@@ -12,21 +12,35 @@ export interface SessionArchiveDeps {
   /** The live session manager, if agy is up (no manager: nothing can be running). */
   manager: () => { isRunning(id: string): boolean } | null
   now?: () => number
+  /** Worktree sessions: the change check at archive time and the bookkeeping the cleanup reads. */
+  worktrees?: {
+    archiveCheck(id: string): Promise<{ dirty: number; fingerprint: string | null } | null>
+    recordArchive(id: string, at: number, confirmed: string | null): void
+    recordUnarchive(id: string): void
+  }
 }
 
 /**
  * Archiving only hides a session in this app's sidebar; agy's own data is never touched.
- * Worktree checks come with the worktree tasks.
+ * A worktree session with uncommitted changes needs `force` (the user agreed to lose them).
  */
 export class SessionArchive {
   constructor(private deps: SessionArchiveDeps) {}
 
   async archiveSession(
-    sessionId: string
-  ): Promise<{ ok: true } | { ok: false; reason: 'running' }> {
+    sessionId: string,
+    o: { force?: boolean } = {}
+  ): Promise<
+    { ok: true } | { ok: false; reason: 'running' } | { ok: false; reason: 'dirty'; files: number }
+  > {
     assertId(sessionId)
     if (this.deps.manager()?.isRunning(sessionId)) return { ok: false, reason: 'running' }
-    this.deps.store.set(sessionId, (this.deps.now ?? Date.now)())
+    const check = (await this.deps.worktrees?.archiveCheck(sessionId)) ?? null
+    const dirty = check !== null && check.dirty > 0
+    if (dirty && o?.force !== true) return { ok: false, reason: 'dirty', files: check.dirty }
+    const at = (this.deps.now ?? Date.now)()
+    this.deps.store.set(sessionId, at)
+    this.deps.worktrees?.recordArchive(sessionId, at, dirty ? check.fingerprint : null)
     this.deps.broadcast({ type: 'sessions' })
     return { ok: true }
   }
@@ -34,6 +48,7 @@ export class SessionArchive {
   async unarchiveSession(sessionId: string): Promise<void> {
     assertId(sessionId)
     this.deps.store.delete(sessionId)
+    this.deps.worktrees?.recordUnarchive(sessionId)
     this.deps.broadcast({ type: 'sessions' })
   }
 }

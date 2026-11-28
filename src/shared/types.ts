@@ -204,6 +204,8 @@ export interface SessionView {
   exited: boolean
   /** session/load in flight: agy is still replaying history into this view. */
   loading?: boolean
+  /** session/load was refused because the session's worktree was cleaned up. */
+  worktreeGone?: boolean
   source?: 'desktop' | 'app'
 }
 

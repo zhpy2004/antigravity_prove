@@ -125,13 +125,16 @@ export function Chat({
   mode,
   api,
   onRestart,
-  restarting = false
+  restarting = false,
+  worktreeCleaned = false
 }: {
   view: SessionView
   mode: ViewMode
   api: AgyApi
   onRestart?: () => void
   restarting?: boolean
+  /** The session's worktree was cleaned up: a note on top, and no composer below. */
+  worktreeCleaned?: boolean
 }): React.JSX.Element {
   const { t } = useI18n()
   const endRef = useRef<HTMLDivElement>(null)
@@ -148,6 +151,11 @@ export function Chat({
         {view.source === 'desktop' && (
           <div className="notice desktop-note" role="note">
             {t('desktopNote')}
+          </div>
+        )}
+        {(worktreeCleaned || view.worktreeGone) && (
+          <div className="notice worktree-cleaned-note" role="note">
+            {view.worktreeGone ? t('worktreeCleanedNoLoad') : t('worktreeCleanedBanner')}
           </div>
         )}
         {view.items

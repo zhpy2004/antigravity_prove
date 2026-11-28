@@ -217,7 +217,9 @@ async function boot(): Promise<void> {
     emptyHooksDir: join(app.getPath('userData'), 'empty-hooks'),
     broadcast: (e) => {
       if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(IPC.host, e)
-    }
+    },
+    archivedAt: (id) => archived?.get(id),
+    isOpen: (id) => manager?.isLoaded(id) === true
   })
   git = new GitService({
     file: join(app.getPath('userData'), 'session-git.json'),
@@ -237,7 +239,8 @@ async function boot(): Promise<void> {
     broadcast: (e) => {
       if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(IPC.host, e)
     },
-    manager: () => manager
+    manager: () => manager,
+    worktrees
   })
   queue = new PromptQueue(join(app.getPath('userData'), 'queue.json'))
   queue.load()
@@ -247,6 +250,7 @@ async function boot(): Promise<void> {
   })
   await bridge.start()
   await startAgent()
+  worktrees.start()
   // Quota and credits for the composer and the usage page; ~8 s each, never blocks startup.
   void host.agyCli('usage')
   void host.agyCli('credits')
@@ -445,6 +449,7 @@ app.whenReady().then(async () => {
 })
 
 app.on('before-quit', () => {
+  worktrees?.stop()
   acp?.dispose()
   void bridge?.stop()
 })

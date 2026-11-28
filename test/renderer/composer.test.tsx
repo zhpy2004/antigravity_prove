@@ -1,5 +1,7 @@
-import { render, screen, within } from '@testing-library/react'
+import { act, render, renderHook, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { Chat } from '../../src/renderer/src/components/Chat'
+import { useSessions } from '../../src/renderer/src/store'
 import { Composer } from '../../src/renderer/src/components/Composer'
 import { applyHostEvent } from '../../src/shared/transcript'
 import type { QueuedPrompt } from '../../src/shared/types'
@@ -162,4 +164,44 @@ test('QueueList: Send now, Remove, Edit in composer', async () => {
   await userEvent.click(within(rows[0]).getByRole('button', { name: 'Edit in composer' }))
   expect(input()).toHaveValue('first queued')
   expect(api.queueOp).toHaveBeenCalledWith({ kind: 'remove', id: 'q1' })
+})
+
+test('a cleaned-up worktree session disables the input and says why', async () => {
+  const api = fakeApi()
+  render(<Composer view={turn1View()} sessionId="s1" api={api} queue={[]} worktreeCleaned />)
+  expect(input()).toBeDisabled()
+  expect(input()).toHaveAttribute('placeholder', "This session's worktree has been cleaned up")
+})
+
+test('Chat shows the cleaned-up note on top; a refused load shows the read-only empty state', () => {
+  const api = fakeApi()
+  const { rerender } = render(<Chat view={turn1View()} mode="normal" api={api} worktreeCleaned />)
+  expect(screen.getByRole('note')).toHaveTextContent("This session's worktree has been cleaned up")
+  rerender(
+    <Chat
+      view={{ ...turn1View(), items: [], worktreeGone: true }}
+      mode="normal"
+      api={api}
+      worktreeCleaned
+    />
+  )
+  expect(screen.getByRole('note')).toHaveTextContent(
+    "The worktree was cleaned up; this history can't be loaded"
+  )
+})
+
+test('selectSession on a cleaned-up worktree whose load fails ends in the empty state, not an error', async () => {
+  const api = fakeApi()
+  api.loadSession.mockRejectedValue(new Error('cwd not found'))
+  const { result } = renderHook(() => useSessions(api))
+  act(() =>
+    result.current.selectSession({
+      sessionId: 'gone',
+      cwd: 'E:/r/.agy/worktrees/a',
+      worktree: 'removed'
+    })
+  )
+  await waitFor(() => expect(result.current.views.gone?.worktreeGone).toBe(true))
+  expect(result.current.views.gone.loading).toBe(false)
+  expect(result.current.views.gone.items.some((i) => i.type === 'notice')).toBe(false)
 })

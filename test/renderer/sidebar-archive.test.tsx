@@ -143,3 +143,26 @@ test('a refused archive returns focus to the opener', async () => {
   await screen.findByRole('alert')
   expect(more).toHaveFocus()
 })
+
+test('a dirty worktree asks first; Archive anyway archives with force, Cancel does nothing', async () => {
+  const { api } = setup([LIVE])
+  api.archiveSession.mockResolvedValueOnce({ ok: false, reason: 'dirty', files: 1 })
+  await userEvent.pointer({ keys: '[MouseRight]', target: await screen.findByText('Alpha') })
+  await userEvent.click(screen.getByRole('menuitem', { name: /Archive/ }))
+  const dialog = await screen.findByRole('dialog')
+  expect(dialog).toHaveTextContent(
+    '1 files have uncommitted changes. They will be lost when the worktree is cleaned up.'
+  )
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+  expect(screen.queryByRole('dialog')).toBeNull()
+  expect(api.archiveSession).toHaveBeenCalledTimes(1)
+
+  api.archiveSession.mockResolvedValueOnce({ ok: false, reason: 'dirty', files: 1 })
+  await userEvent.click((await screen.findAllByRole('button', { name: 'Session actions' }))[0])
+  await userEvent.click(screen.getByRole('menuitem', { name: /Archive/ }))
+  await userEvent.click(
+    within(await screen.findByRole('dialog')).getByRole('button', { name: 'Archive anyway' })
+  )
+  expect(api.archiveSession).toHaveBeenLastCalledWith('a', { force: true })
+  expect(screen.queryByRole('dialog')).toBeNull()
+})

@@ -52,6 +52,7 @@ export function Composer({
   api,
   queue,
   blockedReason,
+  worktreeCleaned = false,
   usage,
   imagesAllowed = true
 }: {
@@ -61,6 +62,8 @@ export function Composer({
   queue: QueuedPrompt[]
   /** Set when nothing can be sent (e.g. agy is logged out); shown as the send tooltip. */
   blockedReason?: string
+  /** The session's worktree is gone: nothing can run there, so the input is disabled. */
+  worktreeCleaned?: boolean
   /** Latest agy /usage result, for the quota figure and the 0% banner. */
   usage?: AgyCliResult
   /** agy's promptCapabilities.image: false refuses pasted / dropped images. */
@@ -161,7 +164,8 @@ export function Composer({
     const files = att.items
     // Read the store now: a comment saved a moment ago (Ctrl+Enter in its box) is not in this render yet.
     const cs = getComments(sessionId).filter((c) => !sending.current.has(c.id))
-    if ((!sent.trim() && files.length === 0 && cs.length === 0) || blockedReason) return
+    if ((!sent.trim() && files.length === 0 && cs.length === 0) || blockedReason || worktreeCleaned)
+      return
     const out = withComments(cs, sent)
     const ids = cs.map((c) => c.id)
     track(ids, true)
@@ -275,7 +279,14 @@ export function Composer({
           void att.addPasted(files)
         }}
         aria-label={t('message')}
-        placeholder={running ? t('queuePlaceholder') : t('replyPlaceholder')}
+        disabled={worktreeCleaned}
+        placeholder={
+          worktreeCleaned
+            ? t('worktreeCleanedBanner')
+            : running
+              ? t('queuePlaceholder')
+              : t('replyPlaceholder')
+        }
         value={text}
         rows={1}
         onChange={(e) => setText(e.target.value)}
@@ -424,7 +435,7 @@ export function Composer({
             className="send-button"
             aria-label={t('send')}
             title={blockedReason ?? (running ? t('queueTip') : t('sendTip'))}
-            disabled={empty || !!blockedReason}
+            disabled={empty || !!blockedReason || worktreeCleaned}
             onClick={submit}
           >
             <Icon name="arrowUp" size={16} />

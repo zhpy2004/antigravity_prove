@@ -117,6 +117,10 @@ function Shell({ api, host }: { api: AgyApi; host: HostState }): React.JSX.Eleme
     }
   }, [liveOptions])
   const view = s.activeId ? s.views[s.activeId] : undefined
+  const worktreeCleaned =
+    !!view &&
+    (view.worktreeGone === true ||
+      rows.find((r) => r.sessionId === view.sessionId)?.worktree === 'removed')
   const [diff, setDiff] = useState<{ open: boolean; focusPath?: string; seq: number }>({
     open: false,
     seq: 0
@@ -271,6 +275,7 @@ function Shell({ api, host }: { api: AgyApi; host: HostState }): React.JSX.Eleme
                 api={api}
                 onRestart={() => void s.restart()}
                 restarting={s.restarting}
+                worktreeCleaned={worktreeCleaned}
               />
               <div className="dock">
                 <div className="column">
@@ -282,6 +287,7 @@ function Shell({ api, host }: { api: AgyApi; host: HostState }): React.JSX.Eleme
                     api={api}
                     queue={s.queues[view.sessionId] ?? NO_QUEUE}
                     blockedReason={host.agent.loggedOut ? t('loggedOutBody') : undefined}
+                    worktreeCleaned={worktreeCleaned}
                     usage={host.cli.usage}
                     imagesAllowed={host.agent.info?.promptCapabilities.image ?? true}
                   />

@@ -1,9 +1,12 @@
 import { randomUUID } from 'node:crypto'
-import { mkdirSync } from 'node:fs'
+import { existsSync, mkdirSync } from 'node:fs'
+import { basename, join, resolve } from 'node:path'
 import type { HostBroadcast } from '../../shared/ipc-contract'
-import type { BranchList, RepoState, WorktreeStep } from '../../shared/git-types'
+import type { BranchList, RepoState, WorktreeRecord, WorktreeStep } from '../../shared/git-types'
+import { countPorcelainZ, gcDecision, statusFingerprint } from '../../shared/worktree-gc'
 import { defaultBranch, listBranches, repoState } from './repo-info'
-import { GitError } from './run-git'
+import { GitError, runGit } from './run-git'
+import { deleteBranchIfSafe, removeWorktree, strictlyInside } from './safe-remove'
 import { createWorktree, type WorktreeStore } from './worktree'
 
 /** IPC methods served by WorktreeService (see index.ts dispatch). */
@@ -33,7 +36,19 @@ export interface WorktreeServiceDeps {
   /** An empty directory (created on demand) used as core.hooksPath. */
   emptyHooksDir: string
   broadcast: (e: HostBroadcast) => void
+  /** When the session was archived (undefined: not archived). */
+  archivedAt?: (sessionId: string) => number | undefined
+  /** The session is loaded in this app right now. */
+  isOpen?: (sessionId: string) => boolean
+  /** Test seam; defaults to the real safe removal. */
+  remove?: typeof removeWorktree
 }
+
+/** First check after this long, then every GC_EVERY_MS. */
+const GC_FIRST_MS = 60_000
+const GC_EVERY_MS = 6 * 3600_000
+/** A worktree nobody ever attached a session to, or a half-made one, is a leftover after this. */
+const LEFTOVER_MS = 24 * 3600_000
 
 /** Creates worktrees for new sessions and reports progress; one AbortController per creation. */
 export class WorktreeService {
@@ -41,6 +56,9 @@ export class WorktreeService {
   private busyRepos = new Set<string>()
   /** Cancels that arrived before their create registered (consumed by that create). */
   private earlyCancels = new Set<string>()
+  private gcBusy = false
+  private gcFirst: ReturnType<typeof setTimeout> | null = null
+  private gcEvery: ReturnType<typeof setInterval> | null = null
 
   constructor(private readonly d: WorktreeServiceDeps) {}
 
@@ -159,5 +177,144 @@ export class WorktreeService {
   touch(cwd: string, now: number = Date.now()): void {
     const rec = this.d.store.byCwd(cwd)
     if (rec && rec.status === 'ready') this.d.store.patch(rec.id, { lastOpenedAt: now })
+  }
+
+  /** Uncommitted changes in a session's worktree; null when it has none that can be checked. */
+  async archiveCheck(
+    sessionId: string
+  ): Promise<{ dirty: number; fingerprint: string | null } | null> {
+    const rec = this.d.store.bySession(str(sessionId, 'session id'))
+    if (!rec || rec.status !== 'ready') return null
+    try {
+      const out = await runGit(rec.path, ['status', '--porcelain', '-z'])
+      return { dirty: countPorcelainZ(out), fingerprint: statusFingerprint(out) }
+    } catch {
+      return null
+    }
+  }
+
+  /** The session was archived: remember the time and the changes the user agreed to lose. */
+  recordArchive(sessionId: string, at: number, confirmed: string | null): void {
+    const rec = this.d.store.bySession(sessionId)
+    if (!rec) return
+    this.d.store.patch(rec.id, { archivedAt: at, archiveConfirmedDirty: confirmed ?? undefined })
+  }
+
+  recordUnarchive(sessionId: string): void {
+    const rec = this.d.store.bySession(sessionId)
+    if (rec) this.d.store.patch(rec.id, { archivedAt: undefined, archiveConfirmedDirty: undefined })
+  }
+
+  /** First check 1 minute after start, then every 6 hours. */
+  start(): void {
+    this.stop()
+    const tick = (): void => {
+      this.runGc(Date.now()).catch(() => {})
+    }
+    this.gcFirst = setTimeout(() => {
+      this.gcFirst = null
+      tick()
+      this.gcEvery = setInterval(tick, GC_EVERY_MS)
+      this.gcEvery.unref?.()
+    }, GC_FIRST_MS)
+    this.gcFirst.unref?.()
+  }
+
+  stop(): void {
+    if (this.gcFirst) clearTimeout(this.gcFirst)
+    if (this.gcEvery) clearInterval(this.gcEvery)
+    this.gcFirst = null
+    this.gcEvery = null
+  }
+
+  private allowedRoots(rec: WorktreeRecord): string[] {
+    const roots = [join(rec.repoRoot, '.agy', 'worktrees')]
+    const custom = this.d.settings().worktreeRoot
+    if (custom) roots.push(join(resolve(custom), basename(rec.repoRoot)))
+    return roots
+  }
+
+  /** Removes what is due, one record at a time; never twice at once. Only recorded worktrees. */
+  async runGc(now: number): Promise<void> {
+    if (this.gcBusy) return
+    this.gcBusy = true
+    try {
+      for (const rec of this.d.store.all()) {
+        try {
+          if (await this.collect(rec, now)) this.d.broadcast({ type: 'sessions' })
+        } catch {
+          /* one record failing must not stop the others; it is tried again next time */
+        }
+      }
+    } finally {
+      this.gcBusy = false
+    }
+  }
+
+  /** true when the record became `removed`. */
+  private async collect(listed: WorktreeRecord, now: number): Promise<boolean> {
+    if (this.running.has(listed.id)) return false
+    // Re-read: an earlier removal or a user action may have changed it.
+    const rec = this.d.store.byId(listed.id)
+    if (!rec) return false
+    // Crash leftovers (`creating` / `removing`) are judged like `ready`, once 24 h old.
+    const stuck = rec.status === 'creating' || rec.status === 'removing'
+    if (stuck && now - rec.createdAt < LEFTOVER_MS) return false
+    if (rec.status !== 'ready' && !stuck) return false
+    const isOpen = rec.sessionId !== undefined && this.d.isOpen?.(rec.sessionId) === true
+    const archivedAt = rec.sessionId === undefined ? undefined : this.d.archivedAt?.(rec.sessionId)
+
+    let fingerprint: string | null = null
+    if (existsSync(rec.path)) {
+      try {
+        fingerprint = statusFingerprint(await runGit(rec.path, ['status', '--porcelain', '-z']))
+      } catch {
+        return false // cannot tell whether it holds changes
+      }
+    }
+    const nested = this.d.store
+      .all()
+      .some(
+        (o) =>
+          o.id !== rec.id &&
+          (o.status === 'ready' || o.status === 'creating') &&
+          strictlyInside(o.path, rec.path)
+      )
+
+    if (rec.sessionId === undefined) {
+      // Never attached to a session: a leftover once a day old, if clean and not open.
+      if (nested || fingerprint !== null || now - rec.createdAt < LEFTOVER_MS) return false
+    } else {
+      const d = gcDecision(
+        { ...rec, status: 'ready' },
+        { now, archivedAt, isOpen, statusFingerprint: fingerprint, nestedWorktree: nested }
+      )
+      if (d !== 'remove') return false
+    }
+    return this.removeRecorded(rec)
+  }
+
+  private async removeRecorded(rec: WorktreeRecord): Promise<boolean> {
+    this.d.store.patch(rec.id, { status: 'removing' })
+    let result: 'removed' | 'busy' | 'nested' = 'busy'
+    try {
+      result = await (this.d.remove ?? removeWorktree)(
+        { ...rec, status: 'removing' },
+        { allowedRoots: this.allowedRoots(rec) }
+      )
+    } catch {
+      /* denied or unexpected: leave it as it was */
+    }
+    if (result !== 'removed') {
+      this.d.store.patch(rec.id, { status: rec.status })
+      return false
+    }
+    try {
+      await deleteBranchIfSafe(rec.repoRoot, rec.branch)
+    } catch {
+      /* the branch stays; the worktree is gone either way */
+    }
+    this.d.store.patch(rec.id, { status: 'removed' })
+    return true
   }
 }

@@ -4,6 +4,7 @@ import type { AgyApi } from '../../../shared/ipc-contract'
 import { folderName, normalizeCwd } from '../../../shared/paths'
 import type { SessionInit, SessionSummary, SessionView } from '../../../shared/types'
 import { relativeTime } from '../time'
+import { ConfirmDialog } from './ConfirmDialog'
 import { Icon } from './Icon'
 import { useI18n, type Translate } from '../i18n'
 
@@ -179,6 +180,11 @@ export function Sidebar({
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set())
   const [query, setQuery] = useState('')
   const [archivedOpen, setArchivedOpen] = useState(false)
+  const [dirty, setDirty] = useState<{
+    s: SessionSummary
+    files: number
+    opener: HTMLElement | null
+  } | null>(null)
   const [menu, setMenu] = useState<{
     s: SessionSummary
     x: number
@@ -247,13 +253,23 @@ export function Sidebar({
   }, [])
 
   // The list is re-read by the `sessions` broadcast, not here.
-  const archive = async (s: SessionSummary, opener: HTMLElement | null): Promise<void> => {
+  const archive = async (
+    s: SessionSummary,
+    opener: HTMLElement | null,
+    force = false
+  ): Promise<void> => {
     setMenu(null)
     try {
-      const r = await api.archiveSession(s.sessionId)
+      const r = force
+        ? await api.archiveSession(s.sessionId, { force: true })
+        : await api.archiveSession(s.sessionId)
       if (!r.ok) {
-        if (r.reason === 'running') setError(t('archiveRunning'))
-        opener?.focus()
+        if (r.reason === 'dirty') {
+          setDirty({ s, files: r.files, opener })
+        } else {
+          if (r.reason === 'running') setError(t('archiveRunning'))
+          opener?.focus()
+        }
       }
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
@@ -399,6 +415,23 @@ export function Sidebar({
         <div className="sidebar-error" role="alert" title={error}>
           {error}
         </div>
+      )}
+      {dirty && (
+        <ConfirmDialog
+          title={t('archiveDirtyTitle')}
+          message={t('archiveDirtyBody', { n: dirty.files })}
+          confirmLabel={t('archiveAnyway')}
+          cancelLabel={t('cancel')}
+          onCancel={() => {
+            dirty.opener?.focus()
+            setDirty(null)
+          }}
+          onConfirm={() => {
+            const d = dirty
+            setDirty(null)
+            void archive(d.s, d.opener, true)
+          }}
+        />
       )}
       <div className="sidebar-list">
         {!loaded && <div className="sidebar-loading">{t('loadingSessions')}</div>}
