@@ -1,7 +1,8 @@
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import App from '../../src/renderer/src/App'
 import { DiffPane } from '../../src/renderer/src/components/diff/DiffPane'
+import { useGitDiff } from '../../src/renderer/src/git-store'
 import { clampPaneWidth } from '../../src/renderer/src/components/diff/pane-width'
 import { I18nContext, makeI18n } from '../../src/renderer/src/i18n'
 import { DEFAULT_SETTINGS } from '../../src/shared/app-settings'
@@ -99,6 +100,36 @@ describe('DiffPane', () => {
     expect(screen.getByText('3 older commits not shown')).toBeInTheDocument()
     await userEvent.click(screen.getByRole('option', { name: /Fix bug/ }))
     await waitFor(() => expect(lastReq(s.api)).toEqual({ scope: 'commit', commit: 'aaa111' }))
+  })
+
+  test('a poll that found nothing new does not refetch the diff', async () => {
+    const s = setup()
+    const { rerender } = render(s.ui(s.summary))
+    await screen.findByText('a.ts')
+    const calls = s.api.gitDiff.mock.calls.length
+    rerender(s.ui(structuredClone(s.summary))) // a new object with the same content
+    await act(async () => {})
+    expect(s.api.gitDiff.mock.calls.length).toBe(calls)
+    rerender(s.ui({ ...structuredClone(s.summary), stamp: 'edited' })) // content moved on
+    await waitFor(() => expect(s.api.gitDiff.mock.calls.length).toBe(calls + 1))
+  })
+
+  test('a refetch with the same patch keeps the previous result and parsed files', async () => {
+    const s = setup()
+    const { result: hook, rerender } = renderHook(
+      ({ key }: { key: string }) => useGitDiff(s.api, s.view, { scope: 'all' }, key),
+      { initialProps: { key: 'a' } }
+    )
+    await waitFor(() => expect(hook.current.result).not.toBeNull())
+    const first = hook.current
+    s.api.gitDiff.mockImplementation(async () =>
+      structuredClone(result([stat('a.ts')], fileDiff('a.ts')))
+    )
+    rerender({ key: 'b' })
+    await waitFor(() => expect(s.api.gitDiff.mock.calls.length).toBe(2))
+    await act(async () => {})
+    expect(hook.current.result).toBe(first.result)
+    expect(hook.current.files).toBe(first.files)
   })
 
   test('compare against: search, default is marked, picking refetches', async () => {
@@ -235,7 +266,7 @@ describe('DiffPane', () => {
     s.api.gitDiff.mockRejectedValueOnce(new Error('boom'))
     const { rerender } = render(s.ui(s.summary))
     expect(await screen.findByText('Could not read the changes')).toBeInTheDocument()
-    rerender(s.ui({ ...s.summary }))
+    rerender(s.ui({ ...s.summary, stamp: 'e1' }))
     expect(await screen.findByText('a.ts')).toBeInTheDocument()
   })
 
@@ -244,7 +275,7 @@ describe('DiffPane', () => {
     let first: (r: DiffResult) => void = () => {}
     s.api.gitDiff.mockImplementationOnce(() => new Promise<DiffResult>((r) => (first = r)))
     const { rerender } = render(s.ui(s.summary))
-    rerender(s.ui({ ...s.summary }))
+    rerender(s.ui({ ...s.summary, stamp: 'e2' }))
     await screen.findByText('a.ts')
     await act(async () => first(result([stat('old.ts')], fileDiff('old.ts'))))
     expect(screen.queryByText('old.ts')).toBeNull()
@@ -317,10 +348,10 @@ describe('DiffPane', () => {
     const { rerender } = render(s.ui(s.summary))
     await screen.findByText('a.ts')
     s.api.gitDiff.mockRejectedValueOnce(new Error('boom'))
-    rerender(s.ui({ ...s.summary }))
+    rerender(s.ui({ ...s.summary, stamp: 'e3' }))
     expect(await screen.findByText('Refresh failed; showing the last result')).toBeInTheDocument()
     expect(screen.getByText('a.ts')).toBeInTheDocument()
-    rerender(s.ui({ ...s.summary }))
+    rerender(s.ui({ ...s.summary, stamp: 'e4' }))
     await waitFor(() =>
       expect(screen.queryByText('Refresh failed; showing the last result')).toBeNull()
     )

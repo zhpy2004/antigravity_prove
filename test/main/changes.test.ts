@@ -1,5 +1,5 @@
 import { execFile, execFileSync } from 'node:child_process'
-import { mkdirSync, symlinkSync, writeFileSync } from 'node:fs'
+import { mkdirSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { __setExec } from '../../src/main/git/run-git'
@@ -343,6 +343,20 @@ describe('unknown base', () => {
     expect(s.base?.unknown).toBe(true)
     expect(s.files.map((f) => f.path)).toEqual(['a.txt'])
     expect(s.additions).toBe(1)
+  })
+})
+
+describe('summary stamp', () => {
+  it('changes when a file is edited without changing the line counts', async () => {
+    const r = repo()
+    r.write('a.txt', 'line 2\n')
+    const before = await changesSummary(r.dir, null)
+    expect(await changesSummary(r.dir, null)).toEqual(before)
+    r.write('a.txt', 'line X\n')
+    utimesSync(join(r.dir, 'a.txt'), new Date(2020, 1, 1), new Date(2020, 1, 1))
+    const after = await changesSummary(r.dir, null)
+    expect([after.additions, after.deletions]).toEqual([before.additions, before.deletions])
+    expect(after.stamp).not.toBe(before.stamp)
   })
 })
 

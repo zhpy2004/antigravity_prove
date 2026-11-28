@@ -95,7 +95,19 @@ export function DiffPane({
       ? { scope, commit, ...ws }
       : { scope: scope === 'commit' ? 'all' : scope, ...ws }
   }, [scope, commit, hideWs])
-  const refreshKey = useMemo(() => ({ summary, compareVersion }), [summary, compareVersion])
+  // A cheap value key: a poll that found nothing new must not refetch the whole patch.
+  const refreshKey = useMemo(
+    () =>
+      JSON.stringify([
+        summary?.files,
+        summary?.additions,
+        summary?.deletions,
+        summary?.base?.mergeBase,
+        summary?.stamp,
+        compareVersion
+      ]),
+    [summary, compareVersion]
+  )
   const { result, files, loading, error } = useGitDiff(api, view, req, refreshKey)
 
   const entries = useMemo(

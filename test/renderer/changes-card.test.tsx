@@ -243,6 +243,20 @@ describe('useGitChanges', () => {
     expect(hook.result.current.summary?.files.map((f) => f.path)).toEqual(['new.ts'])
   })
 
+  test('a refresh that finds the same summary keeps the same object', async () => {
+    const api = fakeApi()
+    api.gitChanges.mockImplementation(async () => summary([file('a.ts')]))
+    const hook = renderHook(() => useGitChanges(api, baseView(), { paneOpen: false }))
+    await act(async () => {})
+    const first = hook.result.current.summary
+    expect(first).not.toBeNull()
+    await act(async () => {
+      hook.result.current.refresh()
+    })
+    expect(api.gitChanges).toHaveBeenCalledTimes(2)
+    expect(hook.result.current.summary).toBe(first)
+  })
+
   test('a failing call keeps the last summary', async () => {
     const { api, hook } = await setup(baseView())
     api.gitChanges.mockRejectedValue(new Error('boom'))

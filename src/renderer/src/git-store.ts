@@ -31,7 +31,13 @@ export function useGitChanges(
     const n = (seq.current[asked] = (seq.current[asked] ?? 0) + 1)
     api.gitChanges(sessionId, cwd).then(
       (summary) => {
-        if (seq.current[asked] === n) setStore((m) => ({ ...m, [asked]: summary }))
+        if (seq.current[asked] === n)
+          // An identical summary keeps the old object, so nothing downstream re-renders or refetches.
+          setStore((m) =>
+            m[asked] && JSON.stringify(m[asked]) === JSON.stringify(summary)
+              ? m
+              : { ...m, [asked]: summary }
+          )
       },
       () => {
         /* keep the last summary */
@@ -113,6 +119,18 @@ export function useGitChanges(
 
 const NO_FILES: DiffFile[] = []
 
+function sameDiff(a: DiffResult, b: DiffResult): boolean {
+  return (
+    a.patch === b.patch &&
+    JSON.stringify(a.commits) === JSON.stringify(b.commits) &&
+    a.olderCommits === b.olderCommits &&
+    JSON.stringify(a.base) === JSON.stringify(b.base) &&
+    JSON.stringify(a.files) === JSON.stringify(b.files) &&
+    a.dirty === b.dirty &&
+    JSON.stringify(a.repo) === JSON.stringify(b.repo)
+  )
+}
+
 /**
  * The patch for one request. It refetches when the session, folder or request changes and
  * whenever `refreshKey` changes; the last result stays visible while the next one loads.
@@ -147,7 +165,14 @@ ${cwd}`
     const asked = { reqKey, refreshKey }
     api.gitDiff(sessionId, cwd, JSON.parse(reqKey) as DiffRequest).then(
       (result) => {
-        if (seq.current === n) setState({ key, result, error: null, for: asked })
+        if (seq.current === n)
+          setState((s) => ({
+            key,
+            // Same patch, commits and base: keep the previous object so parsed files and rows are reused.
+            result: s?.key === key && s.result && sameDiff(s.result, result) ? s.result : result,
+            error: null,
+            for: asked
+          }))
       },
       (e: unknown) => {
         if (seq.current !== n) return

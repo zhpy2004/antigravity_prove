@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { lstatSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type {
@@ -151,6 +152,22 @@ async function commitList(
   return { commits, older: Math.max(0, (Number(count.trim()) || 0) - commits.length) }
 }
 
+const MAX_STAMPED = 500
+
+/** Digest of size + mtime of the changed files, so an edit that keeps the line counts still shows. */
+function fileStamp(root: string, files: FileStat[]): string {
+  const h = createHash('sha1')
+  files.slice(0, MAX_STAMPED).forEach((f) => {
+    try {
+      const st = lstatSync(join(root, f.path))
+      h.update(`${f.path}\t${st.size}\t${st.mtimeMs}\n`)
+    } catch {
+      h.update(`${f.path}\t-\n`)
+    }
+  })
+  return h.digest('hex').slice(0, 16)
+}
+
 async function compute(
   cwd: string,
   compare: string | null,
@@ -233,6 +250,7 @@ async function compute(
     additions: files.reduce((n, f) => n + f.additions, 0),
     deletions: files.reduce((n, f) => n + f.deletions, 0),
     dirty: status.dirty,
+    stamp: fileStamp(root, files),
     patch: fullPatch
   }
   if (withPatch) {

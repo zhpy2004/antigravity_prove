@@ -39,6 +39,8 @@ export interface ChangesSummary {
   additions: number
   deletions: number
   dirty: boolean
+  /** Size + mtime digest of the changed files: tells a content edit that keeps the line counts. */
+  stamp?: string
 }
 
 export interface CommitInfo {
