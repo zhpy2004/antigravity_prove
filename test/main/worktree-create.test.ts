@@ -242,6 +242,79 @@ describe('createWorktree', () => {
     await expect(createWorktree(setup(r, { folder: tmp() }).opts)).rejects.toThrow()
   })
 
+  /** main has c1+c2 and origin/main = c2, but HEAD sits on `feature` at c1 (does not contain c2). */
+  function behindRepo(): TempRepo {
+    const r = repo({ commits: 2 })
+    r.git('update-ref', 'refs/remotes/origin/main', 'HEAD')
+    r.git('checkout', '-q', '-b', 'feature', 'HEAD~1')
+    return r
+  }
+  const wtOf = (r: TempRepo, slug = 'fix-the-login-bug-abcd'): string =>
+    join(r.dir, '.agy', 'worktrees', slug)
+
+  it('removes the branch on cancel even when HEAD does not contain the start commit', async () => {
+    const r = behindRepo()
+    const ctl = new AbortController()
+    const { opts, store } = setup(r, {
+      signal: ctl.signal,
+      onStep: (s) => {
+        if (s === 'checkout') ctl.abort()
+      }
+    })
+    await expect(createWorktree(opts)).rejects.toMatchObject({ code: 'cancelled' })
+    expect(fs.existsSync(wtOf(r))).toBe(false)
+    expect(r.git('worktree', 'list', '--porcelain')).not.toContain('fix-the-login-bug')
+    expect(branchExists(r, 'agy/fix-the-login-bug-abcd')).toBe(false)
+    expect(store.all().map((x) => x.status)).toEqual(['failed'])
+  })
+
+  it('keeps a branch that moved on, and says so', async () => {
+    const r = behindRepo()
+    const ctl = new AbortController()
+    const { opts } = setup(r, {
+      signal: ctl.signal,
+      onStep: (s) => {
+        if (s === 'checkout') {
+          // someone commits on the new branch before the cancel lands
+          execFileSync('git', ['-C', wtOf(r), 'commit', '--allow-empty', '-q', '-m', 'new work'], {
+            windowsHide: true
+          })
+          ctl.abort()
+        }
+      }
+    })
+    await expect(createWorktree(opts)).rejects.toThrow(/was kept/)
+    expect(fs.existsSync(wtOf(r))).toBe(false)
+    expect(branchExists(r, 'agy/fix-the-login-bug-abcd')).toBe(true)
+  })
+
+  it('cleans up a failure after the worktree was added (folder missing on the source branch)', async () => {
+    const r = behindRepo()
+    const folder = join(r.dir, 'only-here')
+    fs.mkdirSync(folder)
+    const { opts, store } = setup(r, { folder })
+    await expect(createWorktree(opts)).rejects.toThrow(/doesn't exist on the source branch/)
+    expect(fs.existsSync(wtOf(r))).toBe(false)
+    expect(r.git('worktree', 'list', '--porcelain')).not.toContain('fix-the-login-bug')
+    expect(branchExists(r, 'agy/fix-the-login-bug-abcd')).toBe(false)
+    expect(store.all().map((x) => x.status)).toEqual(['failed'])
+  })
+
+  it('a cancel in the middle of the .worktreeinclude copy cleans up', async () => {
+    const r = repo()
+    r.write('.gitignore', 'out/\n')
+    r.write('.worktreeinclude', 'out/*\n')
+    r.git('add', '-A')
+    r.git('commit', '-q', '-m', 'cfg')
+    for (const n of ['1', '2', '3']) r.write(`out/${n}.bin`, 'x')
+    const ctl = new AbortController()
+    const { opts, store } = setup(r, { signal: ctl.signal, onFile: () => ctl.abort() })
+    await expect(createWorktree(opts)).rejects.toMatchObject({ code: 'cancelled' })
+    expect(fs.existsSync(wtOf(r))).toBe(false)
+    expect(branchExists(r, 'agy/fix-the-login-bug-abcd')).toBe(false)
+    expect(store.all().map((x) => x.status)).toEqual(['failed'])
+  })
+
   it('copies .worktreeinclude files during creation', async () => {
     const r = repo()
     r.write('.gitignore', '.env\nsecrets/\n')
@@ -323,6 +396,24 @@ describe('copyWorktreeInclude', () => {
     expect(res.copied).toBe(0)
     expect(fs.readdirSync(outside)).toEqual([])
     expect(fs.readFileSync(join(d, '.env'), 'utf8')).toBe('old')
+  })
+
+  it('stops when the signal is aborted', async () => {
+    const r = repo()
+    r.write('.gitignore', 'out/\n')
+    r.write('.worktreeinclude', 'out/*\n')
+    r.git('add', '-A')
+    r.git('commit', '-q', '-m', 'cfg')
+    for (const n of ['1', '2', '3']) r.write(`out/${n}.bin`, 'x')
+    const d = dest()
+    await expect(
+      copyWorktreeInclude(r.dir, d, undefined, AbortSignal.abort())
+    ).rejects.toMatchObject({ code: 'cancelled' })
+    const ctl = new AbortController()
+    await expect(
+      copyWorktreeInclude(r.dir, d, undefined, ctl.signal, () => ctl.abort())
+    ).rejects.toMatchObject({ code: 'cancelled' })
+    expect(fs.readdirSync(join(d, 'out'))).toHaveLength(1)
   })
 
   it('stops at the file limit and reports truncated', async () => {
@@ -412,5 +503,27 @@ describe('WorktreeService', () => {
     expect(info.repo.kind).toBe('repo')
     expect(info.branches?.local).toContain('main')
     expect((await service.repoInfo(tmp())).branches).toBeNull()
+  })
+
+  it('cancelWorktree during a running step broadcasts cancelled and cleans up', async () => {
+    const r = repo()
+    const { service, store, events, folder } = svc(r)
+    const deps = (service as unknown as { d: { broadcast: (e: HostBroadcast) => void } }).d
+    const inner = deps.broadcast
+    deps.broadcast = (e) => {
+      inner(e)
+      // Cancel while `git worktree add` is running.
+      if (e.type === 'worktree' && e.step === 'add' && e.state === 'running')
+        setTimeout(() => void service.cancelWorktree(e.id), 20)
+    }
+    await expect(
+      service.createWorktree({ folder, sourceBranch: 'main', firstMessage: 'Slow one' })
+    ).rejects.toMatchObject({ code: 'cancelled' })
+    expect(events[events.length - 1]).toMatchObject({ type: 'worktree', state: 'cancelled' })
+    expect(store.all().map((x) => x.status)).toEqual(['failed'])
+    const root = join(r.dir, '.agy', 'worktrees')
+    expect(fs.existsSync(root) ? fs.readdirSync(root) : []).toEqual([])
+    expect(r.git('worktree', 'list', '--porcelain')).not.toContain('slow-one')
+    expect(r.git('branch', '--list', 'agy/*').trim()).toBe('')
   })
 })

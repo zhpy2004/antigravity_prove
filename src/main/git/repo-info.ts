@@ -53,7 +53,7 @@ export async function repoState(cwd: string): Promise<RepoState> {
   }
 }
 
-async function refExists(root: string, fullRef: string): Promise<boolean> {
+export async function refExists(root: string, fullRef: string): Promise<boolean> {
   return (await tryGit(root, ['rev-parse', '--verify', '--quiet', `${fullRef}^{commit}`])) !== null
 }
 
@@ -72,6 +72,20 @@ export async function defaultBranch(root: string): Promise<string | null> {
   return null
 }
 
+/** `origin/<name>` if it exists, else the local branch, else a picked remote ("origin/x"); null if none. */
+export async function resolveStartRef(
+  root: string,
+  name: string
+): Promise<{ full: string; ref: string } | null> {
+  const candidates = [
+    { full: `refs/remotes/origin/${name}`, ref: `origin/${name}` },
+    { full: `refs/heads/${name}`, ref: name },
+    { full: `refs/remotes/${name}`, ref: name }
+  ]
+  for (const c of candidates) if (await refExists(root, c.full)) return c
+  return null
+}
+
 /** The base to compare against: `origin/<branch>` if it exists, else the local branch. null = default branch. */
 export async function resolveBase(root: string, branch: string | null): Promise<BaseInfo> {
   const def = await defaultBranch(root)
@@ -87,19 +101,7 @@ export async function resolveBase(root: string, branch: string | null): Promise<
   }
   if (name === null) return unknown
 
-  const candidates: Array<{ full: string; ref: string }> = [
-    { full: `refs/remotes/origin/${name}`, ref: `origin/${name}` },
-    { full: `refs/heads/${name}`, ref: name },
-    // A remote branch picked from listBranches() arrives as "origin/x".
-    { full: `refs/remotes/${name}`, ref: name }
-  ]
-  let found: { full: string; ref: string } | null = null
-  for (const c of candidates) {
-    if (await refExists(root, c.full)) {
-      found = c
-      break
-    }
-  }
+  const found = await resolveStartRef(root, name)
   if (!found) return unknown
   unknown.ref = found.ref
 

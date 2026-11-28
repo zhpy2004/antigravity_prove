@@ -5,9 +5,9 @@ import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'nod
 import { normalizeCwd } from '../../shared/paths'
 import { worktreeSlug } from '../../shared/slug'
 import type { WorktreeRecord, WorktreeStep } from '../../shared/git-types'
-import { repoState } from './repo-info'
+import { refExists, repoState, resolveStartRef } from './repo-info'
 import { GitError, runGit, runGitWrite, validateBranch } from './run-git'
-import { deleteBranchIfSafe, removeWorktree } from './safe-remove'
+import { pathKey, removeWorktree, strictlyInside } from './safe-remove'
 
 /** Only what the app created is ever cleaned up, so this file is the list of what may be deleted. */
 const key = (p: string): string => normalizeCwd(p).toLowerCase()
@@ -63,12 +63,12 @@ export class WorktreeStore {
     return r && { ...r }
   }
 
-  /** The most specific live record whose cwd or path equals `cwd`, or whose directory contains it. */
-  byCwd(cwd: string): WorktreeRecord | undefined {
+  /** The most specific live record (removed ones too with `includeRemoved`) whose cwd or path equals `cwd`, or whose directory contains it. */
+  byCwd(cwd: string, o: { includeRemoved?: boolean } = {}): WorktreeRecord | undefined {
     const k = key(cwd)
     let best: WorktreeRecord | undefined
     for (const r of this.all()) {
-      if (r.status === 'removed') continue
+      if (r.status === 'removed' && !o.includeRemoved) continue
       if (!(k === key(r.cwd) || k === key(r.path) || isInside(cwd, r.path))) continue
       if (!best || key(r.path).length > key(best.path).length) best = r
     }
@@ -119,37 +119,7 @@ async function lstatOrNull(p: string): Promise<fs.Stats | null> {
   }
 }
 
-const lower = (p: string): string => normalizeCwd(resolve(p)).toLowerCase()
-
-function strictlyInside(child: string, parent: string): boolean {
-  const c = lower(child)
-  const p = lower(parent)
-  return c !== p && c.startsWith(p.endsWith(sep) ? p : p + sep)
-}
-
-async function refExists(root: string, fullRef: string): Promise<boolean> {
-  try {
-    await runGit(root, ['rev-parse', '--verify', '--quiet', `${fullRef}^{commit}`])
-    return true
-  } catch (e) {
-    if (e instanceof GitError && e.code === 'failed') return false
-    throw e
-  }
-}
-
-/** `origin/<source>` if it exists, else the local branch; a picked remote branch ("origin/x") works too. */
-async function resolveStart(
-  root: string,
-  source: string
-): Promise<{ full: string; short: string } | null> {
-  const candidates = [
-    { full: `refs/remotes/origin/${source}`, short: `origin/${source}` },
-    { full: `refs/heads/${source}`, short: source },
-    { full: `refs/remotes/${source}`, short: source }
-  ]
-  for (const c of candidates) if (await refExists(root, c.full)) return c
-  return null
-}
+const lower = pathKey
 
 const EXCLUDE_LINES = new Set(['.agy/', '/.agy/', '.agy', '/.agy'])
 
@@ -190,6 +160,8 @@ export interface CreateWorktreeOptions {
   store: WorktreeStore
   signal: AbortSignal
   onStep(s: WorktreeStep): void
+  /** Called after each file of the `.worktreeinclude` copy (a test seam for cancelling mid-copy). */
+  onFile?(copied: number): void
   /** Called after the `.worktreeinclude` copy. */
   onInclude?(r: { copied: number; truncated: boolean }): void
   rand?: () => string
@@ -268,9 +240,13 @@ export async function createWorktree(o: CreateWorktreeOptions): Promise<Worktree
   store.put(rec)
 
   let addStarted = false
+  let startSha = ''
   try {
-    const start = await resolveStart(repoRoot, source)
-    if (!start) throw new GitError('failed', `source branch "${source}" does not exist`)
+    const found = await resolveStartRef(repoRoot, source)
+    if (!found) throw new GitError('failed', `source branch "${source}" does not exist`)
+    const start = { full: found.full, short: found.ref }
+    // The exact commit the new branch starts at: cleanup deletes the branch only while it is still here.
+    startSha = (await runGit(repoRoot, ['rev-parse', `${start.full}^{commit}`])).trim()
     rec.startRef = start.short
     store.patch(rec.id, { startRef: start.short })
 
@@ -298,8 +274,14 @@ export async function createWorktree(o: CreateWorktreeOptions): Promise<Worktree
       config: { 'core.hooksPath': o.emptyHooksDir }
     })
 
+    if (rel !== '' && !(await lstatOrNull(rec.cwd))?.isDirectory())
+      throw new GitError(
+        'failed',
+        "这个文件夹在源分支上不存在 (This folder doesn't exist on the source branch)"
+      )
+
     step('include')
-    const copied = await copyWorktreeInclude(repoRoot, path)
+    const copied = await copyWorktreeInclude(repoRoot, path, DEFAULT_LIMITS, signal, o.onFile)
     o.onInclude?.(copied)
     aborted()
 
@@ -309,16 +291,24 @@ export async function createWorktree(o: CreateWorktreeOptions): Promise<Worktree
   } catch (e) {
     let note = ''
     if (addStarted) {
+      let removed = false
       try {
         const r = await removeWorktree({ ...rec }, { allowedRoots: [allowedRoot] })
-        if (r !== 'removed') note = ` (${path} could not be removed completely)`
+        removed = r === 'removed'
+        if (!removed) note = ` (${path} could not be removed completely)`
       } catch (e2) {
         note = ` (cleanup of ${path} failed: ${(e2 as Error).message})`
       }
-      try {
-        await deleteBranchIfSafe(repoRoot, branch)
-      } catch {
-        /* the branch is kept; nothing is lost */
+      // Only after the registration is gone, and only while the branch still sits at its start commit.
+      if (removed && startSha) {
+        try {
+          if (await refExists(repoRoot, `refs/heads/${branch}`))
+            await runGitWrite(repoRoot, 'ref-delete', [`refs/heads/${branch}`, startSha])
+        } catch {
+          note += ` (branch ${branch} was kept: it no longer points at its start commit)`
+        }
+      } else if (removed) {
+        note += ` (branch ${branch} was kept)`
       }
     }
     try {
@@ -338,8 +328,14 @@ export async function createWorktree(o: CreateWorktreeOptions): Promise<Worktree
 export async function copyWorktreeInclude(
   repoRoot: string,
   dest: string,
-  limits: { files: number; bytes: number } = DEFAULT_LIMITS
+  limits: { files: number; bytes: number } = DEFAULT_LIMITS,
+  signal?: AbortSignal,
+  onFile?: (copied: number) => void
 ): Promise<{ copied: number; truncated: boolean }> {
+  const aborted = (): void => {
+    if (signal?.aborted) throw new GitError('cancelled', 'worktree creation was cancelled')
+  }
+  aborted()
   const includeFile = join(repoRoot, '.worktreeinclude')
   const st = await lstatOrNull(includeFile)
   if (!st || !st.isFile()) return { copied: 0, truncated: false }
@@ -347,7 +343,7 @@ export async function copyWorktreeInclude(
   const out = await runGit(
     repoRoot,
     ['ls-files', '-z', '--others', '--ignored', `--exclude-from=${includeFile}`],
-    { timeoutMs: INCLUDE_TIMEOUT_MS }
+    { timeoutMs: INCLUDE_TIMEOUT_MS, signal }
   )
   const candidates = out.split('\0').filter(Boolean)
   if (candidates.length === 0) return { copied: 0, truncated: false }
@@ -357,9 +353,11 @@ export async function copyWorktreeInclude(
   try {
     ignoredOut = await runGit(repoRoot, ['check-ignore', '-z', '--stdin'], {
       input: candidates.join('\0') + '\0',
-      timeoutMs: INCLUDE_TIMEOUT_MS
+      timeoutMs: INCLUDE_TIMEOUT_MS,
+      signal
     })
   } catch (e) {
+    if (e instanceof GitError && e.code === 'cancelled') throw e
     // Exit 1 with nothing on stderr: none of them is ignored.
     if (!(e instanceof GitError && e.code === 'failed' && e.stderr.trim() === '')) throw e
   }
@@ -369,6 +367,7 @@ export async function copyWorktreeInclude(
   let copied = 0
   let bytes = 0
   for (const p of paths) {
+    aborted()
     const parts = p.split('/')
     if (
       parts.some((s) => s === '' || s === '.' || s === '..' || s.includes('\\') || s.includes(':'))
@@ -406,6 +405,7 @@ export async function copyWorktreeInclude(
     }
     copied++
     bytes += size
+    onFile?.(copied)
   }
   return { copied, truncated: false }
 }

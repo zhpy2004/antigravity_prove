@@ -94,6 +94,8 @@ describe('WorktreeStore', () => {
     expect(s.byCwd('E:/W/a/b/x')?.id).toBe('inner')
     s.patch('inner', { status: 'removed' })
     expect(s.byCwd('E:/W/a/b/x')?.id).toBe('outer')
+    expect(s.byCwd('E:/W/a/b/x', { includeRemoved: true })?.id).toBe('inner')
+    expect(s.byCwd('E:/W/a/b/x', { includeRemoved: false })?.id).toBe('outer')
   })
 
   it('all() and byId() return copies', () => {

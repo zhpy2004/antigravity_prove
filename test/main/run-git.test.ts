@@ -221,6 +221,26 @@ describe('runGitWrite', () => {
     expect(calls[1].args.slice(6)).toEqual(['branch', '-d', 'x'])
   })
 
+  it('ref-delete is a compare-and-delete: update-ref -d <ref> <sha>', async () => {
+    const { calls, fn } = okExec()
+    __setExec(fn)
+    const sha = 'a'.repeat(40)
+    await runGitWrite('/r', 'ref-delete', ['refs/heads/agy/x', sha])
+    expect(calls[0].args.slice(6)).toEqual(['update-ref', '-d', 'refs/heads/agy/x', sha])
+    for (const bad of [
+      ['refs/heads/agy/x'],
+      ['refs/heads/agy/x', 'HEAD'],
+      ['refs/heads/agy/x', sha.slice(1)],
+      ['refs/tags/x', sha],
+      ['x', sha],
+      ['refs/heads/-x', sha],
+      ['refs/heads/a..b', sha],
+      ['refs/heads/x', sha, '--no-deref']
+    ])
+      await expect(runGitWrite('/r', 'ref-delete', bad)).rejects.toMatchObject({ code: 'denied' })
+    expect(calls).toHaveLength(1)
+  })
+
   it('gives worktree add and checkout 120 s, others 15 s', async () => {
     const { calls, fn } = okExec()
     __setExec(fn)

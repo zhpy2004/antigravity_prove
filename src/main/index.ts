@@ -53,6 +53,7 @@ let host: HostServices | null = null
 let usageLog: UsageLog | null = null
 let git: GitService | null = null
 let worktrees: WorktreeService | null = null
+let worktreeStore: WorktreeStore | null = null
 let archive: SessionArchive | null = null
 let archived: ArchivedSessions | null = null
 /** agy's working dir: desktop conversations without a project report it as their cwd. */
@@ -139,7 +140,10 @@ async function startAgent(): Promise<void> {
             ownIds: ownSessions?.ids() ?? new Set(),
             agyHome
           }),
-          { archived: archived?.all() ?? new Map(), worktreeOf: () => undefined }
+          {
+            archived: archived?.all() ?? new Map(),
+            worktreeOf: (c) => worktreeStore?.byCwd(c, { includeRemoved: true })
+          }
         ),
       recordOwn: (id) => ownSessions?.add(id)
     }
@@ -203,7 +207,7 @@ async function boot(): Promise<void> {
       mainWindow.focus()
     }
   })
-  const worktreeStore = new WorktreeStore(join(app.getPath('userData'), 'worktrees.json'))
+  worktreeStore = new WorktreeStore(join(app.getPath('userData'), 'worktrees.json'))
   worktrees = new WorktreeService({
     store: worktreeStore,
     settings: () => {
@@ -321,7 +325,11 @@ async function dispatch(method: string, args: unknown[]): Promise<unknown> {
     const cwd = method === 'newSession' ? args[0] : args[1]
     if (typeof sessionId === 'string' && typeof cwd === 'string') {
       git?.noteSession(sessionId, cwd)
-      worktrees?.touch(cwd)
+      try {
+        worktrees?.touch(cwd)
+      } catch {
+        /* a failed lastOpenedAt write must not fail the session */
+      }
     }
   }
   return result

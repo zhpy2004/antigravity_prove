@@ -21,7 +21,12 @@ export class GitError extends Error {
 }
 
 export type GitWriteOp =
-  'worktree-add' | 'worktree-remove' | 'worktree-prune' | 'checkout' | 'branch-delete'
+  | 'worktree-add'
+  | 'worktree-remove'
+  | 'worktree-prune'
+  | 'checkout'
+  | 'branch-delete'
+  | 'ref-delete'
 
 type ExecCb = (
   err: (Error & { code?: string | number; killed?: boolean }) | null,
@@ -183,7 +188,7 @@ function spawnGit(
 export function runGit(
   cwd: string,
   args: string[],
-  o: { timeoutMs?: number; input?: string } = {}
+  o: { timeoutMs?: number; input?: string; signal?: AbortSignal } = {}
 ): Promise<string> {
   if (!isAllowedRead(args)) {
     return Promise.reject(new GitError('denied', `git ${args[0] ?? ''} is not allowed`))
@@ -194,7 +199,10 @@ export function runGit(
     const add = ['--no-ext-diff', '--no-textconv'].filter((f) => !args.includes(f))
     safe = [args[0], ...add, ...args.slice(1)]
   }
-  return spawnGit(cwd, undefined, safe, o.timeoutMs ?? READ_TIMEOUT_MS, { input: o.input })
+  return spawnGit(cwd, undefined, safe, o.timeoutMs ?? READ_TIMEOUT_MS, {
+    input: o.input,
+    signal: o.signal
+  })
 }
 
 const WRITE_PREFIX: Record<GitWriteOp, string[]> = {
@@ -202,7 +210,9 @@ const WRITE_PREFIX: Record<GitWriteOp, string[]> = {
   'worktree-remove': ['worktree', 'remove'],
   'worktree-prune': ['worktree', 'prune'],
   checkout: ['checkout'],
-  'branch-delete': ['branch', '-d']
+  'branch-delete': ['branch', '-d'],
+  // Compare-and-delete: `update-ref -d <ref> <sha>` only removes the ref while it still equals <sha>.
+  'ref-delete': ['update-ref', '-d']
 }
 
 /** The few writes the host performs: worktree add/remove/prune, checkout inside a new worktree, branch -d. */
@@ -220,6 +230,22 @@ export function runGitWrite(
   const prefix = WRITE_PREFIX[op]
   if (!prefix)
     return Promise.reject(new GitError('denied', `git write op ${String(op)} is not allowed`))
+  if (op === 'ref-delete') {
+    const [ref, sha, ...rest] = args
+    if (
+      rest.length > 0 ||
+      typeof ref !== 'string' ||
+      !ref.startsWith('refs/heads/') ||
+      typeof sha !== 'string' ||
+      !/^([0-9a-f]{40}|[0-9a-f]{64})$/.test(sha)
+    )
+      return Promise.reject(new GitError('denied', 'ref-delete takes refs/heads/<branch> <sha>'))
+    try {
+      validateBranch(ref.slice('refs/heads/'.length))
+    } catch (e) {
+      return Promise.reject(e)
+    }
+  }
   const timeout =
     o.timeoutMs ?? (op === 'worktree-add' || op === 'checkout' ? LONG_TIMEOUT_MS : READ_TIMEOUT_MS)
   return spawnGit(cwd, o.config, [...prefix, ...args], timeout, { signal: o.signal })

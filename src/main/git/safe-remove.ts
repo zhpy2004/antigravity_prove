@@ -84,10 +84,11 @@ export async function removeTreeNoFollow(dir: string, f: FsLike = fs): Promise<v
   }
 }
 
-const key = (p: string): string => normalizeCwd(resolve(p)).toLowerCase()
+export const pathKey = (p: string): string => normalizeCwd(resolve(p)).toLowerCase()
+const key = pathKey
 
 /** True when `child` is strictly inside `parent` (lexically, after resolving `..`). */
-function strictlyInside(child: string, parent: string): boolean {
+export function strictlyInside(child: string, parent: string): boolean {
   const c = key(child)
   const p = key(parent)
   const prefix = p.endsWith(sep) ? p : p + sep
