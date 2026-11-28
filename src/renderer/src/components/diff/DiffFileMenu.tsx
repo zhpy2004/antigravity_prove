@@ -41,8 +41,8 @@ export function DiffFileMenu({
         const right = Math.max(0, window.innerWidth - r.right)
         setPos(
           r.bottom + 4 + MENU_HEIGHT > window.innerHeight
-            ? { right, bottom: Math.max(0, window.innerHeight - r.top + 4) }
-            : { right, top: r.bottom + 4 }
+            ? { right, top: 'auto', bottom: Math.max(0, window.innerHeight - r.top + 4) }
+            : { right, top: r.bottom + 4, bottom: 'auto' }
         )
       }
     }
@@ -112,6 +112,11 @@ export function DiffFileMenu({
     if (e.key === 'Escape') {
       e.preventDefault()
       e.stopPropagation()
+      setOpen(false)
+      button.current?.focus()
+    } else if (e.key === 'Tab') {
+      // Tab leaves the menu: it closes and focus goes back to its button.
+      e.preventDefault()
       setOpen(false)
       button.current?.focus()
     } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {

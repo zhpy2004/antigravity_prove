@@ -71,6 +71,69 @@ const A = result(
 )
 
 describe('diff view options', () => {
+  const clipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard')
+  afterEach(() => {
+    if (clipboard) Object.defineProperty(navigator, 'clipboard', clipboard)
+    else Reflect.deleteProperty(navigator, 'clipboard')
+    vi.restoreAllMocks()
+  })
+
+  test('near the bottom the menu opens upward with top reset', async () => {
+    const user = userEvent.setup()
+    setup(A)
+    await screen.findByText('tail')
+    vi.spyOn(window, 'innerHeight', 'get').mockReturnValue(600)
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({
+      top: 560,
+      bottom: 580,
+      left: 400,
+      right: 420,
+      width: 20,
+      height: 20,
+      x: 400,
+      y: 560,
+      toJSON: () => ({})
+    })
+    await user.click(screen.getByRole('button', { name: 'File actions' }))
+    const menu = screen.getByRole('menu')
+    expect(menu.style.top).toBe('auto')
+    expect(menu.style.bottom).toBe('44px')
+  })
+
+  test('with room below the menu opens downward with bottom reset', async () => {
+    const user = userEvent.setup()
+    setup(A)
+    await screen.findByText('tail')
+    vi.spyOn(window, 'innerHeight', 'get').mockReturnValue(900)
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({
+      top: 100,
+      bottom: 120,
+      left: 400,
+      right: 420,
+      width: 20,
+      height: 20,
+      x: 400,
+      y: 100,
+      toJSON: () => ({})
+    })
+    await user.click(screen.getByRole('button', { name: 'File actions' }))
+    const menu = screen.getByRole('menu')
+    expect(menu.style.top).toBe('124px')
+    expect(menu.style.bottom).toBe('auto')
+  })
+
+  test('Tab closes the file menu and returns focus to its button', async () => {
+    const user = userEvent.setup()
+    setup(A)
+    await screen.findByText('tail')
+    const btn = screen.getByRole('button', { name: 'File actions' })
+    await user.click(btn)
+    expect(screen.getByRole('menu')).toBeInTheDocument()
+    await user.keyboard('{Tab}')
+    expect(screen.queryByRole('menu')).toBeNull()
+    expect(btn).toHaveFocus()
+  })
+
   test('split layout pairs deletions with additions', async () => {
     const r = result(
       [stat('a.ts', { additions: 2 })],
