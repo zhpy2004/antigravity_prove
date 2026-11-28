@@ -153,6 +153,15 @@ export class GitService {
     fs.renameSync(tmp, this.d.file)
   }
 
+  /** Once a session's folder is known, the renderer may only ask about that folder. */
+  private checkCwd(sessionId: string, cwd: string): void {
+    const noted = this.cwds.get(sessionId)
+    if (noted === undefined) return
+    const a = folderKey(noted) ?? noted.toLowerCase()
+    const b = folderKey(cwd) ?? cwd.toLowerCase()
+    if (a !== b) throw new GitError('denied', 'folder does not belong to this session')
+  }
+
   private compareFor(sessionId: string, cwd: string): string | null {
     return (
       this.sessions.get(sessionId)?.compare ?? this.d.worktrees?.byCwd(cwd)?.sourceBranch ?? null
@@ -170,6 +179,7 @@ export class GitService {
 
   async gitChanges(sessionId: string, cwd: string): Promise<ChangesSummary> {
     checkIds(sessionId, cwd)
+    this.checkCwd(sessionId, cwd)
     const compare = this.compareFor(sessionId, cwd)
     return this.shared(`c\0${sessionId}\0${cwd}\0${compare}`, () =>
       (this.d.changesSummary ?? realChangesSummary)(cwd, compare)
@@ -178,6 +188,7 @@ export class GitService {
 
   async gitDiff(sessionId: string, cwd: string, req: DiffRequest): Promise<DiffResult> {
     checkIds(sessionId, cwd)
+    this.checkCwd(sessionId, cwd)
     const compare = this.compareFor(sessionId, cwd)
     return this.shared(`d\0${sessionId}\0${cwd}\0${compare}\0${JSON.stringify(req)}`, () =>
       (this.d.computeDiff ?? realComputeDiff)(cwd, compare, req)
@@ -286,6 +297,7 @@ export class GitService {
     dirty: boolean
   }> {
     checkIds(sessionId, cwd)
+    this.checkCwd(sessionId, cwd)
     const gh = await (this.d.gh?.status ?? realGhStatus)(cwd)
     const state = await repoState(cwd)
     if (state.kind !== 'repo') return { gh, branch: null, pr: null, pushed: false, dirty: false }
@@ -332,6 +344,7 @@ export class GitService {
     cwd: string
   ): Promise<'opened' | 'not_pushed' | 'no_remote'> {
     checkIds(sessionId, cwd)
+    this.checkCwd(sessionId, cwd)
     const github = await githubOf(cwd)
     if (!github) return 'no_remote'
     const state = await repoState(cwd)

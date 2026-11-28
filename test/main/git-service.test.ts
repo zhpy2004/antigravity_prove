@@ -243,6 +243,35 @@ describe('GitService', () => {
     expect(computeDiff).toHaveBeenCalledTimes(2)
   })
 
+  it('once a session folder is noted, changes, diff, pr and compare refuse any other folder', async () => {
+    const mine = repo()
+    const other = repo()
+    const stub = {
+      repo: { kind: 'not_repo' as const },
+      files: [],
+      additions: 0,
+      deletions: 0,
+      dirty: false,
+      patch: ''
+    }
+    const changesSummary = vi.fn(async () => stub)
+    const computeDiff = vi.fn(async () => stub)
+    const { svc } = service(tmpFile(), { changesSummary, computeDiff })
+    // Not noted yet: nothing to compare with.
+    await expect(svc.gitChanges('s1', other.dir)).resolves.toBeDefined()
+    svc.noteSession('s1', mine.dir)
+    await expect(svc.gitChanges('s1', mine.dir.toUpperCase())).resolves.toBeDefined() // same folder, other case
+    await expect(svc.gitChanges('s1', other.dir)).rejects.toMatchObject({ code: 'denied' })
+    await expect(svc.gitDiff('s1', other.dir, { scope: 'all' })).rejects.toMatchObject({
+      code: 'denied'
+    })
+    await expect(svc.gitPr('s1', other.dir)).rejects.toMatchObject({ code: 'denied' })
+    await expect(svc.openCompare('s1', other.dir)).rejects.toMatchObject({ code: 'denied' })
+    expect(changesSummary).toHaveBeenCalledTimes(2)
+    // The welcome screen asks before any session exists: branches stay open.
+    await expect(svc.gitBranches(other.dir)).resolves.toBeDefined()
+  })
+
   it('an in-flight entry is cleared after a rejection', async () => {
     const changesSummary = vi
       .fn()
