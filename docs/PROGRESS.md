@@ -1,6 +1,6 @@
 # 进度记录：Antigravity Desktop
 
-> 最后更新：2026-11-27（Claude Code，第二个会话）。状态：M1 Task 1–11 完成，界面已按 CCD 改版、打磨并汉化；Task 12 真机验收 8 项全部通过（第 2 项的带 diff 审批卡片未在真机出现过，见验收记录）；第 1 块（设置 / 账户 / 用量 / 输入框，加应用内 Google 登录）已实现、真机验收、最终审查的 Critical/Important 已修完，用户在场的确认（系统通知、退出登录、应用内登录）也都通过。M1 和第 1 块已于 11-27 快进合并进 `main`（`m1`、`block1` 分支已删除），下一步是第 2 块（Git）。
+> 最后更新：2026-11-27（Claude Code，第二个会话结束，交接给新会话）。状态：M1 Task 1–11 完成，界面已按 CCD 改版、打磨并汉化；Task 12 真机验收 8 项全部通过（第 2 项的带 diff 审批卡片未在真机出现过，见验收记录）；第 1 块（设置 / 账户 / 用量 / 输入框，加应用内 Google 登录）已实现、真机验收、最终审查的 Critical/Important 已修完，用户在场的确认（系统通知、退出登录、应用内登录）也都通过。M1 和第 1 块已于 11-27 快进合并进 `main`（`m1`、`block1` 分支已删除），下一步是第 2 块（Git）。
 > 每完成一个任务或会话结束前，更新本文件的 “Done so far / Current state / Next steps” 三节。
 
 ## Goal
@@ -89,7 +89,14 @@
 - **Task 12 真机验收做了 8 项里的 5 项**（3、4、5 因额度用完未测），详见 `docs/m1-acceptance.md`。
 
 ## Next steps
-1. 开始第 2 块（Git，原 M2）：先走 brainstorming 出设计书，再写计划。从 `main` 切新分支。
+1. **第 2 块（Git，原 M2）——新会话从这里接着做。** 用户 11-27 决定：**按原计划全做**，范围即 M1 计划 Roadmap 的 M2 行和设计书 §2.3、§2.4：
+   - Worktree：默认关；放 `<repo>/.agy/worktrees/<slug>`；创建前把 `.agy/` 写进 `.git/info/exclude`；从默认分支拉出、跳过 `post-checkout`；按 `.worktreeinclude` 复制被忽略文件；清理规则（有未提交改动先确认、30 天 GC、不删非本应用创建的、Windows 下先处理 NTFS junction 如 `node_modules`）。
+   - 右栏 Changes 卡片：`+N -M` 和改动文件列表。
+   - Diff 面板：默认对比 `HEAD`（含暂存、未暂存和未跟踪文件），可切到 `origin/<默认分支>`；逐文件看；行号旁 `+` 写行评论，`Ctrl+Enter` 随下条消息一起发。
+   - Create PR：调 `gh pr create`。
+   - 设计书里 Changes 卡片的 PR 列表 / CI 状态 / Auto-fix 属于 M5，不在本块。
+   - 已查到的现状：对话里工具调用的 diff 已有组件 `src/renderer/src/components/Diff.tsx`；右栏 Files 卡片只来自工具调用，不读 Git；主进程里只有 `src/main/file-search.ts` 用到 git（`ls-files`）；本机 git 2.47.1、`gh` 2.89.0 已登录 GitHub。
+   - 流程进度：brainstorming 已确认范围（上面这些），**下一步是列出实现方案让用户选**（例如 Worktree 用 `git worktree` 命令还是别的方式、Diff 面板放在右栏还是替换对话区、行评论怎么拼进下条消息），然后写设计书（`docs/superpowers/specs/`）→ 用户批准 → writing-plans → 执行。从 `main` 切新分支 `block2`。Worktree 最重、Windows 坑最多，方案里要单独讲清楚。
 2. 第 1 块延后的次要问题见实施记录 `docs/block1-ledger.md` 的 `minor (deferred)` 行（如发送失败时附件丢失、额度百分比取整、设置写入没有重试等），按需再修。
 3. 之后按用户确认的顺序做第 3 块（面板，原 M3）、第 4 块（agy 高级功能）。
 
