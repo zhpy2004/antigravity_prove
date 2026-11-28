@@ -2,7 +2,9 @@ import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { Chat } from '../../src/renderer/src/components/Chat'
 import { PlanBox } from '../../src/renderer/src/components/PlanBox'
-import { applyHostEvent, applyUpdate } from '../../src/shared/transcript'
+import { applyHostEvent, applyUpdate, emptyView } from '../../src/shared/transcript'
+import { withComments } from '../../src/shared/review-comments'
+import type { ReviewComment } from '../../src/shared/git-types'
 import type { SessionView } from '../../src/shared/types'
 import { fakeApi, fx, turn1View } from './helpers'
 
@@ -158,4 +160,73 @@ test('Interrupted notice is rendered', () => {
   view = applyHostEvent(view, { kind: 'turn_end', result: { stopReason: 'cancelled' } })
   render(<Chat view={view} mode="normal" api={fakeApi()} />)
   expect(screen.getByText('Interrupted')).toBeInTheDocument()
+})
+
+describe('review comments in user messages', () => {
+  const comments: ReviewComment[] = [
+    {
+      id: 'c1',
+      path: 'src/a.ts',
+      startLine: 13,
+      endLine: 14,
+      side: 'new',
+      kind: 'addition',
+      code: 'const x = 1\nconst y = 2',
+      body: 'rename these\nplease'
+    },
+    {
+      id: 'c2',
+      path: 'src/b.ts',
+      startLine: 5,
+      endLine: 5,
+      side: 'old',
+      kind: 'deletion',
+      code: 'removed()',
+      body: 'why removed?'
+    }
+  ]
+  const text = withComments(comments, '看看')
+
+  function expectCards(): void {
+    expect(screen.getAllByTestId('review-comment-card')).toHaveLength(2)
+    expect(screen.getByText(/src\/a\.ts:13–14/)).toBeInTheDocument()
+    expect(screen.getByText(/src\/b\.ts:5/)).toBeInTheDocument()
+    expect(screen.getByText(/rename these/)).toBeInTheDocument()
+    expect(screen.getByText('why removed?')).toBeInTheDocument()
+    expect(screen.getByText('看看')).toBeInTheDocument()
+    expect(document.body.textContent).not.toContain('review-comments')
+  }
+
+  test('user message with comments renders cards', async () => {
+    const view = applyHostEvent(turn1View(), { kind: 'turn_start', text })
+    render(<Chat view={view} mode="normal" api={fakeApi()} />)
+    expectCards()
+    expect(screen.queryByText('const x = 1', { exact: false })).toBeNull()
+    const toggle = screen.getAllByRole('button', { name: 'Show code' })[0]
+    expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    await userEvent.click(toggle)
+    expect(toggle).toHaveAttribute('aria-expanded', 'true')
+    expect(screen.getByText(/const x = 1/).tagName).toBe('PRE')
+  })
+
+  test('replayed message renders the same', () => {
+    const a = text.indexOf('<file path="src/a.ts">')
+    const b = text.indexOf('</review-comments>')
+    const chunks = [text.slice(0, a + 7), text.slice(a + 7, b + 3), text.slice(b + 3)]
+    const view = chunks.reduce(
+      (v, c) =>
+        applyUpdate(v, { sessionUpdate: 'user_message_chunk', content: { type: 'text', text: c } }),
+      emptyView('s1', { configOptions: [], tierName: '', cwd: 'C:\\work\\proj' })
+    )
+    render(<Chat view={view} mode="normal" api={fakeApi()} />)
+    expectCards()
+  })
+
+  test('a malformed block shows as plain text', () => {
+    const bad = '<review-comments>\n<file path="x">\nnope\n</review-comments>\n\nhi'
+    const view = applyHostEvent(turn1View(), { kind: 'turn_start', text: bad })
+    render(<Chat view={view} mode="normal" api={fakeApi()} />)
+    expect(screen.queryByTestId('review-comment-card')).toBeNull()
+    expect(document.body.textContent).toContain('<review-comments>')
+  })
 })

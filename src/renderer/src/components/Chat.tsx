@@ -1,12 +1,14 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { AgyApi } from '../../../shared/ipc-contract'
-import type { SessionView, TranscriptItem } from '../../../shared/types'
+import type { Attachment, SessionView, TranscriptItem } from '../../../shared/types'
 import type { ViewMode } from '../store'
 import { AskCard } from './AskCard'
 import { Markdown } from './Markdown'
 import { PermissionCard } from './PermissionCard'
 import { ToolRow } from './ToolRow'
 import { AttachmentChips } from './AttachmentTray'
+import { ReviewCommentCards } from './ReviewCommentCards'
+import { splitReviewComments } from '../../../shared/review-comments'
 import { useI18n, type Translate } from '../i18n'
 
 /** The reducer writes these notices in English; show them in the UI language. */
@@ -19,6 +21,23 @@ function noticeText(text: string, t: Translate, resetAt?: number): string {
       : `${msg} ${t('resetAtLocal', { at: new Date(resetAt).toLocaleString() })}`
   }
   return text
+}
+
+function UserMessage({
+  text,
+  attachments
+}: {
+  text: string
+  attachments?: Attachment[]
+}): React.JSX.Element {
+  const split = useMemo(() => splitReviewComments(text), [text])
+  return (
+    <div className="msg user">
+      {split && split.comments.length > 0 && <ReviewCommentCards comments={split.comments} />}
+      {split ? split.rest : text}
+      {attachments && <AttachmentChips items={attachments} />}
+    </div>
+  )
 }
 
 function Item({
@@ -35,12 +54,7 @@ function Item({
   const { t } = useI18n()
   switch (item.type) {
     case 'user':
-      return (
-        <div className="msg user">
-          {item.text}
-          {item.attachments && <AttachmentChips items={item.attachments} />}
-        </div>
-      )
+      return <UserMessage text={item.text} attachments={item.attachments} />
     case 'agent':
       return (
         <div className="msg agent">

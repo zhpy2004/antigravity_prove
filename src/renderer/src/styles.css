@@ -2301,3 +2301,48 @@ body.resizing .diff-resize {
 .dp-plus::before {
   content: '+';
 }
+
+.review-cards {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 6px;
+  white-space: normal;
+}
+.review-card {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 6px 10px;
+  background: var(--bg);
+  font-size: 13px;
+}
+.review-card-head {
+  display: flex;
+  gap: 6px;
+  color: var(--muted, inherit);
+  font-family: var(--mono, ui-monospace, monospace);
+  font-size: 12px;
+}
+.review-card-body {
+  margin-top: 4px;
+  white-space: pre-wrap;
+}
+.review-card-toggle {
+  margin-top: 4px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  opacity: 0.7;
+  font-size: 12px;
+  cursor: pointer;
+}
+.review-card-code {
+  margin: 4px 0 0;
+  padding: 6px 8px;
+  overflow-x: auto;
+  border-radius: 6px;
+  background: var(--surface);
+  font-family: var(--mono, ui-monospace, monospace);
+  font-size: 12px;
+}
