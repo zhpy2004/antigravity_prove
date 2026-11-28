@@ -77,7 +77,8 @@ const REDIRECTING = new Set([
   'GIT_OBJECT_DIRECTORY'
 ])
 
-function gitEnv(): NodeJS.ProcessEnv {
+/** The environment for every git/gh child: no prompts, no inherited repository redirection. */
+export function gitEnv(): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = { ...process.env, ...GIT_ENV }
   for (const k of Object.keys(env)) if (REDIRECTING.has(k.toUpperCase())) delete env[k]
   return env

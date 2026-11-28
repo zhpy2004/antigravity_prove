@@ -104,12 +104,14 @@ describe('ghStatus', () => {
 describe('prForBranch', () => {
   it('maps an open draft to DRAFT and scopes the call with -R', async () => {
     const calls = fake(() => ({
-      out: JSON.stringify({
-        url: 'https://github.com/o/r/pull/3',
-        number: 3,
-        state: 'OPEN',
-        isDraft: true
-      })
+      out: JSON.stringify([
+        {
+          url: 'https://github.com/o/r/pull/3',
+          number: 3,
+          state: 'OPEN',
+          isDraft: true
+        }
+      ])
     }))
     const pr = await prForBranch(ghRepo().dir, 'feat')
     expect(pr).toEqual({
@@ -120,24 +122,50 @@ describe('prForBranch', () => {
     })
     expect(calls[0].args).toEqual([
       'pr',
-      'view',
+      'list',
+      '--head',
       'feat',
       '-R',
       'o/r',
+      '--state',
+      'all',
+      '--limit',
+      '1',
       '--json',
       'url,number,state,isDraft'
     ])
   })
   it('keeps MERGED and plain OPEN', async () => {
     fake(() => ({
-      out: JSON.stringify({
-        url: 'https://github.com/o/r/pull/4',
-        number: 4,
-        state: 'MERGED',
-        isDraft: false
-      })
+      out: JSON.stringify([
+        {
+          url: 'https://github.com/o/r/pull/4',
+          number: 4,
+          state: 'MERGED',
+          isDraft: false
+        }
+      ])
     }))
     expect((await prForBranch(ghRepo().dir, 'm'))?.state).toBe('MERGED')
+  })
+  it('an all-digit branch name is a --head filter, never a PR number', async () => {
+    const calls = fake(() => ({ out: '[]' }))
+    expect(await prForBranch(ghRepo().dir, '123')).toBeNull()
+    expect(calls[0].args.slice(0, 4)).toEqual(['pr', 'list', '--head', '123'])
+    expect(calls[0].args).not.toContain('view')
+  })
+  it('does not pass an inherited GIT_DIR to gh', async () => {
+    const calls = fake(() => ({ out: '' }))
+    const dir = ghRepo().dir
+    const old = process.env.GIT_DIR
+    process.env.GIT_DIR = 'C:/elsewhere/.git'
+    try {
+      await ghStatus(dir)
+    } finally {
+      if (old === undefined) delete process.env.GIT_DIR
+      else process.env.GIT_DIR = old
+    }
+    expect((calls[0].opts.env as Record<string, string>).GIT_DIR).toBeUndefined()
   })
   it('is null (not an error) when no PR exists', async () => {
     fake(() => ({ err: { code: '1' } }))

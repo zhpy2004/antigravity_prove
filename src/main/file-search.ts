@@ -2,6 +2,7 @@ import { execFile } from 'node:child_process'
 import { readdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { gitEnv } from './git/run-git'
 
 type Run = (cmd: string, args: string[], cwd: string) => Promise<string | null>
 
@@ -10,8 +11,11 @@ const WALK_MAX = 20_000
 
 const defaultRun: Run = (cmd, args, cwd) =>
   new Promise((resolve) =>
-    execFile(cmd, args, { cwd, maxBuffer: 32 * 1024 * 1024, windowsHide: true }, (err, out) =>
-      resolve(err ? null : out)
+    execFile(
+      cmd,
+      args,
+      { cwd, env: gitEnv(), maxBuffer: 32 * 1024 * 1024, windowsHide: true },
+      (err, out) => resolve(err ? null : out)
     )
   )
 

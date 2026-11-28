@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process'
 import { tmpdir } from 'node:os'
 import type { GhStatus, PrInfo } from '../../shared/git-types'
-import { GitError, runGit, validateBranch } from './run-git'
+import { GitError, gitEnv, runGit, validateBranch } from './run-git'
 
 /**
  * The only door to the GitHub CLI. Always started from os.tmpdir() (a gh.exe planted in the
@@ -47,7 +47,7 @@ function runGh(args: string[]): Promise<GhResult> {
         args,
         {
           cwd: tmpdir(),
-          env: { ...process.env, GH_PROMPT_DISABLED: '1', GIT_TERMINAL_PROMPT: '0' },
+          env: { ...gitEnv(), GH_PROMPT_DISABLED: '1' },
           windowsHide: true,
           maxBuffer: 4 * 1024 * 1024,
           timeout: TIMEOUT_MS
@@ -126,22 +126,31 @@ export async function prForBranch(cwd: string, branch: string): Promise<PrInfo |
   return cached(prCache, `${root}\0${branch}`, async () => {
     const r = await runGh([
       'pr',
-      'view',
+      'list',
+      // `pr view <branch>` would take an all-digit branch name for a PR number.
+      '--head',
       branch,
       '-R',
       `${github.owner}/${github.repo}`,
+      '--state',
+      'all',
+      '--limit',
+      '1',
       '--json',
       'url,number,state,isDraft'
     ])
     if (!r.ok) return null // no PR for the branch, or gh failed: same answer for the caller
     try {
-      const j = JSON.parse(r.stdout) as {
-        url?: unknown
-        number?: unknown
-        state?: unknown
-        isDraft?: unknown
-      }
-      if (typeof j.url !== 'string' || typeof j.number !== 'number') return null
+      const list = JSON.parse(r.stdout) as unknown
+      const j = (Array.isArray(list) ? list[0] : undefined) as
+        | {
+            url?: unknown
+            number?: unknown
+            state?: unknown
+            isDraft?: unknown
+          }
+        | undefined
+      if (!j || typeof j.url !== 'string' || typeof j.number !== 'number') return null
       const state =
         j.state === 'OPEN' && j.isDraft === true
           ? 'DRAFT'

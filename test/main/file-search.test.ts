@@ -48,3 +48,21 @@ test('an empty query lists files too (up to the limit)', async () => {
   const run = async (): Promise<string | null> => null
   expect((await searchFiles(dir, '', 50, run)).sort()).toEqual(['one.ts', 'two.ts'])
 })
+
+test('an inherited GIT_DIR does not redirect the file listing to another repository', async () => {
+  const other = tree(['other.ts'])
+  execFileSync('git', ['init', '-q'], { cwd: other })
+  execFileSync('git', ['add', 'other.ts'], { cwd: other })
+  const dir = tree(['mine.ts'])
+  execFileSync('git', ['init', '-q'], { cwd: dir })
+  execFileSync('git', ['add', 'mine.ts'], { cwd: dir })
+  const old = process.env.GIT_DIR
+  process.env.GIT_DIR = join(other, '.git')
+  try {
+    expect(await searchFiles(dir, 'mine')).toEqual(['mine.ts'])
+    expect(await searchFiles(dir, 'other')).toEqual([])
+  } finally {
+    if (old === undefined) delete process.env.GIT_DIR
+    else process.env.GIT_DIR = old
+  }
+})
