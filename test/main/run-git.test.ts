@@ -1,0 +1,210 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import {
+  __setExec,
+  GitError,
+  gitVersionOk,
+  runGit,
+  runGitWrite,
+  validateBranch
+} from '../../src/main/git/run-git'
+import { repoState } from '../../src/main/git/repo-info'
+
+type Call = { cmd: string; args: string[]; opts: Record<string, unknown> }
+
+function okExec(stdout = ''): { calls: Call[]; fn: Parameters<typeof __setExec>[0] } {
+  const calls: Call[] = []
+  return {
+    calls,
+    fn: (cmd, args, opts, cb) => {
+      calls.push({ cmd, args, opts: opts as unknown as Record<string, unknown> })
+      cb(null, stdout, '')
+      return undefined
+    }
+  }
+}
+
+afterEach(() => {
+  vi.useRealTimers()
+  __setExec(null)
+})
+
+describe('runGit', () => {
+  it('passes args as an array with hardened env', async () => {
+    const { calls, fn } = okExec('ok')
+    __setExec(fn)
+    expect(await runGit('/repo', ['status', '--porcelain'])).toBe('ok')
+    expect(calls).toHaveLength(1)
+    expect(calls[0].cmd).toBe('git')
+    expect(calls[0].args).toEqual(['-c', 'core.quotepath=false', 'status', '--porcelain'])
+    expect(calls[0].opts.cwd).toBe('/repo')
+    expect(calls[0].opts.windowsHide).toBe(true)
+    expect(calls[0].opts.maxBuffer).toBe(32 * 1024 * 1024)
+    expect(calls[0].opts).not.toHaveProperty('shell')
+    expect(calls[0].opts.env).toMatchObject({
+      GIT_TERMINAL_PROMPT: '0',
+      LC_ALL: 'C',
+      GIT_NO_LAZY_FETCH: '1',
+      GIT_OPTIONAL_LOCKS: '0'
+    })
+  })
+
+  it('rejects commands outside the allowlist', async () => {
+    const { calls, fn } = okExec()
+    __setExec(fn)
+    for (const args of [
+      ['commit', '-m', 'x'],
+      ['push'],
+      ['checkout', 'main'],
+      ['-c', 'core.pager=x', 'status'],
+      ['worktree', 'add', 'x'],
+      ['config', 'user.name', 'x'],
+      ['remote', 'add', 'o', 'u'],
+      ['diff', '--output=/tmp/x'],
+      ['symbolic-ref', 'HEAD', 'refs/heads/x'],
+      []
+    ]) {
+      await expect(runGit('/repo', args)).rejects.toMatchObject({
+        name: 'GitError',
+        code: 'denied'
+      })
+    }
+    expect(calls).toHaveLength(0)
+  })
+
+  it('allows the read forms of worktree, remote and config', async () => {
+    const { calls, fn } = okExec()
+    __setExec(fn)
+    await runGit('/r', ['worktree', 'list', '--porcelain'])
+    await runGit('/r', ['remote'])
+    await runGit('/r', ['config', '--get', 'user.name'])
+    expect(calls).toHaveLength(3)
+  })
+
+  it('times out', async () => {
+    vi.useFakeTimers()
+    __setExec(() => undefined) // never calls back
+    const p = runGit('/repo', ['status'])
+    const assertion = expect(p).rejects.toMatchObject({ code: 'timeout' })
+    await vi.advanceTimersByTimeAsync(14_999)
+    await vi.advanceTimersByTimeAsync(2)
+    await assertion
+  })
+
+  it('maps ENOENT to no_git and "not a git repository" to not_repo', async () => {
+    __setExec((_c, _a, _o, cb) => {
+      cb(Object.assign(new Error('spawn git ENOENT'), { code: 'ENOENT' }), '', '')
+      return undefined
+    })
+    await expect(runGit('/r', ['status'])).rejects.toMatchObject({ code: 'no_git' })
+    __setExec((_c, _a, _o, cb) => {
+      cb(
+        Object.assign(new Error('x'), { code: 128 }),
+        '',
+        'fatal: not a git repository (or any parent)'
+      )
+      return undefined
+    })
+    await expect(runGit('/r', ['status'])).rejects.toMatchObject({ code: 'not_repo' })
+  })
+})
+
+describe('runGitWrite', () => {
+  it('emits extra -c pairs before the subcommand', async () => {
+    const { calls, fn } = okExec()
+    __setExec(fn)
+    await runGitWrite('/wt', 'checkout', ['main'], { config: { 'core.hooksPath': '/empty' } })
+    expect(calls[0].args).toEqual([
+      '-c',
+      'core.quotepath=false',
+      '-c',
+      'core.hooksPath=/empty',
+      'checkout',
+      'main'
+    ])
+  })
+
+  it('maps ops to subcommands', async () => {
+    const { calls, fn } = okExec()
+    __setExec(fn)
+    await runGitWrite('/r', 'worktree-add', ['-b', 'x', '/p'])
+    await runGitWrite('/r', 'branch-delete', ['x'])
+    expect(calls[0].args.slice(2)).toEqual(['worktree', 'add', '-b', 'x', '/p'])
+    expect(calls[1].args.slice(2)).toEqual(['branch', '-d', 'x'])
+  })
+
+  it('gives worktree add and checkout 120 s, others 15 s', async () => {
+    const { calls, fn } = okExec()
+    __setExec(fn)
+    await runGitWrite('/r', 'worktree-add', ['/p'])
+    await runGitWrite('/r', 'checkout', ['x'])
+    await runGitWrite('/r', 'worktree-prune', [])
+    expect(calls.map((c) => c.opts.timeout)).toEqual([120_000, 120_000, 15_000])
+  })
+
+  it('rejects unknown ops', async () => {
+    await expect(runGitWrite('/r', 'push' as never, [])).rejects.toMatchObject({ code: 'denied' })
+  })
+})
+
+describe('validateBranch', () => {
+  it('rejects flag-like and malformed names', () => {
+    for (const bad of [
+      '-x',
+      '--output=/tmp/x',
+      'a..b',
+      'a b',
+      '',
+      'a~1',
+      'a:b',
+      'a/',
+      'x.lock',
+      'a@{1}'
+    ]) {
+      expect(() => validateBranch(bad), bad).toThrow(GitError)
+    }
+    try {
+      validateBranch('-x')
+    } catch (e) {
+      expect((e as GitError).code).toBe('denied')
+    }
+  })
+
+  it('accepts ordinary names', () => {
+    expect(validateBranch('feature/中文')).toBe('feature/中文')
+    expect(validateBranch('origin/main')).toBe('origin/main')
+  })
+})
+
+describe('git version', () => {
+  beforeEach(() => __setExec(null))
+
+  it('old git counts as missing', async () => {
+    __setExec(okExec('git version 2.24.0.windows.1\n').fn)
+    expect(await gitVersionOk()).toBe(false)
+    expect(await repoState(process.cwd())).toEqual({ kind: 'no_git' })
+  })
+
+  it('accepts 2.25 and newer', async () => {
+    __setExec(okExec('git version 2.47.1.windows.1\n').fn)
+    expect(await gitVersionOk()).toBe(true)
+    __setExec(okExec('git version 2.25.0\n').fn)
+    expect(await gitVersionOk()).toBe(true)
+  })
+
+  it('a missing git is no_git', async () => {
+    __setExec((_c, _a, _o, cb) => {
+      cb(Object.assign(new Error('spawn git ENOENT'), { code: 'ENOENT' }), '', '')
+      return undefined
+    })
+    expect(await gitVersionOk()).toBe(false)
+    expect(await repoState(process.cwd())).toEqual({ kind: 'no_git' })
+  })
+
+  it('caches the answer', async () => {
+    const { calls, fn } = okExec('git version 2.47.1\n')
+    __setExec(fn)
+    await gitVersionOk()
+    await gitVersionOk()
+    expect(calls).toHaveLength(1)
+  })
+})
