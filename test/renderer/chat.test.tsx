@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { Chat } from '../../src/renderer/src/components/Chat'
 import { PlanBox } from '../../src/renderer/src/components/PlanBox'
 import { applyHostEvent, applyUpdate, emptyView } from '../../src/shared/transcript'
+import { commitPrompt, createPrPrompt, type ActionTarget } from '../../src/shared/agent-actions'
 import { withComments } from '../../src/shared/review-comments'
 import type { ReviewComment } from '../../src/shared/git-types'
 import type { SessionView } from '../../src/shared/types'
@@ -228,5 +229,68 @@ describe('review comments in user messages', () => {
     render(<Chat view={view} mode="normal" api={fakeApi()} />)
     expect(screen.queryByTestId('review-comment-card')).toBeNull()
     expect(document.body.textContent).toContain('<review-comments>')
+  })
+})
+
+describe('git action messages', () => {
+  const target: ActionTarget = {
+    owner: 'o',
+    repo: 'r',
+    branch: 'feat/x',
+    base: 'main',
+    cwd: 'E:\\proj',
+    baseOnOrigin: true,
+    onBase: false,
+    branchPrefix: 'agy'
+  }
+
+  test('action messages render as a chip', async () => {
+    const prompt = createPrPrompt(target, { draft: false })
+    const view = applyHostEvent(turn1View(), { kind: 'turn_start', text: prompt })
+    render(<Chat view={view} mode="normal" api={fakeApi()} />)
+    const chip = screen.getByRole('button', { name: '/create-pr' })
+    expect(chip).toHaveAttribute('aria-expanded', 'false')
+    expect(document.body.textContent).not.toContain('gh pr create')
+    await userEvent.click(chip)
+    expect(chip).toHaveAttribute('aria-expanded', 'true')
+    expect(document.body.textContent).toContain('gh pr create')
+  })
+
+  test('draft and commit chips', () => {
+    const v1 = applyHostEvent(turn1View(), {
+      kind: 'turn_start',
+      text: createPrPrompt(target, { draft: true })
+    })
+    const { unmount } = render(<Chat view={v1} mode="normal" api={fakeApi()} />)
+    expect(screen.getByRole('button', { name: '/create-pr --draft' })).toBeInTheDocument()
+    unmount()
+    const v2 = applyHostEvent(turn1View(), { kind: 'turn_start', text: commitPrompt(target) })
+    render(<Chat view={v2} mode="normal" api={fakeApi()} />)
+    expect(screen.getByRole('button', { name: '/commit' })).toBeInTheDocument()
+  })
+
+  test('pr-created tag renders a card', async () => {
+    const api = fakeApi()
+    const view = applyUpdate(emptyView('s'), {
+      sessionUpdate: 'agent_message_chunk',
+      content: {
+        type: 'text',
+        text: '已建好。\n<pr-created>https://github.com/o/r/pull/12</pr-created>'
+      }
+    })
+    render(<Chat view={view} mode="normal" api={api} />)
+    expect(screen.getByText('已建好。')).toBeInTheDocument()
+    expect(document.body.textContent).not.toContain('pr-created')
+    await userEvent.click(screen.getByRole('button', { name: /PR #12/ }))
+    expect(api.openExternal).toHaveBeenCalledWith('https://github.com/o/r/pull/12')
+  })
+
+  test('a pr-created tag with anything else stays plain text', () => {
+    const view = applyUpdate(emptyView('s'), {
+      sessionUpdate: 'agent_message_chunk',
+      content: { type: 'text', text: '<pr-created>nope</pr-created>' }
+    })
+    render(<Chat view={view} mode="normal" api={fakeApi()} />)
+    expect(screen.queryByRole('button', { name: /PR #/ })).toBeNull()
   })
 })

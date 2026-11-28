@@ -8,7 +8,10 @@ import { PermissionCard } from './PermissionCard'
 import { ToolRow } from './ToolRow'
 import { AttachmentChips } from './AttachmentTray'
 import { ReviewCommentCards } from './ReviewCommentCards'
+import { ActionChip } from './ActionChip'
+import { PrCard } from './PrCard'
 import { splitReviewComments } from '../../../shared/review-comments'
+import { findPrUrls, parseActionMarker } from '../../../shared/agent-actions'
 import { useI18n, type Translate } from '../i18n'
 
 /** The reducer writes these notices in English; show them in the UI language. */
@@ -31,12 +34,50 @@ function UserMessage({
   attachments?: Attachment[]
 }): React.JSX.Element {
   const split = useMemo(() => splitReviewComments(text), [text])
+  const action = useMemo(() => parseActionMarker(text), [text])
+  if (action) {
+    const label =
+      action.name === 'commit' ? '/commit' : action.draft ? '/create-pr --draft' : '/create-pr'
+    return (
+      <div className="msg user">
+        <ActionChip label={label} text={text} />
+      </div>
+    )
+  }
   return (
     <div className="msg user">
       {split && split.comments.length > 0 && <ReviewCommentCards comments={split.comments} />}
       {split ? split.rest : text}
       {attachments && <AttachmentChips items={attachments} />}
     </div>
+  )
+}
+
+const PR_TAG = /<pr-created>([\s\S]*?)<\/pr-created>/g
+
+/** Agent text with each valid `<pr-created>URL</pr-created>` turned into a PR card. */
+function AgentText({ text, api }: { text: string; api: AgyApi }): React.JSX.Element {
+  const parts = useMemo(() => {
+    const out: Array<{ md: string } | { pr: ReturnType<typeof findPrUrls>[number] }> = []
+    let at = 0
+    for (const m of text.matchAll(PR_TAG)) {
+      const body = m[1].trim()
+      const found = findPrUrls(body)
+      if (found.length !== 1 || found[0].url !== body) continue
+      const idx = m.index ?? 0
+      if (idx > at) out.push({ md: text.slice(at, idx) })
+      out.push({ pr: found[0] })
+      at = idx + m[0].length
+    }
+    if (at < text.length) out.push({ md: text.slice(at) })
+    return out
+  }, [text])
+  return (
+    <>
+      {parts.map((p, i) =>
+        'pr' in p ? <PrCard key={i} pr={p.pr} api={api} /> : <Markdown key={i} text={p.md} />
+      )}
+    </>
   )
 }
 
@@ -58,7 +99,7 @@ function Item({
     case 'agent':
       return (
         <div className="msg agent">
-          <Markdown text={item.text} />
+          <AgentText text={item.text} api={api} />
         </div>
       )
     case 'thought':

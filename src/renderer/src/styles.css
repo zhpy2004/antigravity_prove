@@ -2346,3 +2346,43 @@ body.resizing .diff-resize {
   font-family: var(--mono, ui-monospace, monospace);
   font-size: 12px;
 }
+
+.action-chip-btn {
+  padding: 2px 10px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+  color: inherit;
+  font-family: var(--mono, ui-monospace, monospace);
+  font-size: 12px;
+  cursor: pointer;
+}
+.action-chip-text {
+  margin: 6px 0 0;
+  padding: 6px 8px;
+  overflow-x: auto;
+  border-radius: 6px;
+  background: var(--surface);
+  font-family: var(--mono, ui-monospace, monospace);
+  font-size: 12px;
+  white-space: pre-wrap;
+}
+.pr-card {
+  display: inline-flex;
+  gap: 8px;
+  align-items: baseline;
+  margin: 4px 0;
+  padding: 6px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.pr-card-num {
+  font-weight: 600;
+}
+.pr-card-repo {
+  opacity: 0.7;
+}
