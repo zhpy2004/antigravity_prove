@@ -153,6 +153,49 @@ describe('PrButton', () => {
     )
   })
 
+  test('a remote compare base is sent as the plain branch name', async () => {
+    const api = fakeApi()
+    const view = baseView()
+    const state = {
+      gh: { installed: true, authed: true, github: { owner: 'o', repo: 'r' } },
+      branch: 'feat',
+      pr: null,
+      pushed: false,
+      dirty: true
+    } as PrResult
+    const remote: ChangesSummary = {
+      ...summary,
+      base: { ...summary.base!, branch: 'origin/develop', ref: 'origin/develop' }
+    }
+    render(
+      <I18nContext.Provider value={makeI18n('en', () => {})}>
+        <PrButton api={api} view={view} summary={remote} branchPrefix="agy" pr={{ state }} />
+      </I18nContext.Provider>
+    )
+    await userEvent.click(screen.getByRole('button', { name: 'Create PR' }))
+    expect(api.send).toHaveBeenCalledWith(
+      's1',
+      createPrPrompt({ ...target, base: 'develop' }, { draft: false })
+    )
+  })
+
+  test('the quota caption is visible text, in both languages', async () => {
+    setup()
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Create PR' })).toBeEnabled())
+    expect(
+      screen.getByText('Create PR and Commit changes send a message to the agent and use quota')
+    ).toBeVisible()
+    expect(screen.getByRole('button', { name: 'Create PR' })).toHaveAccessibleDescription(
+      /use quota/
+    )
+  })
+
+  test('the quota caption is translated', async () => {
+    setup(ready(), 'zh')
+    await waitFor(() => expect(screen.getByRole('button', { name: '创建 PR' })).toBeEnabled())
+    expect(screen.getByText('创建 PR 和提交改动都会发一条消息给 agent，消耗额度')).toBeVisible()
+  })
+
   test('gh missing or logged out disables creating and says why', async () => {
     const missing = setup(
       ready({ gh: { installed: false, authed: false, github: { owner: 'o', repo: 'r' } } })

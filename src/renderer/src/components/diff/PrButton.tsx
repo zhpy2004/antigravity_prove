@@ -15,7 +15,8 @@ function buildTarget(
   cwd: string,
   branchPrefix: string
 ): ActionTarget {
-  const base = summary?.base?.branch || 'main'
+  // A remote pick arrives as "origin/x"; the PR targets the branch itself (as openCompare does).
+  const base = (summary?.base?.branch || 'main').replace(/^origin\//, '')
   return {
     owner: state.gh.github?.owner ?? null,
     repo: state.gh.github?.repo ?? null,
@@ -87,6 +88,7 @@ export function PrButton({
   const menuId = useId()
   const noteId = useId()
   const commitHintId = useId()
+  const quotaId = useId()
 
   useEffect(() => {
     if (!open) return
@@ -171,7 +173,7 @@ export function PrButton({
               type="button"
               className="pill pr-main"
               disabled={createDisabled}
-              aria-describedby={shownNote ? noteId : undefined}
+              aria-describedby={shownNote ? `${noteId} ${quotaId}` : quotaId}
               title={`${t('prCreate')} · ${t('prSendsMessage')}`}
               onClick={() => create(false)}
             >
@@ -212,7 +214,7 @@ export function PrButton({
           type="button"
           className="pill pr-commit"
           disabled={!state?.dirty || busy}
-          aria-describedby={state && !state.dirty ? commitHintId : undefined}
+          aria-describedby={state && !state.dirty ? commitHintId : quotaId}
           title={
             state && !state.dirty
               ? t('commitNothing')
@@ -228,6 +230,11 @@ export function PrButton({
           </span>
         )}
       </span>
+      {(!bound || state?.dirty) && (
+        <div className="pr-note pr-quota" id={quotaId}>
+          {t('prQuotaCaption')}
+        </div>
+      )}
       {shownNote && (
         <div className="pr-note" id={noteId} role="status">
           {t(shownNote)}
