@@ -1,9 +1,10 @@
-import type { DiffFile, FileStat } from '../../../../shared/git-types'
+import type { DiffFile, FileStat, ReviewComment } from '../../../../shared/git-types'
 import type { AgyApi } from '../../../../shared/ipc-contract'
 import { useI18n, type MessageKey } from '../../i18n'
 import { Icon } from '../Icon'
 import { DiffFileMenu } from './DiffFileMenu'
-import { DiffLines } from './DiffLines'
+import { CommentCard } from './CommentBox'
+import { DiffLines, type LineActions } from './DiffLines'
 
 /** One file in the pane: a header button (expand / collapse), a ⋯ menu and, when open, its lines. */
 export function DiffFileBlock({
@@ -14,6 +15,9 @@ export function DiffFileBlock({
   wordHighlight,
   stat,
   file,
+  comments,
+  outdated,
+  actions,
   expanded,
   big,
   onToggle,
@@ -27,6 +31,10 @@ export function DiffFileBlock({
   wordHighlight: boolean
   stat: FileStat
   file?: DiffFile
+  /** Comments on this file that still match the diff; outdated ones are listed apart. */
+  comments: ReviewComment[]
+  outdated: ReviewComment[]
+  actions: LineActions
   expanded: boolean
   /** Too large to open by default. */
   big: boolean
@@ -43,7 +51,26 @@ export function DiffFileBlock({
     else if (binary) body = <div className="diff-note">{t('binaryFile')}</div>
     else if (file?.submodule) body = <div className="diff-note">{t('submoduleFile')}</div>
     else if (hasLines)
-      body = <DiffLines file={file} layout={layout} wordHighlight={wordHighlight} />
+      body = (
+        <DiffLines
+          file={file}
+          layout={layout}
+          wordHighlight={wordHighlight}
+          comments={comments}
+          actions={actions}
+        />
+      )
+    if (outdated.length > 0)
+      body = (
+        <>
+          <div className="dp-outdated">
+            {outdated.map((c) => (
+              <CommentCard key={c.id} comment={c} actions={actions} />
+            ))}
+          </div>
+          {body}
+        </>
+      )
   } else if (big) {
     body = (
       <button type="button" className="diff-note diff-big" onClick={onToggle}>
@@ -64,6 +91,11 @@ export function DiffFileBlock({
           <Icon name={expanded ? 'chevronDown' : 'chevronRight'} size={12} />
           <span className={`change-status s-${stat.status}`}>{stat.status}</span>
           <span className="file-name">{title}</span>
+          {comments.length + outdated.length > 0 && (
+            <span className="diff-file-comments">
+              {t('fileComments', { n: comments.length + outdated.length })}
+            </span>
+          )}
           {!binary && (
             <span className="diff-file-counts">
               <span className="add">+{stat.additions}</span>

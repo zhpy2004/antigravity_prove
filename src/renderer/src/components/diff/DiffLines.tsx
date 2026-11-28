@@ -1,9 +1,24 @@
-import { memo, useMemo } from 'react'
-import type { DiffFile, DiffLine } from '../../../../shared/git-types'
+import { Fragment, memo, useEffect, useMemo, useRef, useState } from 'react'
+import type { DiffFile, DiffLine, ReviewComment } from '../../../../shared/git-types'
+import { lineSelection } from '../../../../shared/review-comments'
 import type { WordPart } from '../../../../shared/word-diff'
+import { rangeLabel, requestSubmitComments, type CommentActions } from '../../comments-store'
+import { useI18n } from '../../i18n'
+import { CommentBox, CommentCard } from './CommentBox'
 import { splitRows, wordParts } from './diff-rows'
 
 const MARK = { add: '+', del: '-', ctx: ' ' } as const
+
+type Selection = ReturnType<typeof lineSelection>
+type Item = { kind: 'comment'; comment: ReviewComment } | { kind: 'draft'; sel: Selection }
+/** What the lines need to write, edit and send comments. */
+export type LineActions = Pick<CommentActions, 'add' | 'update' | 'remove'> & { sessionId: string }
+
+interface Gesture {
+  down(line: DiffLine): void
+  up(line: DiffLine): void
+  plus(line: DiffLine): void
+}
 
 function Text({ line, parts }: { line: DiffLine; parts?: WordPart[] }): React.JSX.Element {
   return (
@@ -15,19 +30,59 @@ function Text({ line, parts }: { line: DiffLine; parts?: WordPart[] }): React.JS
   )
 }
 
+/** A line-number cell: press here and release on another cell to select a range; + comments one line. */
+function Gutter({
+  line,
+  side,
+  plus,
+  gesture
+}: {
+  line: DiffLine
+  side: 'old' | 'new'
+  plus: boolean
+  gesture: Gesture
+}): React.JSX.Element {
+  const { t } = useI18n()
+  const no = side === 'old' ? line.oldNo : line.newNo
+  return (
+    <span
+      className="dp-no"
+      onPointerDown={() => gesture.down(line)}
+      onPointerUp={() => gesture.up(line)}
+    >
+      {plus && (
+        <button
+          type="button"
+          className="dp-plus"
+          aria-label={t(side === 'old' ? 'commentOnOldLine' : 'commentOnLine', { n: no ?? '' })}
+          onClick={() => gesture.plus(line)}
+        />
+      )}
+      {no ?? ''}
+    </span>
+  )
+}
+
 function Cell({
   side,
   line,
-  parts
+  parts,
+  gesture
 }: {
   side: 'left' | 'right'
   line?: DiffLine
   parts?: WordPart[]
+  gesture: Gesture
 }): React.JSX.Element {
   if (!line) return <div className={`dp-cell ${side} empty`} />
   return (
     <div className={`dp-cell ${side} ${line.kind}`}>
-      <span className="dp-no">{(side === 'left' ? line.oldNo : line.newNo) ?? ''}</span>
+      <Gutter
+        line={line}
+        side={side === 'left' ? 'old' : 'new'}
+        plus={side === 'right' || line.kind === 'del'}
+        gesture={gesture}
+      />
       <Text line={line} parts={parts} />
     </div>
   )
@@ -36,16 +91,23 @@ function Cell({
 /**
  * The hunks of one file. Unified: old and new line numbers, a +/- column, the text.
  * Split: old on the left, new on the right. Word highlight marks the changed words of paired lines.
+ * Comments sit under the line they end on; drafts and saved comments share that spot.
  */
 export const DiffLines = memo(function DiffLines({
   file,
   layout = 'unified',
-  wordHighlight = false
+  wordHighlight = false,
+  comments,
+  actions
 }: {
   file: DiffFile
   layout?: 'unified' | 'split'
   wordHighlight?: boolean
+  /** This file's comments that still match the diff (keep the array stable between renders). */
+  comments: ReviewComment[]
+  actions: LineActions
 }): React.JSX.Element {
+  const { t } = useI18n()
   const hunks = useMemo(
     () =>
       file.hunks.map((h) => ({
@@ -55,6 +117,74 @@ export const DiffLines = memo(function DiffLines({
       })),
     [file, layout, wordHighlight]
   )
+
+  const [draft, setDraft] = useState<Selection | null>(null)
+  const from = useRef<DiffLine | null>(null)
+  useEffect(() => {
+    const reset = (): void => {
+      from.current = null
+    }
+    window.addEventListener('pointerup', reset)
+    return () => window.removeEventListener('pointerup', reset)
+  }, [])
+  const gesture: Gesture = {
+    down: (l) => {
+      from.current = l
+    },
+    up: (l) => {
+      const start = from.current
+      from.current = null
+      if (start && start !== l) setDraft(lineSelection(file, start, l))
+    },
+    plus: (l) => setDraft(lineSelection(file, l, l))
+  }
+
+  // Which line each comment (and the draft) hangs under: the line its range ends on.
+  const under = useMemo(() => {
+    const byNo = { new: new Map<number, DiffLine>(), old: new Map<number, DiffLine>() }
+    for (const h of file.hunks)
+      for (const l of h.lines) {
+        if (l.newNo !== undefined) byNo.new.set(l.newNo, l)
+        if (l.oldNo !== undefined) byNo.old.set(l.oldNo, l)
+      }
+    const map = new Map<DiffLine, Item[]>()
+    const put = (side: 'new' | 'old', no: number, item: Item): void => {
+      const l = byNo[side].get(no)
+      if (!l) return
+      const list = map.get(l)
+      if (list) list.push(item)
+      else map.set(l, [item])
+    }
+    for (const c of comments) put(c.side, c.endLine, { kind: 'comment', comment: c })
+    if (draft) put(draft.side, draft.endLine, { kind: 'draft', sel: draft })
+    return map
+  }, [file, comments, draft])
+
+  const renderItem = (it: Item): React.JSX.Element => {
+    if (it.kind === 'comment')
+      return <CommentCard key={it.comment.id} comment={it.comment} actions={actions} />
+    const { sel } = it
+    const save = (body: string): void => actions.add({ ...sel, path: file.path, body })
+    return (
+      <CommentBox
+        key="draft"
+        label={rangeLabel(t, sel.startLine, sel.endLine)}
+        onSave={(body) => {
+          save(body)
+          setDraft(null)
+        }}
+        onSaveAndSend={(body) => {
+          save(body)
+          setDraft(null)
+          requestSubmitComments(actions.sessionId)
+        }}
+        onCancel={() => setDraft(null)}
+      />
+    )
+  }
+  const sideOf = (it: Item): 'left' | 'right' =>
+    (it.kind === 'comment' ? it.comment.side : it.sel.side) === 'old' ? 'left' : 'right'
+
   return (
     <div className={`dp-body ${layout}`}>
       {hunks.map(({ h, parts, rows }, hi) => (
@@ -63,21 +193,51 @@ export const DiffLines = memo(function DiffLines({
             {h.header}
           </div>
           {layout === 'split'
-            ? rows.map((r, ri) => (
-                <div key={ri} className="dp-row">
-                  <Cell side="left" line={r.left} parts={r.left && parts.get(r.left)} />
-                  <Cell side="right" line={r.right} parts={r.right && parts.get(r.right)} />
-                </div>
-              ))
+            ? rows.map((r, ri) => {
+                const items = [
+                  ...(r.left ? (under.get(r.left) ?? []) : []),
+                  ...(r.right && r.right !== r.left ? (under.get(r.right) ?? []) : [])
+                ]
+                return (
+                  <Fragment key={ri}>
+                    <div className="dp-row">
+                      <Cell
+                        side="left"
+                        line={r.left}
+                        parts={r.left && parts.get(r.left)}
+                        gesture={gesture}
+                      />
+                      <Cell
+                        side="right"
+                        line={r.right}
+                        parts={r.right && parts.get(r.right)}
+                        gesture={gesture}
+                      />
+                    </div>
+                    {items.length > 0 && (
+                      <div className="dp-row dp-comment-row">
+                        {(['left', 'right'] as const).map((s) => (
+                          <div key={s} className={`dp-slot ${s}`}>
+                            {items.filter((it) => sideOf(it) === s).map(renderItem)}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </Fragment>
+                )
+              })
             : h.lines.map((l, li) => (
-                <div key={li} className={`dp-line ${l.kind}`}>
-                  <span className="dp-no">{l.oldNo ?? ''}</span>
-                  <span className="dp-no">{l.newNo ?? ''}</span>
-                  <span className="dp-mark" aria-hidden="true">
-                    {MARK[l.kind]}
-                  </span>
-                  <Text line={l} parts={parts.get(l)} />
-                </div>
+                <Fragment key={li}>
+                  <div className={`dp-line ${l.kind}`}>
+                    <Gutter line={l} side="old" plus={l.newNo === undefined} gesture={gesture} />
+                    <Gutter line={l} side="new" plus={l.newNo !== undefined} gesture={gesture} />
+                    <span className="dp-mark" aria-hidden="true">
+                      {MARK[l.kind]}
+                    </span>
+                    <Text line={l} parts={parts.get(l)} />
+                  </div>
+                  {under.get(l)?.map(renderItem)}
+                </Fragment>
               ))}
         </div>
       ))}

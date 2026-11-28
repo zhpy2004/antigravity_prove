@@ -124,6 +124,12 @@ function Shell({ api, host }: { api: AgyApi; host: HostState }): React.JSX.Eleme
     (focusPath?: string): void => setDiff((d) => ({ open: true, focusPath, seq: d.seq + 1 })),
     []
   )
+  // "View" on the composer's pending-comments note.
+  useEffect(() => {
+    const onOpen = (): void => openDiff()
+    window.addEventListener('agy:open-diff', onOpen)
+    return () => window.removeEventListener('agy:open-diff', onOpen)
+  }, [openDiff])
   const closeDiff = useCallback((): void => setDiff((d) => ({ ...d, open: false })), [])
   const runningIds = Object.values(s.views)
     .filter((v) => v.running)

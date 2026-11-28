@@ -14,6 +14,8 @@ import { MentionMenu } from './MentionMenu'
 import { mentionPath, useMention } from '../mention'
 import type { AgyCliResult } from '../../../shared/agy-cli-data'
 import { useI18n } from '../i18n'
+import { getComments, removeComments, requestOpenDiff, useComments } from '../comments-store'
+import { withComments } from '../../../shared/review-comments'
 
 const draftKey = (sessionId: string): string => `draft.${sessionId}`
 function readDraft(sessionId: string): string {
@@ -145,21 +147,47 @@ export function Composer({
     return () => window.removeEventListener('keydown', onKey)
   }, [running, api, sessionId])
 
+  // Comments written in the diff pane go out with the next message; they are cleared once it is accepted.
+  const pending = useComments(sessionId)
+  const sending = useRef(new Set<string>())
   const submit = (): void => {
     const sent = text
     const files = att.items
-    if ((!sent.trim() && files.length === 0) || blockedReason) return
+    // Read the store now: a comment saved a moment ago (Ctrl+Enter in its box) is not in this render yet.
+    const cs = getComments(sessionId).filter((c) => !sending.current.has(c.id))
+    if ((!sent.trim() && files.length === 0 && cs.length === 0) || blockedReason) return
+    const out = withComments(cs, sent)
+    const ids = cs.map((c) => c.id)
+    for (const id of ids) sending.current.add(id)
     setText('')
     att.clear()
     setError(null)
-    ;(files.length ? api.send(sessionId, sent, files) : api.send(sessionId, sent)).catch(
+    ;(files.length ? api.send(sessionId, out, files) : api.send(sessionId, out)).then(
+      () => {
+        for (const id of ids) sending.current.delete(id)
+        removeComments(sessionId, ids)
+      },
       (e: unknown) => {
+        for (const id of ids) sending.current.delete(id)
         // Never lose what the user typed: put it back unless they've started typing again.
         setText((cur) => (cur === '' ? sent : cur))
         setError(e instanceof Error ? e.message : String(e))
       }
     )
   }
+  // "Send now" from the diff pane (Ctrl+Enter): the same as pressing send here.
+  const submitRef = useRef(submit)
+  useEffect(() => {
+    submitRef.current = submit
+  })
+  useEffect(() => {
+    const onSubmit = (e: Event): void => {
+      const d = (e as CustomEvent<{ sessionId: string }>).detail
+      if (d?.sessionId === sessionId) submitRef.current()
+    }
+    window.addEventListener('agy:submit-comments', onSubmit)
+    return () => window.removeEventListener('agy:submit-comments', onSubmit)
+  }, [sessionId])
 
   const lastSent = (): string | undefined => {
     for (let i = view.items.length - 1; i >= 0; i--) {
@@ -169,7 +197,7 @@ export function Composer({
     return undefined
   }
 
-  const empty = !text.trim() && att.items.length === 0
+  const empty = !text.trim() && att.items.length === 0 && pending.comments.length === 0
   const showStop = running && empty
 
   const modelName = model?.options.find((x) => x.value === model.currentValue)?.name
@@ -209,6 +237,19 @@ export function Composer({
           index={slash.index}
           onPick={(i) => setText(`/${slash.items[i].name} `)}
         />
+      )}
+      {pending.comments.length > 0 && (
+        <div className="comments-chip" role="status">
+          <span>{t('commentsPending', { n: pending.comments.length })}</span>
+          <span aria-hidden="true">·</span>
+          <button type="button" className="link-button" onClick={requestOpenDiff}>
+            {t('commentsView')}
+          </button>
+          <span aria-hidden="true">·</span>
+          <button type="button" className="link-button" onClick={pending.clear}>
+            {t('commentsClear')}
+          </button>
+        </div>
       )}
       <AttachmentChips items={att.items} onRemove={att.remove} />
       {mention.open && (

@@ -5,10 +5,12 @@ import type {
   DiffFile,
   DiffRequest,
   FileStat,
-  GitScope
+  GitScope,
+  ReviewComment
 } from '../../../../shared/git-types'
 import type { AgyApi } from '../../../../shared/ipc-contract'
 import type { SessionView } from '../../../../shared/types'
+import { requestSubmitComments, useComments } from '../../comments-store'
 import { useGitDiff } from '../../git-store'
 import { useI18n, type MessageKey } from '../../i18n'
 import { DiffFileBlock } from './DiffFileBlock'
@@ -20,6 +22,7 @@ const BIG_LINES = 3000
 const BIG_BYTES = 1024 * 1024
 const MANY_FILES = 100
 const NO_COMMITS: never[] = []
+const NO_COMMENTS: ReviewComment[] = []
 
 interface Entry {
   stat: FileStat
@@ -92,6 +95,18 @@ export function DiffPane({
     [result, files, scope, commit]
   )
   const many = entries.length > MANY_FILES
+
+  // Pending comments, matched to the diff after every refresh.
+  const sessionId = view.sessionId
+  const { comments, byPath, add, update, remove, reanchorAll } = useComments(sessionId)
+  const lineActions = useMemo(
+    () => ({ sessionId, add, update, remove }),
+    [sessionId, add, update, remove]
+  )
+  const commentsReady = !!result && !(scope === 'commit' && !commit)
+  useEffect(() => {
+    if (commentsReady) reanchorAll(files)
+  }, [commentsReady, files, reanchorAll])
 
   // A failed file action (copy, show, open) says so for a few seconds.
   const [notice, setNotice] = useState<MessageKey | null>(null)
@@ -207,6 +222,9 @@ export function DiffPane({
         wordHighlight={settings.wordHighlight}
         stat={e.stat}
         file={e.file}
+        comments={byPath.get(e.stat.path)?.live ?? NO_COMMENTS}
+        outdated={byPath.get(e.stat.path)?.outdated ?? NO_COMMENTS}
+        actions={lineActions}
         big={e.big}
         expanded={isOpen(e)}
         onFail={fail}
@@ -222,6 +240,13 @@ export function DiffPane({
       aria-label={t('diffPane')}
       aria-busy={loading}
       style={{ width }}
+      onKeyDown={(e) => {
+        // Ctrl+Enter anywhere in the pane sends the pending comments now.
+        if (e.key !== 'Enter' || !(e.ctrlKey || e.metaKey) || e.defaultPrevented) return
+        if (e.nativeEvent.isComposing || comments.length === 0) return
+        e.preventDefault()
+        requestSubmitComments(sessionId)
+      }}
     >
       <div
         className="diff-resize"
