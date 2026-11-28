@@ -125,6 +125,15 @@ describe('withComments / splitReviewComments', () => {
     expect(p.rest).toBe('')
   })
 
+  it('tolerates trailing spaces/tabs on tag lines', () => {
+    const c = rc({ code: 'a\nb', body: 'hi' })
+    const noisy = withComments([c], 'rest').replace(/(<[^>\n]+>)\n/g, '$1 \t\n')
+    const p = splitReviewComments(noisy)!
+    expect(p).not.toBeNull()
+    expect(p.comments[0]).toMatchObject({ code: 'a\nb', body: 'hi', path: 'a.ts' })
+    expect(p.rest).toBe('rest')
+  })
+
   it('withComments passes text through when there are no comments', () => {
     expect(withComments([], 'hi')).toBe('hi')
   })
@@ -181,7 +190,18 @@ describe('lineSelection', () => {
     expect(r.side).toBe('new')
     expect(r.startLine).toBe(10)
     expect(r.endLine).toBe(11)
-    expect(r.code).toBe('ctx\nnew1')
+    expect(r.code).toBe('ctx\nold1\nold2\nnew1')
+  })
+
+  it('mixed deletion + addition keeps both in code', () => {
+    const r = lineSelection(file, L[2], L[3])
+    expect(r).toEqual({
+      startLine: 11,
+      endLine: 11,
+      side: 'new',
+      kind: 'deletion',
+      code: 'old2\nnew1'
+    })
   })
 
   it('spans hunks in display order', () => {
@@ -226,6 +246,61 @@ describe('reanchor', () => {
     expect(reanchor(c, [])).toMatchObject({ outdated: true, startLine: 10 })
     const changed = lines.map((l) => (l === 'line 10' ? 'edited' : l))
     expect(reanchor(c, [fileOf(changed)]).outdated).toBe(true)
+  })
+
+  it('cross-hunk comment reanchors in place', () => {
+    const f = parseUnifiedDiff(
+      [
+        'diff --git a/a.ts b/a.ts',
+        '--- a/a.ts',
+        '+++ b/a.ts',
+        '@@ -10,2 +10,2 @@',
+        ' keep',
+        ' tail',
+        '@@ -40,1 +40,2 @@',
+        ' far',
+        '+added'
+      ].join('\n')
+    )
+    const all = f[0].hunks.flatMap((h) => h.lines)
+    const sel = lineSelection(f[0], all[1], all[3])
+    const cm = rc({ ...sel })
+    expect(sel).toMatchObject({ startLine: 11, endLine: 41 })
+    expect(reanchor(cm, f)).toEqual(cm)
+  })
+
+  describe('mixed selection', () => {
+    const build = (pad: number): DiffFile =>
+      parseUnifiedDiff(
+        [
+          'diff --git a/a.ts b/a.ts',
+          '--- a/a.ts',
+          '+++ b/a.ts',
+          `@@ -1,${pad + 2} +1,${pad + 2} @@`,
+          ...Array.from({ length: pad }, (_, i) => ` pad ${i}`),
+          '-old',
+          '+new',
+          ' end'
+        ].join('\n')
+      )[0]
+    const sel = (f: DiffFile): ReviewComment => {
+      const l = f.hunks[0].lines
+      return rc({ ...lineSelection(f, l[l.length - 3], l[l.length - 2]) })
+    }
+
+    it('code holds both lines and reanchors in place', () => {
+      const f = build(3)
+      const cm = sel(f)
+      expect(cm.code).toBe('old\nnew')
+      expect(reanchor(cm, [f])).toEqual(cm)
+    })
+
+    it('moved by 5 lines reanchors', () => {
+      const cm = sel(build(3))
+      const r = reanchor(cm, [build(8)])
+      expect(r.startLine).toBe(cm.startLine + 5)
+      expect(r.outdated).toBeUndefined()
+    })
   })
 
   it('nearest of several matches wins', () => {

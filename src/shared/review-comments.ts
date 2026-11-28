@@ -53,19 +53,22 @@ export function withComments(comments: ReviewComment[], text: string): string {
   return `${serializeComments(comments)}\n\n${text}`
 }
 
-const FILE_OPEN = /<file path="([^"]*)">\n/y
+// Tag lines may carry trailing spaces/tabs (the agent's echo can add them).
+const HEAD_RE = /^<review-comments>[ \t]*\n/
+const FILE_OPEN = /<file path="([^"]*)">[ \t]*\n/y
+const FILE_CLOSE = /<\/file>[ \t]*\n/y
 const COMMENT_RE =
-  /<comment lines="(\d+)(?:-(\d+))?" side="(new|old)" kind="(addition|deletion|context)">\n<code>\n([\s\S]*?)\n<\/code>\n([\s\S]*?)\n<\/comment>\n/y
+  /<comment lines="(\d+)(?:-(\d+))?" side="(new|old)" kind="(addition|deletion|context)">[ \t]*\n<code>[ \t]*\n([\s\S]*?)\n<\/code>[ \t]*\n([\s\S]*?)\n<\/comment>[ \t]*\n/y
 
 export function splitReviewComments(
   text: string
 ): { comments: ParsedComment[]; rest: string } | null {
   const src = (text.charCodeAt(0) === 0xfeff ? text.slice(1) : text).replace(/\r\n/g, '\n')
-  const head = `${OPEN}\n`
-  if (!src.startsWith(head)) return null
-  const closeAt = src.indexOf(CLOSE, head.length)
+  const head = HEAD_RE.exec(src)
+  if (!head) return null
+  const closeAt = src.indexOf(CLOSE, head[0].length)
   if (closeAt < 0) return null
-  const inner = src.slice(head.length, closeAt)
+  const inner = src.slice(head[0].length, closeAt)
   if (inner !== '' && !inner.endsWith('\n')) return null
 
   const comments: ParsedComment[] = []
@@ -77,8 +80,9 @@ export function splitReviewComments(
     const path = unesc(f[1])
     pos = FILE_OPEN.lastIndex
     for (;;) {
-      if (inner.startsWith('</file>\n', pos)) {
-        pos += '</file>\n'.length
+      FILE_CLOSE.lastIndex = pos
+      if (FILE_CLOSE.test(inner)) {
+        pos = FILE_CLOSE.lastIndex
         break
       }
       COMMENT_RE.lastIndex = pos
@@ -98,57 +102,44 @@ export function splitReviewComments(
       pos = COMMENT_RE.lastIndex
     }
   }
-  const rest = src.slice(closeAt + CLOSE.length).replace(/^\n+/, '')
+  const rest = src.slice(closeAt + CLOSE.length).replace(/^(?:[ \t]*\n)+/, '')
   return { comments, rest }
 }
 
-interface SideLine {
-  no: number
-  text: string
-}
-
-function sideLines(file: DiffFile, side: 'new' | 'old'): SideLine[] {
-  const out: SideLine[] = []
-  for (const h of file.hunks) {
-    for (const l of h.lines) {
-      const no = side === 'new' ? l.newNo : l.oldNo
-      if (no !== undefined) out.push({ no, text: l.text })
-    }
-  }
-  return out
-}
+const sideNo = (l: DiffLine, side: 'new' | 'old'): number | undefined =>
+  side === 'new' ? l.newNo : l.oldNo
 
 export function reanchor(c: ReviewComment, files: DiffFile[]): ReviewComment {
   const { outdated: _drop, ...base } = c
   void _drop
   const file = files.find((f) => f.path === c.path)
   if (!file) return { ...base, outdated: true }
-  const lines = sideLines(file, c.side)
+  const all = file.hunks.flatMap((h) => h.lines)
   const snippet = c.code.split('\n')
-  const span = c.endLine - c.startLine
-  let best: number | null = null
-  for (let i = 0; i + snippet.length <= lines.length; i++) {
-    const start = lines[i].no
+  let best: { start: number; end: number } | null = null
+  for (let i = 0; i + snippet.length <= all.length; i++) {
+    if (!snippet.every((t, j) => all[i + j].text === t)) continue
+    const nos = all
+      .slice(i, i + snippet.length)
+      .map((l) => sideNo(l, c.side))
+      .filter((n): n is number => n !== undefined)
+    if (nos.length === 0) continue
+    const start = nos[0]
     if (Math.abs(start - c.startLine) > REANCHOR_WINDOW) continue
-    let ok = true
-    for (let j = 0; j < snippet.length; j++) {
-      const l = lines[i + j]
-      if (l.text !== snippet[j] || l.no !== start + j) {
-        ok = false
-        break
-      }
+    if (best === null || Math.abs(start - c.startLine) < Math.abs(best.start - c.startLine)) {
+      best = { start, end: nos[nos.length - 1] }
     }
-    if (!ok) continue
-    if (best === null || Math.abs(start - c.startLine) < Math.abs(best - c.startLine)) best = start
   }
   if (best === null) return { ...base, outdated: true }
-  return { ...base, startLine: best, endLine: best + span }
+  return { ...base, startLine: best.start, endLine: best.end }
 }
 
 /**
  * `from` / `to` are lines of `file` (either order). Lines are taken in display
- * order across hunks. Side/kind/code follow the lines that exist on the chosen
- * side: 'old' only when every selected line is a deletion, otherwise 'new'.
+ * order across hunks. Side is 'old' only when every selected line is a
+ * deletion, otherwise 'new'; line numbers come from the first/last selected
+ * line that exists on that side; kind is the first selected line's kind; code
+ * is every selected line's text (deletions included).
  */
 export function lineSelection(
   file: DiffFile,
@@ -161,15 +152,14 @@ export function lineSelection(
   if (a < 0 || b < 0) throw new Error('lineSelection: line does not belong to file')
   const picked = all.slice(Math.min(a, b), Math.max(a, b) + 1)
   const side: 'new' | 'old' = picked.every((l) => l.kind === 'del') ? 'old' : 'new'
-  const onSide = picked.filter((l) => (side === 'new' ? l.newNo : l.oldNo) !== undefined)
-  const no = (l: DiffLine): number => (side === 'new' ? l.newNo : l.oldNo) as number
-  const first = onSide[0]
+  const nos = picked.map((l) => sideNo(l, side)).filter((n): n is number => n !== undefined)
+  const first = picked[0]
   const kind = first.kind === 'add' ? 'addition' : first.kind === 'del' ? 'deletion' : 'context'
   return {
-    startLine: no(first),
-    endLine: no(onSide[onSide.length - 1]),
+    startLine: nos[0],
+    endLine: nos[nos.length - 1],
     side,
     kind,
-    code: onSide.map((l) => l.text).join('\n')
+    code: picked.map((l) => l.text).join('\n')
   }
 }
