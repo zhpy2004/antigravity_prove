@@ -34,7 +34,7 @@ interface SessionGit {
 
 /** Executable and script types that openPath must never launch (Ruling R6). */
 const EXECUTABLE_EXT = new Set(
-  '.exe .com .bat .cmd .ps1 .psm1 .vbs .vbe .js .jse .wsf .wsh .msi .msp .scr .lnk .url .hta .cpl .reg .jar .appref-ms'.split(
+  '.exe .com .bat .cmd .ps1 .psm1 .vbs .vbe .js .jse .wsf .wsh .msi .msp .scr .lnk .url .hta .cpl .reg .jar .appref-ms .pif .msc .chm .application .gadget .inf .sct .ws .wsc .scf'.split(
     ' '
   )
 )
@@ -197,7 +197,14 @@ export class GitService {
 
   async openPath(path: string): Promise<void> {
     const full = await this.assertKnown(path)
-    if (EXECUTABLE_EXT.has(win32.extname(full).toLowerCase())) {
+    // Windows drops trailing dots/spaces and treats `:` as an alternate stream when opening, so
+    // those names can hide an executable extension from the check.
+    const base = win32.basename(full)
+    if (
+      /[. ]$/.test(base) ||
+      base.includes(':') ||
+      EXECUTABLE_EXT.has(win32.extname(base).toLowerCase())
+    ) {
       this.d.shell.showItemInFolder(full) // never launch programs or scripts
       return
     }

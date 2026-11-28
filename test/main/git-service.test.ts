@@ -187,7 +187,18 @@ describe('GitService', () => {
     const r = repo()
     const { svc, shell } = service(tmpFile())
     svc.noteSession('s1', r.dir)
-    for (const f of ['tool.exe', 'RUN.BAT', 'x.ps1', 'a.lnk', 'b.js']) {
+    for (const f of [
+      'tool.exe',
+      'RUN.BAT',
+      'x.ps1',
+      'a.lnk',
+      'b.js',
+      'a.chm',
+      'x.exe.',
+      'x.exe ',
+      'x.exe. ',
+      'x.bat:s'
+    ]) {
       await svc.openPath(join(r.dir, f))
       expect(shell.showItemInFolder).toHaveBeenLastCalledWith(join(r.dir, f))
     }
