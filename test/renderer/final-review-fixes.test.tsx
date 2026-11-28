@@ -54,7 +54,7 @@ describe('session card', () => {
     const summary = {
       repo: {
         kind: 'repo',
-        root: 'C:\w',
+        root: 'C:/w',
         commonDir: 'x',
         branch: null,
         head: 'abcdef0123456789abcdef0123456789abcdef01'

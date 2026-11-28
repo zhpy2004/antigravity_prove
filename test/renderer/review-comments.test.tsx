@@ -55,7 +55,7 @@ const B = result(
 )
 
 const settings = { ...DEFAULT_SETTINGS.diff, wordHighlight: false }
-const sum = (n: number): ChangesSummary => ({ n }) as unknown as ChangesSummary
+const sum = (n: number): ChangesSummary => ({ n, stamp: String(n) }) as unknown as ChangesSummary
 
 function tree(
   api: ReturnType<typeof fakeApi>,
