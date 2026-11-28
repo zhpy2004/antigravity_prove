@@ -77,13 +77,13 @@ export function DiffPane({
   const [compareVersion, setCompareVersion] = useState(0)
 
   // Choosing "Commits" without a commit yet still asks for 'all': the answer carries the list.
-  const req: DiffRequest = useMemo(
-    () =>
-      scope === 'commit' && commit
-        ? { scope, commit }
-        : { scope: scope === 'commit' ? 'all' : scope },
-    [scope, commit]
-  )
+  const hideWs = settings.hideWhitespace
+  const req: DiffRequest = useMemo(() => {
+    const ws = hideWs ? { ignoreWhitespace: true } : {}
+    return scope === 'commit' && commit
+      ? { scope, commit, ...ws }
+      : { scope: scope === 'commit' ? 'all' : scope, ...ws }
+  }, [scope, commit, hideWs])
   const refreshKey = useMemo(() => ({ summary, compareVersion }), [summary, compareVersion])
   const { result, files, loading, error } = useGitDiff(api, view, req, refreshKey)
 
@@ -191,6 +191,11 @@ export function DiffPane({
     body = entries.map((e) => (
       <DiffFileBlock
         key={e.stat.path}
+        api={api}
+        sessionId={view.sessionId}
+        root={result?.repo.kind === 'repo' ? result.repo.root : undefined}
+        layout={settings.layout}
+        wordHighlight={settings.wordHighlight}
         stat={e.stat}
         file={e.file}
         big={e.big}
@@ -244,6 +249,8 @@ export function DiffPane({
         onCollapseAll={() => setAll(false)}
         onComparePick={pickCompare}
         onClose={onClose}
+        settings={settings}
+        onSettings={onSettings}
         commits={commits}
         olderCommits={result?.olderCommits ?? 0}
         commit={commit}

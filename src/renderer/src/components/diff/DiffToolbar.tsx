@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react'
+import type { AppSettings } from '../../../../shared/app-settings'
 import type { AgyApi } from '../../../../shared/ipc-contract'
 import type { BaseInfo, BranchList, CommitInfo, GitScope } from '../../../../shared/git-types'
 import { useI18n, type MessageKey, type Translate } from '../../i18n'
@@ -218,6 +219,106 @@ function ComparePicker({
   )
 }
 
+/** The gear menu: unified / split, hide whitespace, word highlight. */
+function ViewMenu({
+  settings,
+  onSettings
+}: {
+  settings: AppSettings['diff']
+  onSettings(next: AppSettings['diff']): void
+}): React.JSX.Element {
+  const { t } = useI18n()
+  const [open, setOpen] = useState(false)
+  const anchor = useRef<HTMLSpanElement>(null)
+  const button = useRef<HTMLButtonElement>(null)
+  const list = useId()
+  useEffect(() => {
+    if (!open) return
+    anchor.current?.querySelector<HTMLElement>('[role^="menuitem"]')?.focus()
+    const onDown = (e: MouseEvent): void => {
+      if (!anchor.current?.contains(e.target as Node)) setOpen(false)
+    }
+    document.addEventListener('mousedown', onDown)
+    return () => document.removeEventListener('mousedown', onDown)
+  }, [open])
+  const onKeyDown = (e: React.KeyboardEvent): void => {
+    if (e.key === 'Escape') {
+      e.preventDefault()
+      e.stopPropagation()
+      setOpen(false)
+      button.current?.focus()
+    } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      const opts = [...(anchor.current?.querySelectorAll<HTMLElement>('[role^="menuitem"]') ?? [])]
+      if (!opts.length) return
+      e.preventDefault()
+      const i = opts.indexOf(document.activeElement as HTMLElement)
+      const n = opts.length
+      opts[e.key === 'ArrowDown' ? (i + 1) % n : (i - 1 + n) % n].focus()
+    }
+  }
+  const item = (
+    role: 'menuitemradio' | 'menuitemcheckbox',
+    label: string,
+    checked: boolean,
+    next: AppSettings['diff']
+  ): React.JSX.Element => (
+    <button
+      type="button"
+      role={role}
+      aria-checked={checked}
+      tabIndex={-1}
+      className="menu-item"
+      onClick={() => onSettings(next)}
+    >
+      {checked ? <Icon name="check" size={14} /> : <span />}
+      <span>{label}</span>
+    </button>
+  )
+  return (
+    <span className="menu-anchor" ref={anchor} onKeyDown={onKeyDown}>
+      <button
+        ref={button}
+        type="button"
+        className="diff-link diff-view-btn"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-controls={open ? list : undefined}
+        aria-label={t('diffView')}
+        title={t('diffView')}
+        onClick={() => setOpen(!open)}
+      >
+        <Icon name="gear" size={14} />
+      </button>
+      {open && (
+        <div
+          className="menu diff-menu diff-view-menu"
+          role="menu"
+          id={list}
+          aria-label={t('diffView')}
+        >
+          {item('menuitemradio', t('layoutUnified'), settings.layout === 'unified', {
+            ...settings,
+            layout: 'unified'
+          })}
+          {item('menuitemradio', t('layoutSplit'), settings.layout === 'split', {
+            ...settings,
+            layout: 'split'
+          })}
+          <div className="menu-sep" role="separator" />
+          {item('menuitemcheckbox', t('hideWhitespace'), settings.hideWhitespace, {
+            ...settings,
+            hideWhitespace: !settings.hideWhitespace
+          })}
+          {item('menuitemcheckbox', t('wordHighlight'), settings.wordHighlight, {
+            ...settings,
+            wordHighlight: !settings.wordHighlight
+          })}
+        </div>
+      )}
+    </span>
+  )
+}
+
 /** Scope and compare pickers, expand / collapse all, close; a slot is kept for the view menu. */
 export function DiffToolbar({
   api,
@@ -230,6 +331,8 @@ export function DiffToolbar({
   onCollapseAll,
   onComparePick,
   onClose,
+  settings,
+  onSettings,
   commits,
   olderCommits,
   commit,
@@ -245,6 +348,8 @@ export function DiffToolbar({
   onCollapseAll(): void
   onComparePick(branch: string | null): void
   onClose(): void
+  settings: AppSettings['diff']
+  onSettings(next: AppSettings['diff']): void
   commits: CommitInfo[]
   olderCommits: number
   commit: string | undefined
@@ -267,8 +372,10 @@ export function DiffToolbar({
             </button>
           </>
         )}
-        {/* later: the view settings menu and the PR / Commit buttons */}
-        <span className="diff-toolbar-slot" />
+        {/* later: the PR / Commit buttons go after the view menu */}
+        <span className="diff-toolbar-slot">
+          <ViewMenu settings={settings} onSettings={onSettings} />
+        </span>
         <button
           type="button"
           className="diff-close"

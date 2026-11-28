@@ -11,7 +11,7 @@ import { useSlash } from '../slash'
 import { useAttachments } from '../attachments'
 import { AttachmentChips } from './AttachmentTray'
 import { MentionMenu } from './MentionMenu'
-import { useMention } from '../mention'
+import { mentionPath, useMention } from '../mention'
 import type { AgyCliResult } from '../../../shared/agy-cli-data'
 import { useI18n } from '../i18n'
 
@@ -76,6 +76,21 @@ export function Composer({
     att.add(r.attachment)
   }
   useEffect(() => writeDraft(sessionId, text), [sessionId, text])
+  // "Attach to chat" in the diff pane: the same "@path " text and file attachment as picking an @ match.
+  const { add: addAttachment } = att
+  const cwd = view.cwd
+  useEffect(() => {
+    const onAttach = (e: Event): void => {
+      const d = (e as CustomEvent<{ sessionId: string; path: string }>).detail
+      if (!d || d.sessionId !== sessionId) return
+      const rel = mentionPath(cwd, d.path)
+      const name = d.path.slice(Math.max(d.path.lastIndexOf('/'), d.path.lastIndexOf('\\')) + 1)
+      setText((cur) => `${cur}${cur === '' || /\s$/.test(cur) ? '' : ' '}@${rel} `)
+      addAttachment({ kind: 'file', path: d.path, name })
+    }
+    window.addEventListener('agy:attach-path', onAttach)
+    return () => window.removeEventListener('agy:attach-path', onAttach)
+  }, [sessionId, cwd, addAttachment])
   const [error, setError] = useState<string | null>(null)
   const [menu, setMenu] = useState<OpenMenu>(null)
   const inputRef = useRef<HTMLTextAreaElement>(null)

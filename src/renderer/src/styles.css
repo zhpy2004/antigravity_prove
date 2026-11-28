@@ -2040,18 +2040,65 @@ body.resizing .diff-resize {
 .diff-file + .diff-file {
   border-top: 1px solid var(--border);
 }
-.diff-file-head {
+.diff-file-bar {
   position: sticky;
   top: 0;
   z-index: 1;
   display: flex;
   align-items: center;
-  gap: 8px;
-  width: 100%;
-  padding: 6px 12px;
   background: var(--surface);
+}
+.diff-file-head {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
   font-size: 12.5px;
   text-align: left;
+}
+.diff-file-menu {
+  flex: none;
+  margin-right: 6px;
+}
+.diff-file-menu .menu,
+.diff-view-menu {
+  top: calc(100% + 4px);
+  bottom: auto;
+  left: auto;
+  right: 0;
+}
+.dp-text mark {
+  background: rgba(255, 200, 60, 0.35);
+  color: inherit;
+  border-radius: 2px;
+}
+.dp-body.split {
+  width: auto;
+  min-width: 0;
+}
+.dp-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+}
+.dp-cell {
+  display: flex;
+  min-width: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.dp-cell.right {
+  border-left: 1px solid var(--border);
+}
+.dp-cell.add {
+  background: var(--diff-add);
+}
+.dp-cell.del {
+  background: var(--diff-del);
+}
+.dp-cell.empty {
+  background: var(--hover);
 }
 .diff-file-head .file-name {
   flex: 1;

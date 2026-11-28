@@ -5,9 +5,20 @@ import type { Attachment } from '../../shared/types'
 const DEBOUNCE_MS = 150
 
 /** "C:\w" + "src/a.ts" → "C:\w\src\a.ts" (the folder's own separator). */
-function absolute(cwd: string, rel: string): string {
+export function absolute(cwd: string, rel: string): string {
   const sep = cwd.includes('\\') ? '\\' : '/'
   return cwd.replace(/[\\/]+$/, '') + sep + rel.split('/').join(sep)
+}
+
+/** The path as `@` writes it: relative to `cwd` with `/` when inside it, else as given. */
+export function mentionPath(cwd: string | undefined, abs: string): string {
+  if (!cwd) return abs
+  const root = cwd.replace(/[\\/]+$/, '').replace(/\\/g, '/')
+  const p = abs.replace(/\\/g, '/')
+  const ci = cwd.includes('\\')
+  const head = p.slice(0, root.length + 1)
+  const same = ci ? head.toLowerCase() === `${root}/`.toLowerCase() : head === `${root}/`
+  return same && p.length > root.length + 1 ? p.slice(root.length + 1) : abs
 }
 
 /**

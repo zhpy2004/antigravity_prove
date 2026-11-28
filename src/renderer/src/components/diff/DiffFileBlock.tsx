@@ -1,16 +1,29 @@
 import type { DiffFile, FileStat } from '../../../../shared/git-types'
+import type { AgyApi } from '../../../../shared/ipc-contract'
 import { useI18n } from '../../i18n'
 import { Icon } from '../Icon'
+import { DiffFileMenu } from './DiffFileMenu'
 import { DiffLines } from './DiffLines'
 
-/** One file in the pane: a header button (expand / collapse) and, when open, its lines. */
+/** One file in the pane: a header button (expand / collapse), a ⋯ menu and, when open, its lines. */
 export function DiffFileBlock({
+  api,
+  sessionId,
+  root,
+  layout,
+  wordHighlight,
   stat,
   file,
   expanded,
   big,
   onToggle
 }: {
+  api: AgyApi
+  sessionId: string
+  /** Repository root, to turn the file's relative path into an absolute one. */
+  root: string | undefined
+  layout: 'unified' | 'split'
+  wordHighlight: boolean
   stat: FileStat
   file?: DiffFile
   expanded: boolean
@@ -21,12 +34,14 @@ export function DiffFileBlock({
   const { t } = useI18n()
   const binary = stat.binary || !!file?.binary
   const hasLines = !!file && file.hunks.length > 0
+  const title = stat.oldPath ? `${stat.oldPath} → ${stat.path}` : stat.path
   let body: React.ReactNode = null
   if (expanded) {
     if (stat.skipped) body = <div className="diff-note">{t('fileNotExpanded')}</div>
     else if (binary) body = <div className="diff-note">{t('binaryFile')}</div>
     else if (file?.submodule) body = <div className="diff-note">{t('submoduleFile')}</div>
-    else if (hasLines) body = <DiffLines file={file} />
+    else if (hasLines)
+      body = <DiffLines file={file} layout={layout} wordHighlight={wordHighlight} />
   } else if (big) {
     body = (
       <button type="button" className="diff-note diff-big" onClick={onToggle}>
@@ -36,23 +51,26 @@ export function DiffFileBlock({
   }
   return (
     <section className="diff-file" data-path={stat.path}>
-      <button
-        type="button"
-        className="diff-file-head"
-        aria-expanded={expanded}
-        title={stat.oldPath ? `${stat.oldPath} → ${stat.path}` : stat.path}
-        onClick={onToggle}
-      >
-        <Icon name={expanded ? 'chevronDown' : 'chevronRight'} size={12} />
-        <span className={`change-status s-${stat.status}`}>{stat.status}</span>
-        <span className="file-name">{stat.path}</span>
-        {!binary && (
-          <span className="diff-file-counts">
-            <span className="add">+{stat.additions}</span>
-            <span className="del">-{stat.deletions}</span>
-          </span>
-        )}
-      </button>
+      <div className="diff-file-bar">
+        <button
+          type="button"
+          className="diff-file-head"
+          aria-expanded={expanded}
+          title={title}
+          onClick={onToggle}
+        >
+          <Icon name={expanded ? 'chevronDown' : 'chevronRight'} size={12} />
+          <span className={`change-status s-${stat.status}`}>{stat.status}</span>
+          <span className="file-name">{title}</span>
+          {!binary && (
+            <span className="diff-file-counts">
+              <span className="add">+{stat.additions}</span>
+              <span className="del">-{stat.deletions}</span>
+            </span>
+          )}
+        </button>
+        <DiffFileMenu api={api} sessionId={sessionId} root={root} path={stat.path} />
+      </div>
       {body}
     </section>
   )
