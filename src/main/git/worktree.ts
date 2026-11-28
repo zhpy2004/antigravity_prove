@@ -268,7 +268,8 @@ export async function createWorktree(o: CreateWorktreeOptions): Promise<Worktree
       repoRoot,
       'worktree-add',
       ['--no-checkout', '--no-track', '-b', branch, path, start.full],
-      { signal }
+      // Every write runs with hooks switched off (reference-transaction would run otherwise).
+      { signal, config: { 'core.hooksPath': o.emptyHooksDir } }
     )
 
     step('checkout')
@@ -297,7 +298,13 @@ export async function createWorktree(o: CreateWorktreeOptions): Promise<Worktree
     if (addStarted) {
       let removed = false
       try {
-        const r = await removeWorktree({ ...rec }, { allowedRoots: [allowedRoot] })
+        const r = await removeWorktree(
+          { ...rec },
+          {
+            allowedRoots: [allowedRoot],
+            emptyHooksDir: o.emptyHooksDir
+          }
+        )
         removed = r === 'removed'
         if (!removed) note = ` (${path} could not be removed completely)`
       } catch (e2) {
@@ -307,7 +314,9 @@ export async function createWorktree(o: CreateWorktreeOptions): Promise<Worktree
       if (removed && startSha) {
         try {
           if (await refExists(repoRoot, `refs/heads/${branch}`))
-            await runGitWrite(repoRoot, 'ref-delete', [`refs/heads/${branch}`, startSha])
+            await runGitWrite(repoRoot, 'ref-delete', [`refs/heads/${branch}`, startSha], {
+              config: { 'core.hooksPath': o.emptyHooksDir }
+            })
         } catch {
           note += ` (branch ${branch} was kept: it no longer points at its start commit)`
         }

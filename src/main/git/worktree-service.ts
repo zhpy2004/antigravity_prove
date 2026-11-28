@@ -445,6 +445,7 @@ export class WorktreeService {
           { ...rec, status: 'removing' },
           {
             allowedRoots: this.allowedRoots(rec),
+            emptyHooksDir: this.d.emptyHooksDir,
             // Recorded right before the first file goes: from then on the folder is broken.
             removeTree: async (dir) => {
               this.d.store.patch(rec.id, { removeStartedAt: now })
@@ -483,7 +484,7 @@ export class WorktreeService {
         return false
       }
       try {
-        await deleteBranchIfSafe(rec.repoRoot, rec.branch)
+        await deleteBranchIfSafe(rec.repoRoot, rec.branch, { emptyHooksDir: this.d.emptyHooksDir })
       } catch {
         /* the branch stays; the worktree is gone either way */
       }

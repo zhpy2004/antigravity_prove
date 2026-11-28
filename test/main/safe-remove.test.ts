@@ -329,6 +329,23 @@ describe('deleteBranchIfSafe', () => {
     r.git('push', '-q', 'origin', 'main')
   })
 
+  it('runs branch -d with hooks switched off when given an empty hooks dir', async () => {
+    fs.mkdirSync(join(r.dir, '.git', 'hooks'), { recursive: true })
+    fs.writeFileSync(
+      join(r.dir, '.git', 'hooks', 'reference-transaction'),
+      '#!/bin/sh\necho ran >> "$(git rev-parse --git-common-dir)/REF_HOOK_RAN"\n'
+    )
+    r.git('config', 'core.hooksPath', join(r.dir, '.git', 'hooks'))
+    const marker = join(r.dir, '.git', 'REF_HOOK_RAN')
+    r.git('branch', 'ctl') // control
+    expect(fs.existsSync(marker)).toBe(true)
+    r.git('branch', 'feat')
+    fs.rmSync(marker)
+    const empty = tmp()
+    expect(await deleteBranchIfSafe(r.dir, 'feat', { emptyHooksDir: empty })).toBe('deleted')
+    expect(fs.existsSync(marker)).toBe(false)
+  })
+
   it('deletes a branch with no new commits', async () => {
     r.git('branch', 'feat')
     expect(await deleteBranchIfSafe(r.dir, 'feat')).toBe('deleted')

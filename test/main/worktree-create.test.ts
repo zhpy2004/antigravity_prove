@@ -119,6 +119,23 @@ describe('createWorktree', () => {
     expect(fs.existsSync(join(ctl, 'HOOK_RAN'))).toBe(true)
   })
 
+  it('skips reference-transaction hooks while adding the branch', async () => {
+    const r = repo()
+    fs.mkdirSync(join(r.dir, '.git', 'hooks'), { recursive: true })
+    fs.writeFileSync(
+      join(r.dir, '.git', 'hooks', 'reference-transaction'),
+      '#!/bin/sh\necho ran >> "$(git rev-parse --git-common-dir)/REF_HOOK_RAN"\n'
+    )
+    r.git('config', 'core.hooksPath', join(r.dir, '.git', 'hooks'))
+    const marker = join(r.dir, '.git', 'REF_HOOK_RAN')
+    r.git('branch', 'ctl-branch') // control: the hook runs for a plain ref update
+    expect(fs.existsSync(marker)).toBe(true)
+    fs.rmSync(marker)
+    const { opts } = setup(r)
+    await createWorktree(opts)
+    expect(fs.existsSync(marker)).toBe(false)
+  })
+
   it('writes .agy/ to info/exclude once and leaves .gitignore alone', async () => {
     const r = repo()
     r.write('.gitignore', 'node_modules\n')

@@ -107,9 +107,15 @@ async function listWorktreePaths(repoRoot: string): Promise<string[] | null> {
   }
 }
 
+function hooksOff(dir: string | undefined): { config?: Record<string, string> } {
+  return dir ? { config: { 'core.hooksPath': dir } } : {}
+}
+
 export type RemoveWorktreeOptions = {
   /** Directories a worktree may live under: `<repo>/.agy/worktrees` and the configured custom root. */
   allowedRoots: string[]
+  /** Empty directory used as `core.hooksPath` so no repo hook runs during the git writes. */
+  emptyHooksDir?: string
   /** Test seam for the filesystem step. */
   removeTree?: (dir: string) => Promise<void>
 }
@@ -164,13 +170,13 @@ export async function removeWorktree(
 
   if (listed.some((p) => key(p) === key(path))) {
     try {
-      await runGitWrite(repo, 'worktree-remove', ['--force', path])
+      await runGitWrite(repo, 'worktree-remove', ['--force', path], hooksOff(opts.emptyHooksDir))
     } catch {
       /* the directory is already gone; prune below clears the registration */
     }
   }
   try {
-    await runGitWrite(repo, 'worktree-prune', [])
+    await runGitWrite(repo, 'worktree-prune', [], hooksOff(opts.emptyHooksDir))
   } catch {
     /* checked below */
   }
@@ -186,7 +192,7 @@ export async function removeWorktree(
 export async function deleteBranchIfSafe(
   repoRoot: string,
   branch: string,
-  deps: { write?: typeof runGitWrite } = {}
+  deps: { write?: typeof runGitWrite; emptyHooksDir?: string } = {}
 ): Promise<'deleted' | 'kept'> {
   validateBranch(branch)
   const write = deps.write ?? runGitWrite
@@ -211,7 +217,7 @@ export async function deleteBranchIfSafe(
   ])
   if (only.trim() !== '') return 'kept'
   try {
-    await write(repoRoot, 'branch-delete', [branch])
+    await write(repoRoot, 'branch-delete', [branch], hooksOff(deps.emptyHooksDir))
     return 'deleted'
   } catch {
     return 'kept'
