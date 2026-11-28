@@ -93,7 +93,9 @@ export function DiffFileBlock({
           <span className="file-name">{title}</span>
           {comments.length + outdated.length > 0 && (
             <span className="diff-file-comments">
-              {t('fileComments', { n: comments.length + outdated.length })}
+              {comments.length + outdated.length === 1
+                ? t('fileCommentsOne')
+                : t('fileComments', { n: comments.length + outdated.length })}
             </span>
           )}
           {!binary && (

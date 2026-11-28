@@ -13,6 +13,7 @@ import type { SessionView } from '../../../../shared/types'
 import { requestSubmitComments, useComments } from '../../comments-store'
 import { useGitDiff } from '../../git-store'
 import { useI18n, type MessageKey } from '../../i18n'
+import { CommentCard } from './CommentBox'
 import { DiffFileBlock } from './DiffFileBlock'
 import { DiffToolbar } from './DiffToolbar'
 import { CHAT_MIN, PANE_MIN, clampPaneWidth } from './pane-width'
@@ -104,6 +105,13 @@ export function DiffPane({
     [sessionId, add, update, remove]
   )
   const commentsReady = !!result && !(scope === 'commit' && !commit)
+  // Comments whose file is not in this diff (committed, reverted, another scope) would be invisible.
+  const orphans = useMemo(() => {
+    if (!commentsReady) return NO_COMMENTS
+    const paths = new Set(entries.map((e) => e.stat.path))
+    const out = comments.filter((c) => !paths.has(c.path))
+    return out.length > 0 ? out : NO_COMMENTS
+  }, [commentsReady, comments, entries])
   useEffect(() => {
     if (commentsReady) reanchorAll(files)
   }, [commentsReady, files, reanchorAll])
@@ -305,6 +313,14 @@ export function DiffPane({
         </div>
       )}
       <div className="diff-files" ref={listRef}>
+        {orphans.length > 0 && (
+          <section className="dp-orphans" aria-label={t('orphanComments')}>
+            <div className="dp-orphans-title">{t('orphanComments')}</div>
+            {orphans.map((c) => (
+              <CommentCard key={c.id} comment={c} actions={lineActions} showPath />
+            ))}
+          </section>
+        )}
         {body}
       </div>
     </section>

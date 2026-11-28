@@ -77,14 +77,18 @@ export function CommentBox({
 /** A saved comment: its text, edit and delete; editing swaps in the text box. */
 export const CommentCard = memo(function CommentCard({
   comment,
-  actions
+  actions,
+  showPath = false
 }: {
   comment: ReviewComment
+  /** Name the file too (for comments listed away from their file). */
+  showPath?: boolean
   actions: Pick<CommentActions, 'update' | 'remove'> & { sessionId: string }
 }): React.JSX.Element {
   const { t } = useI18n()
   const [editing, setEditing] = useState(false)
-  const label = rangeLabel(t, comment.startLine, comment.endLine)
+  const range = rangeLabel(t, comment.startLine, comment.endLine)
+  const label = showPath ? `${comment.path}:${range}` : range
   if (editing)
     return (
       <CommentBox

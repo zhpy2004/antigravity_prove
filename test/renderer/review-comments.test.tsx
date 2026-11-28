@@ -351,3 +351,138 @@ describe('review comments and the composer', () => {
     expect(api.send.mock.calls[0][1]).toContain('stale')
   })
 })
+
+const addOn = async (
+  user: ReturnType<typeof userEvent.setup>,
+  line: string,
+  body: string
+): Promise<void> => {
+  await user.click(
+    within(rowOf(`l${line}`)).getByRole('button', { name: `Comment on line ${line}` })
+  )
+  await user.type(screen.getByRole('textbox', { name: 'Comment' }), `${body}{Enter}`)
+}
+const EMPTY = result([], '')
+const pickScope = async (
+  user: ReturnType<typeof userEvent.setup>,
+  from: RegExp,
+  to: string
+): Promise<void> => {
+  await user.click(screen.getByRole('button', { name: from }))
+  await user.click(screen.getByRole('option', { name: to }))
+}
+
+describe('review comments: keyboard, outdated, orphans, in flight', () => {
+  test('the plus button is focusable and Enter opens the comment box', async () => {
+    const user = userEvent.setup()
+    setup()
+    await screen.findByText('l13')
+    const plus = within(rowOf('l13')).getByRole('button', { name: 'Comment on line 13' })
+    plus.focus()
+    expect(plus).toHaveFocus()
+    await user.keyboard('{Enter}')
+    expect(screen.getByRole('textbox', { name: 'Comment' })).toHaveFocus()
+  })
+
+  test('singular note for one comment', async () => {
+    const user = userEvent.setup()
+    setup()
+    await screen.findByText('l13')
+    await addOn(user, '13', 'solo')
+    expect(screen.getByText('1 comment will be sent with your next message')).toBeInTheDocument()
+    expect(screen.getByText('1 comment')).toBeInTheDocument()
+  })
+
+  test('a comment goes outdated when its lines leave the diff and returns to them', async () => {
+    const user = userEvent.setup()
+    const { api } = setup()
+    await screen.findByText('l13')
+    await addOn(user, '13', 'keep me')
+    api.gitDiff.mockImplementation(async (_s: string, _c: string, req: { scope: string }) =>
+      req.scope === 'uncommitted' ? EMPTY : A
+    )
+    await pickScope(user, /All changes/, 'Uncommitted')
+    await waitFor(() => expect(getComments('s1')[0].outdated).toBe(true))
+    // the file is gone from this diff: the comment is listed apart, with its path and lines
+    const orphans = screen.getByRole('region', { name: 'Comments on files not in this diff' })
+    expect(orphans).toHaveTextContent('src/a.ts:Line 13')
+    expect(orphans).toHaveTextContent('keep me')
+
+    await pickScope(user, /Uncommitted/, 'All changes')
+    await screen.findByText('l13')
+    await waitFor(() => expect(getComments('s1')[0].outdated).toBeFalsy())
+    expect(getComments('s1')[0]).toMatchObject({ startLine: 13, endLine: 13 })
+    expect(rowOf('l13').nextElementSibling).toHaveTextContent('keep me')
+    expect(screen.queryByRole('region', { name: 'Comments on files not in this diff' })).toBeNull()
+  })
+
+  test('orphan comments can be edited and deleted one by one', async () => {
+    const user = userEvent.setup()
+    const { api } = setup()
+    await screen.findByText('l13')
+    await addOn(user, '13', 'one')
+    await addOn(user, '15', 'two')
+    api.gitDiff.mockResolvedValue(EMPTY)
+    await pickScope(user, /All changes/, 'Uncommitted')
+    const orphans = await screen.findByRole('region', {
+      name: 'Comments on files not in this diff'
+    })
+    expect(within(orphans).getAllByRole('button', { name: 'Delete comment' })).toHaveLength(2)
+    await user.click(within(orphans).getAllByRole('button', { name: 'Edit comment' })[0])
+    await user.type(within(orphans).getByRole('textbox', { name: 'Comment' }), ' more{Enter}')
+    expect(getComments('s1')[0].body).toBe('one more')
+    await user.click(within(orphans).getAllByRole('button', { name: 'Delete comment' })[1])
+    expect(getComments('s1').map((c) => c.body)).toEqual(['one more'])
+  })
+
+  test('the same snippet shifted a little is moved, not outdated', async () => {
+    const user = userEvent.setup()
+    const { refresh } = setup()
+    await screen.findByText('l13')
+    await addOn(user, '13', 'follow')
+    refresh(
+      result([stat('src/a.ts')], patch('src/a.ts', ' l12\n l13\n l14\n', '@@ -22,3 +22,3 @@')),
+      1
+    )
+    await waitFor(() => expect(getComments('s1')[0].startLine).toBe(23))
+    expect(getComments('s1')[0].outdated).toBeFalsy()
+    expect(rowOf('l13').nextElementSibling).toHaveTextContent('follow')
+  })
+
+  test('a comment added while a send is in flight survives it', async () => {
+    const user = userEvent.setup()
+    const { api } = setup()
+    let done!: (v: 'sent') => void
+    api.send.mockReturnValue(new Promise((r) => (done = r)))
+    await screen.findByText('l13')
+    await addOn(user, '13', 'first')
+    await user.click(screen.getByRole('button', { name: 'Send' }))
+    expect(api.send).toHaveBeenCalledTimes(1)
+    // the only comment is on its way: nothing left to send
+    expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled()
+    await addOn(user, '15', 'second')
+    expect(screen.getByRole('button', { name: 'Send' })).toBeEnabled()
+    await act(async () => done('sent'))
+    await waitFor(() => expect(getComments('s1').map((c) => c.body)).toEqual(['second']))
+  })
+
+  test('dragging from one file to another comments nothing', async () => {
+    const user = userEvent.setup()
+    setup(
+      result(
+        [stat('src/a.ts'), stat('src/b.ts')],
+        patch('src/a.ts', ' aaa\n', '@@ -1,1 +1,1 @@') +
+          '\n' +
+          patch('src/b.ts', ' bbb\n', '@@ -1,1 +1,1 @@')
+      )
+    )
+    await screen.findByText('aaa')
+    await user.pointer([
+      { keys: '[MouseLeft>]', target: gutter('aaa', 1) },
+      { target: gutter('bbb', 1) },
+      { keys: '[/MouseLeft]' }
+    ])
+    expect(screen.queryByRole('textbox', { name: 'Comment' })).toBeNull()
+    expect(getComments('s1')).toHaveLength(0)
+  })
+})

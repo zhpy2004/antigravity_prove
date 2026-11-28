@@ -150,6 +150,12 @@ export function Composer({
   // Comments written in the diff pane go out with the next message; they are cleared once it is accepted.
   const pending = useComments(sessionId)
   const sending = useRef(new Set<string>())
+  // The same ids as `sending`, for rendering: comments already on their way don't count as sendable.
+  const [inflight, setInflight] = useState<ReadonlySet<string>>(new Set())
+  const track = (ids: string[], on: boolean): void => {
+    for (const id of ids) on ? sending.current.add(id) : sending.current.delete(id)
+    setInflight(new Set(sending.current))
+  }
   const submit = (): void => {
     const sent = text
     const files = att.items
@@ -158,17 +164,17 @@ export function Composer({
     if ((!sent.trim() && files.length === 0 && cs.length === 0) || blockedReason) return
     const out = withComments(cs, sent)
     const ids = cs.map((c) => c.id)
-    for (const id of ids) sending.current.add(id)
+    track(ids, true)
     setText('')
     att.clear()
     setError(null)
     ;(files.length ? api.send(sessionId, out, files) : api.send(sessionId, out)).then(
       () => {
-        for (const id of ids) sending.current.delete(id)
+        track(ids, false)
         removeComments(sessionId, ids)
       },
       (e: unknown) => {
-        for (const id of ids) sending.current.delete(id)
+        track(ids, false)
         // Never lose what the user typed: put it back unless they've started typing again.
         setText((cur) => (cur === '' ? sent : cur))
         setError(e instanceof Error ? e.message : String(e))
@@ -197,7 +203,8 @@ export function Composer({
     return undefined
   }
 
-  const empty = !text.trim() && att.items.length === 0 && pending.comments.length === 0
+  const sendable = pending.comments.filter((c) => !inflight.has(c.id)).length
+  const empty = !text.trim() && att.items.length === 0 && sendable === 0
   const showStop = running && empty
 
   const modelName = model?.options.find((x) => x.value === model.currentValue)?.name
@@ -240,7 +247,11 @@ export function Composer({
       )}
       {pending.comments.length > 0 && (
         <div className="comments-chip" role="status">
-          <span>{t('commentsPending', { n: pending.comments.length })}</span>
+          <span>
+            {pending.comments.length === 1
+              ? t('commentsPendingOne')
+              : t('commentsPending', { n: pending.comments.length })}
+          </span>
           <span aria-hidden="true">·</span>
           <button type="button" className="link-button" onClick={requestOpenDiff}>
             {t('commentsView')}

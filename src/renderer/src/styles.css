@@ -2174,7 +2174,8 @@ body.resizing .diff-resize {
   width: 16px;
   height: 16px;
   padding: 0;
-  display: none;
+  display: inline-flex;
+  opacity: 0;
   align-items: center;
   justify-content: center;
   border: none;
@@ -2187,8 +2188,23 @@ body.resizing .diff-resize {
 }
 .dp-line:hover .dp-plus,
 .dp-cell:hover .dp-plus,
+.dp-line:focus-within .dp-plus,
+.dp-cell:focus-within .dp-plus,
 .dp-plus:focus-visible {
-  display: inline-flex;
+  opacity: 1;
+}
+.dp-orphans {
+  padding: 4px 0;
+  border-bottom: 1px solid var(--border);
+}
+.dp-orphans-title {
+  padding: 2px 12px;
+  color: var(--faint);
+  font-size: 12px;
+}
+.dp-orphans .dp-comment,
+.dp-orphans .dp-comment-box {
+  margin-left: 12px;
 }
 .dp-comment,
 .dp-comment-box {
