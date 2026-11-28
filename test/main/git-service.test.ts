@@ -246,3 +246,176 @@ describe('GitService', () => {
     expect(changesSummary).toHaveBeenCalledTimes(2)
   })
 })
+
+describe('GitService PR binding', () => {
+  const URL12 = 'https://github.com/o/r/pull/12'
+  const GH_OK = { installed: true, authed: true, github: { owner: 'o', repo: 'r' } }
+
+  function setup(gh: Partial<{ status: unknown; prForBranch: unknown }> = {}): {
+    svc: GitService
+    file: string
+    sent: unknown[]
+    r: TempRepo
+    prForBranch: ReturnType<typeof vi.fn>
+  } {
+    const r = repo()
+    r.git('checkout', '-q', '-b', 'feat')
+    const file = tmpFile()
+    const sent: unknown[] = []
+    const prForBranch = (gh.prForBranch as ReturnType<typeof vi.fn>) ?? vi.fn(async () => null)
+    const { svc } = service(file, {
+      broadcast: (e) => sent.push(e),
+      gh: {
+        status: (gh.status as never) ?? vi.fn(async () => GH_OK),
+        prForBranch: prForBranch as never
+      }
+    })
+    svc.noteSession('s1', r.dir)
+    return { svc, file, sent, r, prForBranch }
+  }
+  const saved = (file: string): { sessions: Record<string, { prs: unknown[] }> } =>
+    JSON.parse(readFileSync(file, 'utf8'))
+  const tool = (cmd: string, output: string, type = 'tool_call_update'): never =>
+    ({
+      sessionId: 's1',
+      type: 'update',
+      update: {
+        sessionUpdate: type,
+        toolCallId: 't1',
+        name: 'run_command',
+        kind: 'execute',
+        rawInput: { CommandLine: cmd },
+        rawOutput: {
+          output: `Command exited with code 0.\n\nCommand output:\n${output}`,
+          exit_code: 0
+        }
+      }
+    }) as never
+  const text = (t: string): never =>
+    ({
+      sessionId: 's1',
+      type: 'update',
+      update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: t } }
+    }) as never
+
+  it('binds a PR from a gh pr create tool call', async () => {
+    const { svc, file, sent } = setup()
+    svc.onManagerEvent(tool('gh pr create --fill', `Creating pull request\n\n${URL12}\n`))
+    await vi.waitFor(() => expect(saved(file).sessions.s1?.prs).toHaveLength(1))
+    expect(saved(file).sessions.s1.prs[0]).toMatchObject({ branch: 'feat', url: URL12, number: 12 })
+    expect(sent).toContainEqual({
+      type: 'pr',
+      sessionId: 's1',
+      pr: expect.objectContaining({ url: URL12 })
+    })
+  })
+
+  it('does not bind a URL printed by some other command, nor for unknown sessions', async () => {
+    const { svc, file } = setup()
+    svc.onManagerEvent(tool('gh pr view 12', `${URL12}\n`))
+    svc.onManagerEvent({ ...tool('gh pr create', `${URL12}\n`), sessionId: 'other' } as never)
+    await new Promise((r) => setTimeout(r, 150))
+    expect(() => readFileSync(file, 'utf8')).toThrow()
+  })
+
+  it('binds once per URL', async () => {
+    const { svc, file } = setup()
+    svc.onManagerEvent(tool('gh pr create', `${URL12}\n`))
+    await vi.waitFor(() => expect(saved(file).sessions.s1?.prs).toHaveLength(1))
+    svc.onManagerEvent(tool('gh pr create', `${URL12}\n`))
+    svc.onManagerEvent(text(`<pr-created>${URL12}</pr-created>`))
+    await new Promise((r) => setTimeout(r, 150))
+    expect(saved(file).sessions.s1.prs).toHaveLength(1)
+  })
+
+  it('binds from a pr-created tag split across chunks', async () => {
+    const { svc, file } = setup()
+    for (const t of ['<pr-', 'created>https://github.com/o/r/pull/7</pr-', 'created>'])
+      svc.onManagerEvent(text(t))
+    await vi.waitFor(() => expect(saved(file).sessions.s1?.prs).toHaveLength(1))
+    expect(saved(file).sessions.s1.prs[0]).toMatchObject({ number: 7, branch: 'feat' })
+  })
+
+  it('does not bind on a detached HEAD', async () => {
+    const { svc, file, r } = setup()
+    r.git('checkout', '-q', '--detach')
+    svc.onManagerEvent(tool('gh pr create', `${URL12}\n`))
+    await new Promise((res) => setTimeout(res, 200))
+    expect(() => readFileSync(file, 'utf8')).toThrow()
+  })
+
+  it('PR follows the branch', async () => {
+    const { svc, file, r } = setup()
+    svc.onManagerEvent(tool('gh pr create', `${URL12}\n`))
+    await vi.waitFor(() => expect(saved(file).sessions.s1?.prs).toHaveLength(1))
+    expect((await svc.gitPr('s1', r.dir)).pr).toMatchObject({ url: URL12 })
+    r.git('checkout', '-q', 'main')
+    const onMain = await svc.gitPr('s1', r.dir)
+    expect(onMain.pr).toBeNull()
+    expect(onMain.branch).toBe('main')
+    r.git('checkout', '-q', 'feat')
+    expect((await svc.gitPr('s1', r.dir)).pr).toMatchObject({ url: URL12, branch: 'feat' })
+  })
+
+  it('looks up an existing PR on open and stores it', async () => {
+    const found = {
+      url: 'https://github.com/o/r/pull/3',
+      number: 3,
+      branch: 'feat',
+      state: 'OPEN' as const
+    }
+    const { svc, file, r, prForBranch } = setup({ prForBranch: vi.fn(async () => found) })
+    expect((await svc.gitPr('s1', r.dir)).pr).toEqual(found)
+    expect(prForBranch).toHaveBeenCalledWith(r.dir, 'feat')
+    expect(saved(file).sessions.s1.prs).toEqual([found])
+  })
+
+  it('refreshes the state of a bound PR when gh is usable', async () => {
+    const merged = { url: URL12, number: 12, branch: 'feat', state: 'MERGED' as const }
+    const { svc, r } = setup({ prForBranch: vi.fn(async () => merged) })
+    svc.onManagerEvent(tool('gh pr create', `${URL12}\n`))
+    await vi.waitFor(async () => expect((await svc.gitPr('s1', r.dir)).pr?.state).toBe('MERGED'))
+  })
+
+  it('does not call gh for lookups when it is not authed', async () => {
+    const { svc, r, prForBranch } = setup({
+      status: vi.fn(async () => ({ ...GH_OK, authed: false }))
+    })
+    const res = await svc.gitPr('s1', r.dir)
+    expect(res.pr).toBeNull()
+    expect(res.gh.authed).toBe(false)
+    expect(prForBranch).not.toHaveBeenCalled()
+  })
+
+  it('pushed means an upstream with nothing ahead; dirty follows the work tree', async () => {
+    const { svc, r } = setup()
+    expect(await svc.gitPr('s1', r.dir)).toMatchObject({ pushed: false, dirty: false })
+    const bare = mkdtempSync(join(tmpdir(), 'agy-bare-'))
+    cleanups.push(() => rmSync(bare, { recursive: true, force: true }))
+    r.git('init', '-q', '--bare', bare)
+    r.git('remote', 'add', 'origin', bare)
+    r.git('push', '-q', '-u', 'origin', 'feat')
+    expect((await svc.gitPr('s1', r.dir)).pushed).toBe(true)
+    r.write('b.txt', 'x\n')
+    r.git('add', '-A')
+    r.git('commit', '-q', '-m', 'ahead')
+    expect((await svc.gitPr('s1', r.dir)).pushed).toBe(false)
+    r.write('c.txt', 'y\n')
+    expect((await svc.gitPr('s1', r.dir)).dirty).toBe(true)
+  })
+
+  it('onManagerEvent never throws on odd events', () => {
+    const { svc } = setup()
+    for (const e of [
+      null,
+      {},
+      { sessionId: 's1', type: 'update' },
+      {
+        sessionId: 's1',
+        type: 'update',
+        update: { sessionUpdate: 'tool_call', rawOutput: { output: 5 } }
+      }
+    ])
+      expect(() => svc.onManagerEvent(e as never)).not.toThrow()
+  })
+})

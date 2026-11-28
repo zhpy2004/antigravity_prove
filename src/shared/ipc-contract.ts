@@ -1,7 +1,14 @@
 import type { AgyCliCommand, AgyCliResult } from './agy-cli-data'
 import type { AppSettings } from './app-settings'
 import type { UsageEntry } from './usage-summary'
-import type { BranchList, ChangesSummary, DiffRequest, DiffResult } from './git-types'
+import type {
+  BranchList,
+  ChangesSummary,
+  DiffRequest,
+  DiffResult,
+  GhStatus,
+  PrInfo
+} from './git-types'
 import type {
   AgentInfo,
   AskAnswers,
@@ -25,6 +32,8 @@ export type HostBroadcast =
   | { type: 'activate'; sessionId: string }
   /** Google login in its own window: waiting, then done / failed (window closed) / timeout. */
   | { type: 'login'; state: 'waiting' | 'done' | 'failed' | 'timeout' }
+  /** The agent created a PR in this session; it is bound to the session and branch. */
+  | { type: 'pr'; sessionId: string; pr: PrInfo }
 
 export type AgyMethod =
   | 'newSession'
@@ -59,6 +68,7 @@ export type AgyMethod =
   | 'gitDiff'
   | 'gitBranches'
   | 'gitSetCompare'
+  | 'gitPr'
   | 'revealPath'
   | 'openPath'
 
@@ -95,6 +105,7 @@ const METHODS: ReadonlySet<string> = new Set<AgyMethod>([
   'gitDiff',
   'gitBranches',
   'gitSetCompare',
+  'gitPr',
   'revealPath',
   'openPath'
 ])
@@ -155,6 +166,17 @@ export interface AgyApi {
   gitBranches(cwd: string): Promise<BranchList>
   /** Remembers the compare branch for the session; null restores the default. */
   gitSetCompare(sessionId: string, branch: string | null): Promise<void>
+  /** gh status plus the PR bound to this session's current branch, and push / dirty state. */
+  gitPr(
+    sessionId: string,
+    cwd: string
+  ): Promise<{
+    gh: GhStatus
+    branch: string | null
+    pr: PrInfo | null
+    pushed: boolean
+    dirty: boolean
+  }>
   /** Absolute paths inside a known session folder only; rejects otherwise. */
   revealPath(path: string): Promise<void>
   openPath(path: string): Promise<void>

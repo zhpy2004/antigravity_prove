@@ -313,6 +313,15 @@ const api: AgyApi = {
     return { defaultBranch: null, local: [], remote: [] }
   },
   gitSetCompare: ok,
+  async gitPr() {
+    return {
+      gh: { installed: false, authed: false, github: null },
+      branch: null,
+      pr: null,
+      pushed: false,
+      dirty: false
+    }
+  },
   revealPath: ok,
   openPath: ok,
   async searchFiles() {

@@ -34,6 +34,7 @@ test('whitelisted methods pass', () => {
     'gitDiff',
     'gitBranches',
     'gitSetCompare',
+    'gitPr',
     'revealPath',
     'openPath'
   ])

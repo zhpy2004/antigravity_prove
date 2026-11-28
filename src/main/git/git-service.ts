@@ -2,17 +2,21 @@ import * as fs from 'node:fs'
 import { dirname, win32 } from 'node:path'
 import { normalizeAgyPath, normalizeCwd } from '../../shared/paths'
 import type { HostBroadcast } from '../../shared/ipc-contract'
+import { findPrUrls, isGhPrCreate, prCreatedTags } from '../../shared/agent-actions'
+import type { ManagerEvent } from '../../shared/types'
 import type {
   BranchList,
   ChangesSummary,
   DiffRequest,
   DiffResult,
+  GhStatus,
   PrInfo,
   WorktreeRecord
 } from '../../shared/git-types'
 import { changesSummary as realChangesSummary, computeDiff as realComputeDiff } from './changes'
+import { ghStatus as realGhStatus, prForBranch as realPrForBranch } from './gh'
 import { listBranches, repoState } from './repo-info'
-import { GitError, validateBranch } from './run-git'
+import { GitError, runGit, validateBranch } from './run-git'
 
 /** IPC methods served by GitService (see index.ts dispatch). */
 export const GIT_METHODS = [
@@ -20,6 +24,7 @@ export const GIT_METHODS = [
   'gitDiff',
   'gitBranches',
   'gitSetCompare',
+  'gitPr',
   'revealPath',
   'openPath'
 ] as const
@@ -31,6 +36,9 @@ interface SessionGit {
   compare?: string
   prs: PrInfo[]
 }
+
+const MAX_PRS = 20
+const TAG_TAIL = 500
 
 /** Executable and script types that openPath must never launch (Ruling R6). */
 const EXECUTABLE_EXT = new Set(
@@ -78,6 +86,10 @@ export class GitService {
   /** sessionId -> cwd, from noteSession (in memory only; agy lists sessions with their cwd). */
   private cwds = new Map<string, string>()
   private inflight = new Map<string, Promise<unknown>>()
+  /** Last chars of agent text per session, so a <pr-created> tag split across chunks is still seen. */
+  private textTail = new Map<string, string>()
+  /** sessionId + toolCallId -> whether that call is `gh pr create` (the command may only be on one update). */
+  private prCalls = new Map<string, boolean>()
 
   constructor(
     private readonly d: {
@@ -88,6 +100,10 @@ export class GitService {
       /** Overridable for tests. */
       changesSummary?: typeof realChangesSummary
       computeDiff?: typeof realComputeDiff
+      gh?: {
+        status: (cwd: string) => Promise<GhStatus>
+        prForBranch: (cwd: string, branch: string) => Promise<PrInfo | null>
+      }
     }
   ) {
     try {
@@ -169,6 +185,120 @@ export class GitService {
     else cur.compare = name
     this.sessions.set(sessionId, cur)
     this.persist()
+  }
+
+  /** Records a PR on a session (deduped by URL, newest 20 kept), persists and broadcasts. */
+  private addPr(sessionId: string, pr: PrInfo, broadcast: boolean): void {
+    const cur = this.sessions.get(sessionId) ?? { prs: [] }
+    const i = cur.prs.findIndex((p) => p.url === pr.url)
+    if (i >= 0) cur.prs[i] = pr
+    else cur.prs = [...cur.prs, pr].slice(-MAX_PRS)
+    this.sessions.set(sessionId, cur)
+    this.persist()
+    if (broadcast) this.d.broadcast({ type: 'pr', sessionId, pr })
+  }
+
+  private async bindPr(sessionId: string, url: string, number: number): Promise<void> {
+    const cwd = this.cwds.get(sessionId)
+    if (!cwd) return
+    const known = (): boolean => !!this.sessions.get(sessionId)?.prs.some((p) => p.url === url)
+    if (known()) return
+    let branch: string
+    try {
+      branch = (await runGit(cwd, ['symbolic-ref', '-q', '--short', 'HEAD'])).trim()
+    } catch {
+      return // detached HEAD, not a repo or no git: nothing to bind to
+    }
+    if (!branch || known()) return // known() again: another event may have bound it meanwhile
+    this.addPr(sessionId, { url, number, branch }, true)
+  }
+
+  /**
+   * Watches a session's events for the agent creating a PR: a `gh pr create` tool call whose output
+   * holds the URL, or a `<pr-created>URL</pr-created>` tag in its text. Runs on the event path, so
+   * it never throws and failures are silent.
+   */
+  onManagerEvent(e: ManagerEvent): void {
+    try {
+      if (!e || e.type !== 'update' || !this.cwds.has(e.sessionId)) return
+      const u = e.update as Record<string, unknown>
+      const found: { url: string; number: number }[] = []
+      if (u.sessionUpdate === 'agent_message_chunk') {
+        const t = (u.content as { text?: unknown } | undefined)?.text
+        if (typeof t !== 'string') return
+        const tail = ((this.textTail.get(e.sessionId) ?? '') + t).slice(-TAG_TAIL)
+        this.textTail.set(e.sessionId, tail)
+        for (const url of prCreatedTags(tail)) {
+          const f = findPrUrls(url)[0]
+          if (f) found.push({ url: f.url, number: f.number })
+        }
+      } else if (u.sessionUpdate === 'tool_call' || u.sessionUpdate === 'tool_call_update') {
+        const id = typeof u.toolCallId === 'string' ? `${e.sessionId}\0${u.toolCallId}` : null
+        const cmd = (u.rawInput as { CommandLine?: unknown } | undefined)?.CommandLine
+        if (id && typeof cmd === 'string') {
+          this.prCalls.set(id, isGhPrCreate(cmd))
+          if (this.prCalls.size > 200)
+            this.prCalls.delete(this.prCalls.keys().next().value as string)
+        }
+        const output = (u.rawOutput as { output?: unknown } | undefined)?.output
+        if (id && this.prCalls.get(id) && typeof output === 'string')
+          for (const f of findPrUrls(output)) found.push({ url: f.url, number: f.number })
+      }
+      for (const f of found) void this.bindPr(e.sessionId, f.url, f.number).catch(() => {})
+    } catch {
+      /* never break the event path */
+    }
+  }
+
+  async gitPr(
+    sessionId: string,
+    cwd: string
+  ): Promise<{
+    gh: GhStatus
+    branch: string | null
+    pr: PrInfo | null
+    pushed: boolean
+    dirty: boolean
+  }> {
+    checkIds(sessionId, cwd)
+    const gh = await (this.d.gh?.status ?? realGhStatus)(cwd)
+    const state = await repoState(cwd)
+    if (state.kind !== 'repo') return { gh, branch: null, pr: null, pushed: false, dirty: false }
+    const branch = state.branch
+    let pr: PrInfo | null = null
+    if (branch) {
+      const prs = this.sessions.get(sessionId)?.prs ?? []
+      pr = [...prs].reverse().find((p) => p.branch === branch) ?? null
+      if (gh.installed && gh.authed && gh.github) {
+        try {
+          const fresh = await (this.d.gh?.prForBranch ?? realPrForBranch)(cwd, branch)
+          if (fresh) {
+            // Newly found, or the state moved on (merged, closed, no longer a draft).
+            if (!pr || pr.url !== fresh.url || pr.state !== fresh.state)
+              this.addPr(sessionId, fresh, !pr || pr.url !== fresh.url)
+            pr = fresh
+          }
+        } catch {
+          /* keep what we have */
+        }
+      }
+    }
+    let pushed = false
+    if (branch) {
+      try {
+        await runGit(cwd, ['rev-parse', '--abbrev-ref', '@{u}'])
+        pushed = (await runGit(cwd, ['rev-list', '--count', '@{u}..HEAD'])).trim() === '0'
+      } catch {
+        /* no upstream */
+      }
+    }
+    let dirty = false
+    try {
+      dirty = (await runGit(cwd, ['status', '--porcelain'])).trim() !== ''
+    } catch {
+      /* unreadable: report clean */
+    }
+    return { gh, branch, pr, pushed, dirty }
   }
 
   /** The resolved path, once it is inside the cwd or repo root of a session we know. */

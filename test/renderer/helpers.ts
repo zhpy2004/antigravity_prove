@@ -82,6 +82,13 @@ export function fakeApi(): AgyApi & { [K in keyof AgyApi]: ReturnType<typeof vi.
     })),
     gitBranches: vi.fn(async () => ({ defaultBranch: null, local: [], remote: [] })),
     gitSetCompare: vi.fn(async () => {}),
+    gitPr: vi.fn(async () => ({
+      gh: { installed: false, authed: false, github: null },
+      branch: null,
+      pr: null,
+      pushed: false,
+      dirty: false
+    })),
     revealPath: vi.fn(async () => {}),
     openPath: vi.fn(async () => {}),
     pathForFile: vi.fn((f: File) => `C:\\drop\\${f.name}`),

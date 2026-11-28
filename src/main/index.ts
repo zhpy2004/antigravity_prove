@@ -130,6 +130,7 @@ async function startAgent(): Promise<void> {
     }
   })
   m.on('event', forward)
+  m.on('event', (e) => git?.onManagerEvent(e))
   acp = client
   manager = m
 }
