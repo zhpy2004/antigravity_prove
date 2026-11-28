@@ -1,10 +1,11 @@
 import * as fs from 'node:fs'
+import * as fsp from 'node:fs/promises'
 import { execFileSync } from 'node:child_process'
 import { mkdtempSync, realpathSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join, parse } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { GitError } from '../../src/main/git/run-git'
+import type { runGitWrite } from '../../src/main/git/run-git'
 import {
   deleteBranchIfSafe,
   removeTreeNoFollow,
@@ -98,6 +99,32 @@ describe('removeTreeNoFollow', () => {
     expect(fs.existsSync(wt)).toBe(false)
   })
 
+  it('aborts with EBUSY when a directory is swapped for a link mid-walk', async () => {
+    const root = tmp()
+    const outside = join(root, 'outside')
+    fs.mkdirSync(outside)
+    fs.writeFileSync(join(outside, 'keep.txt'), 'x')
+    const wt = join(root, 'wt')
+    fs.mkdirSync(join(wt, 'sub'), { recursive: true })
+    fs.writeFileSync(join(wt, 'sub', 'f.txt'), 'y')
+    let swapped = false
+    const f = {
+      ...fsp,
+      // right after `sub` is listed, replace it with a junction to the outside folder
+      readdir: (async (p: string) => {
+        const names = await fsp.readdir(p)
+        if (!swapped && p === join(wt, 'sub')) {
+          swapped = true
+          fs.rmSync(join(wt, 'sub'), { recursive: true })
+          fs.symlinkSync(outside, join(wt, 'sub'), 'junction')
+        }
+        return names
+      }) as typeof fsp.readdir
+    }
+    await expect(removeTreeNoFollow(wt, f)).rejects.toMatchObject({ code: 'EBUSY' })
+    expect(fs.readFileSync(join(outside, 'keep.txt'), 'utf8')).toBe('x')
+  })
+
   it('ignores a missing directory', async () => {
     await expect(removeTreeNoFollow(join(tmp(), 'nope'))).resolves.toBeUndefined()
   })
@@ -165,14 +192,79 @@ describe('removeWorktree', () => {
     expect(fs.existsSync(join(other, 'keep.txt'))).toBe(true)
   })
 
-  it('refuses the repo root and the roots themselves', async () => {
+  it('refuses the repo root (reached through its parent as allowed root)', async () => {
     await expect(
-      removeWorktree({ ...rec, path: r.dir }, { allowedRoots: [r.dir] })
-    ).rejects.toBeInstanceOf(GitError)
+      removeWorktree({ ...rec, path: r.dir }, { allowedRoots: [dirname(r.dir)] })
+    ).rejects.toThrow(/repository root/)
+    expect(fs.existsSync(join(r.dir, 'a.txt'))).toBe(true)
+  })
+
+  it('refuses the allowed root itself', async () => {
     await expect(
       removeWorktree({ ...rec, path: roots[0] }, { allowedRoots: roots })
-    ).rejects.toBeInstanceOf(GitError)
+    ).rejects.toMatchObject({ code: 'denied' })
+  })
+
+  it('refuses a path that contains the repo root', async () => {
+    const parent = dirname(r.dir)
+    await expect(
+      removeWorktree({ ...rec, path: parent }, { allowedRoots: [dirname(parent)] })
+    ).rejects.toThrow(/repository root/)
     expect(fs.existsSync(join(r.dir, 'a.txt'))).toBe(true)
+  })
+
+  it('refuses a path inside the main checkout outside .agy/worktrees', async () => {
+    fs.mkdirSync(join(r.dir, 'src'))
+    fs.writeFileSync(join(r.dir, 'src', 'keep.txt'), 'x')
+    await expect(
+      removeWorktree({ ...rec, path: join(r.dir, 'src') }, { allowedRoots: [dirname(r.dir)] })
+    ).rejects.toThrow(/main checkout/)
+    expect(fs.existsSync(join(r.dir, 'src', 'keep.txt'))).toBe(true)
+  })
+
+  it('ignores an allowed root that is a drive root', async () => {
+    fs.mkdirSync(join(r.dir, 'src'))
+    await expect(
+      removeWorktree({ ...rec, path: join(r.dir, 'src') }, { allowedRoots: [parse(r.dir).root] })
+    ).rejects.toThrow(/outside allowed roots/)
+    expect(fs.existsSync(join(r.dir, 'src'))).toBe(true)
+  })
+
+  it('returns busy without deleting when git cannot list worktrees', async () => {
+    const broken = tmp() // not a repository: `git worktree list` fails
+    const p2 = join(broken, '.agy', 'worktrees', 'z')
+    fs.mkdirSync(p2, { recursive: true })
+    fs.writeFileSync(join(p2, 'f.txt'), 'x')
+    const res = await removeWorktree(
+      { ...rec, repoRoot: broken, path: p2 },
+      { allowedRoots: [join(broken, '.agy', 'worktrees')] }
+    )
+    expect(res).toBe('busy')
+    expect(fs.existsSync(join(p2, 'f.txt'))).toBe(true)
+  })
+
+  it('refuses when a middle component is a link', async () => {
+    const elsewhere = tmp()
+    fs.mkdirSync(join(elsewhere, 'victim'))
+    fs.writeFileSync(join(elsewhere, 'victim', 'keep.txt'), 'x')
+    fs.symlinkSync(elsewhere, join(roots[0], 'mid'), 'junction')
+    await expect(
+      removeWorktree({ ...rec, path: join(roots[0], 'mid', 'victim') }, { allowedRoots: roots })
+    ).rejects.toThrow(/is a link/)
+    expect(fs.existsSync(join(elsewhere, 'victim', 'keep.txt'))).toBe(true)
+  })
+
+  it('allows a root reached through a link above it', async () => {
+    const viaLink = join(tmp(), 'link')
+    fs.symlinkSync(r.dir, viaLink, 'junction')
+    const wtRoot = join(viaLink, '.agy', 'worktrees')
+    const res = await removeWorktree(
+      { ...rec, path: join(wtRoot, 'x-a1b2') },
+      { allowedRoots: [wtRoot] }
+    )
+    expect(res).toBe('removed')
+    expect(fs.existsSync(rec.path)).toBe(false)
+    expect(r.git('worktree', 'list', '--porcelain')).not.toContain('x-a1b2')
   })
 
   it('refuses a .. escape', async () => {
@@ -210,6 +302,22 @@ describe('removeWorktree', () => {
   })
 })
 
+function commitOn(r: TempRepo, file: string): void {
+  r.write(file, file)
+  r.git('add', '-A')
+  r.git('commit', '-q', '-m', file)
+}
+
+/** A write that records the call instead of running `git branch -d`. */
+function spyWrite(): { calls: string[][]; write: typeof runGitWrite } {
+  const calls: string[][] = []
+  const write = (async (_cwd: string, _op: string, args: string[]) => {
+    calls.push(args)
+    return ''
+  }) as unknown as typeof runGitWrite
+  return { calls, write }
+}
+
 describe('deleteBranchIfSafe', () => {
   let r: TempRepo
   beforeEach(() => {
@@ -226,25 +334,28 @@ describe('deleteBranchIfSafe', () => {
     expect(r.git('branch', '--list', 'feat')).toBe('')
   })
 
-  it('keeps a branch with unpushed commits', async () => {
+  it('keeps a branch whose commits exist nowhere else, even though git -d would allow it', async () => {
     r.git('checkout', '-q', '-b', 'feat')
-    r.write('b.txt', 'b')
-    r.git('add', '-A')
-    r.git('commit', '-q', '-m', 'unpushed')
-    r.git('checkout', '-q', 'main')
-    expect(await deleteBranchIfSafe(r.dir, 'feat')).toBe('kept')
+    commitOn(r, 'b.txt')
+    r.git('checkout', '-q', '--detach', 'feat') // HEAD contains feat, so `branch -d` would succeed
+    const spy = spyWrite()
+    expect(await deleteBranchIfSafe(r.dir, 'feat', { write: spy.write })).toBe('kept')
+    expect(spy.calls).toEqual([])
     expect(r.git('branch', '--list', 'feat')).toContain('feat')
   })
 
-  it('keeps the default branch', async () => {
+  it('keeps the default branch without trying to delete it', async () => {
     r.git('checkout', '-q', '-b', 'other')
-    expect(await deleteBranchIfSafe(r.dir, 'main')).toBe('kept')
+    const spy = spyWrite()
+    expect(await deleteBranchIfSafe(r.dir, 'main', { write: spy.write })).toBe('kept')
+    expect(spy.calls).toEqual([])
   })
 
-  it('keeps a branch checked out in another worktree', async () => {
+  it('keeps a branch checked out in another worktree without trying to delete it', async () => {
     r.git('worktree', 'add', '-q', join(tmp(), 'wt'), '-b', 'feat')
-    expect(await deleteBranchIfSafe(r.dir, 'feat')).toBe('kept')
-    expect(r.git('branch', '--list', 'feat')).toContain('feat')
+    const spy = spyWrite()
+    expect(await deleteBranchIfSafe(r.dir, 'feat', { write: spy.write })).toBe('kept')
+    expect(spy.calls).toEqual([])
   })
 
   it('rejects flag-like branch names', async () => {
@@ -253,5 +364,18 @@ describe('deleteBranchIfSafe', () => {
 
   it('keeps a branch that does not exist', async () => {
     expect(await deleteBranchIfSafe(r.dir, 'ghost')).toBe('kept')
+  })
+})
+
+describe('deleteBranchIfSafe without a remote', () => {
+  it('deletes a branch whose commits are all on main, keeps one with its own commit', async () => {
+    const r = repo()
+    r.git('branch', 'same')
+    r.git('checkout', '-q', '-b', 'own')
+    commitOn(r, 'b.txt')
+    r.git('checkout', '-q', '--detach', 'own')
+    expect(await deleteBranchIfSafe(r.dir, 'same')).toBe('deleted')
+    expect(await deleteBranchIfSafe(r.dir, 'own')).toBe('kept')
+    expect(r.git('branch', '--list', 'own')).toContain('own')
   })
 })

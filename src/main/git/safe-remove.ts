@@ -1,5 +1,5 @@
 import * as fs from 'node:fs/promises'
-import { resolve, dirname, sep } from 'node:path'
+import { dirname, join, relative, resolve, sep } from 'node:path'
 import { normalizeCwd } from '../../shared/paths'
 import type { WorktreeRecord } from '../../shared/git-types'
 import { defaultBranch } from './repo-info'
@@ -14,44 +14,71 @@ import { GitError, runGit, runGitWrite, validateBranch } from './run-git'
 const BUSY = new Set(['EBUSY', 'EPERM', 'ENOTEMPTY', 'EACCES'])
 const code = (e: unknown): string | undefined => (e as NodeJS.ErrnoException | undefined)?.code
 
-async function unlinkFile(p: string): Promise<void> {
+type FsLike = Pick<typeof fs, 'lstat' | 'readdir' | 'unlink' | 'rmdir'>
+
+async function removeLink(p: string, f: FsLike): Promise<void> {
   try {
-    await fs.unlink(p)
+    await f.unlink(p)
   } catch (e) {
     if (code(e) === 'ENOENT') return
-    if (code(e) !== 'EPERM' && code(e) !== 'EACCES') throw e
-    // A read-only file: clear the attribute once and retry (still the link/file itself).
-    await fs.chmod(p, 0o666)
-    await fs.unlink(p)
+    // Directory junctions may refuse unlink; rmdir on a link never touches the target.
+    try {
+      await f.rmdir(p)
+    } catch (e2) {
+      if (code(e2) !== 'ENOENT') throw e2
+    }
   }
 }
 
-/** Removes `dir`. A symlink/junction (at any depth, including `dir` itself) is removed as a link only. */
-export async function removeTreeNoFollow(dir: string): Promise<void> {
+async function unlinkFile(p: string, f: FsLike): Promise<void> {
+  try {
+    await f.unlink(p)
+  } catch (e) {
+    if (code(e) === 'ENOENT') return
+    if (code(e) !== 'EPERM' && code(e) !== 'EACCES') throw e
+    // A read-only file: clear the attribute once and retry.
+    await fs.chmod(p, 0o666)
+    await f.unlink(p)
+  }
+}
+
+type Stat = Awaited<ReturnType<FsLike['lstat']>>
+const sameDir = (a: Stat, b: Stat): boolean =>
+  b.isDirectory() && !b.isSymbolicLink() && a.ino === b.ino && a.dev === b.dev
+
+/**
+ * Removes `dir`. A symlink/junction (at any depth, including `dir` itself) is removed as a link
+ * only. A directory is re-checked after it is listed and before it is removed; if it was swapped
+ * for something else meanwhile the walk stops with EBUSY (reported as 'busy').
+ */
+export async function removeTreeNoFollow(dir: string, f: FsLike = fs): Promise<void> {
   let st
   try {
-    st = await fs.lstat(dir)
+    st = await f.lstat(dir)
   } catch (e) {
     if (code(e) === 'ENOENT') return
     throw e
   }
-  if (st.isSymbolicLink()) {
+  if (st.isSymbolicLink()) return removeLink(dir, f)
+  if (!st.isDirectory()) return unlinkFile(dir, f)
+  const swapped = (): Error =>
+    Object.assign(new Error(`${dir} changed while it was being removed`), { code: 'EBUSY' })
+  const recheck = async (): Promise<void> => {
+    let now
     try {
-      await unlinkFile(dir)
+      now = await f.lstat(dir)
     } catch (e) {
-      if (code(e) === 'ENOENT') return
-      // Directory junctions may refuse unlink; rmdir on a link never touches the target.
-      await fs.rmdir(dir)
+      if (code(e) === 'ENOENT') throw swapped()
+      throw e
     }
-    return
+    if (!sameDir(st, now)) throw swapped()
   }
-  if (!st.isDirectory()) {
-    await unlinkFile(dir)
-    return
-  }
-  for (const name of await fs.readdir(dir)) await removeTreeNoFollow(resolve(dir, name))
+  const names = await f.readdir(dir)
+  await recheck()
+  for (const name of names) await removeTreeNoFollow(resolve(dir, name), f)
+  await recheck()
   try {
-    await fs.rmdir(dir)
+    await f.rmdir(dir)
   } catch (e) {
     if (code(e) !== 'ENOENT') throw e
   }
@@ -99,20 +126,33 @@ export async function removeWorktree(
   const denied = (why: string): GitError =>
     new GitError('denied', `refusing to remove ${path}: ${why}`)
 
-  if (!opts.allowedRoots.some((r) => strictlyInside(path, r))) throw denied('outside allowed roots')
-  if (key(path) === key(rec.repoRoot)) throw denied('is the repository root')
-  // No link may sit between the allowed root and the worktree (the worktree dir itself may be
-  // one: that is removed as a link only).
-  try {
-    const parentReal = await fs.realpath(dirname(path))
-    if (key(parentReal) !== key(dirname(path))) throw denied('parent path goes through a link')
-  } catch (e) {
-    if (e instanceof GitError) throw e
-    if (code(e) !== 'ENOENT') throw e
+  // A filesystem root (E:\) is never an acceptable worktree root.
+  const roots = opts.allowedRoots.filter((r) => dirname(resolve(r)) !== resolve(r))
+  const root = roots.find((r) => strictlyInside(path, r))
+  if (!root) throw denied('outside allowed roots')
+  const repo = rec.repoRoot
+  if (key(path) === key(repo) || strictlyInside(repo, path))
+    throw denied('is or contains the repository root')
+  if (strictlyInside(path, repo) && !strictlyInside(path, join(repo, '.agy', 'worktrees')))
+    throw denied('inside the main checkout, outside .agy/worktrees')
+  // No link may sit between the allowed root (inclusive) and the worktree's parent; links above
+  // the root are fine. The worktree dir itself may be one: it is removed as a link only.
+  const segs = relative(resolve(root), dirname(path)).split(sep).filter(Boolean)
+  let cur = resolve(root)
+  for (let i = -1; i < segs.length; i++) {
+    if (i >= 0) cur = join(cur, segs[i])
+    try {
+      if ((await fs.lstat(cur)).isSymbolicLink()) throw denied(`${cur} is a link`)
+    } catch (e) {
+      if (e instanceof GitError) throw e
+      if (code(e) === 'ENOENT') break
+      throw e
+    }
   }
 
-  const listed = await listWorktreePaths(rec.repoRoot)
-  if (listed?.some((p) => strictlyInside(p, path))) return 'nested'
+  const listed = await listWorktreePaths(repo)
+  if (listed === null) return 'busy' // cannot tell whether another worktree lives inside
+  if (listed.some((p) => strictlyInside(p, path))) return 'nested'
 
   try {
     await (opts.removeTree ?? removeTreeNoFollow)(path)
@@ -121,34 +161,34 @@ export async function removeWorktree(
     throw e
   }
 
-  if (listed !== null) {
-    if (listed.some((p) => key(p) === key(path)) && !path.startsWith('-')) {
-      try {
-        await runGitWrite(rec.repoRoot, 'worktree-remove', ['--force', path])
-      } catch {
-        /* the directory is already gone; prune below clears the registration */
-      }
-    }
+  if (listed.some((p) => key(p) === key(path))) {
     try {
-      await runGitWrite(rec.repoRoot, 'worktree-prune', [])
+      await runGitWrite(repo, 'worktree-remove', ['--force', path])
     } catch {
-      /* checked below */
+      /* the directory is already gone; prune below clears the registration */
     }
-    const after = await listWorktreePaths(rec.repoRoot)
-    if (after?.some((p) => key(p) === key(path))) return 'busy'
   }
+  try {
+    await runGitWrite(repo, 'worktree-prune', [])
+  } catch {
+    /* checked below */
+  }
+  const after = await listWorktreePaths(repo)
+  if (after === null || after.some((p) => key(p) === key(path))) return 'busy'
   return 'removed'
 }
 
 /**
  * `git branch -d` only, and only when it loses nothing: not the default branch, not checked out
- * in any worktree, and no commits that exist on no remote.
+ * in any worktree, and every commit on it reachable from a remote ref or another local branch.
  */
 export async function deleteBranchIfSafe(
   repoRoot: string,
-  branch: string
+  branch: string,
+  deps: { write?: typeof runGitWrite } = {}
 ): Promise<'deleted' | 'kept'> {
   validateBranch(branch)
+  const write = deps.write ?? runGitWrite
   const def = await defaultBranch(repoRoot)
   if (def !== null && def === branch) return 'kept'
   const ref = `refs/heads/${branch}`
@@ -159,10 +199,18 @@ export async function deleteBranchIfSafe(
   }
   const wts = await runGit(repoRoot, ['worktree', 'list', '--porcelain'])
   if (wts.split(/\r?\n/).some((l) => l === `branch ${ref}`)) return 'kept'
-  const unpushed = await runGit(repoRoot, ['rev-list', ref, '--not', '--remotes'])
-  if (unpushed.trim() !== '') return 'kept'
+  // --exclude (relative to refs/heads/) must precede --branches: the branch's own tip does not count as "elsewhere".
+  const only = await runGit(repoRoot, [
+    'rev-list',
+    ref,
+    '--not',
+    `--exclude=${branch}`,
+    '--branches',
+    '--remotes'
+  ])
+  if (only.trim() !== '') return 'kept'
   try {
-    await runGitWrite(repoRoot, 'branch-delete', [branch])
+    await write(repoRoot, 'branch-delete', [branch])
     return 'deleted'
   } catch {
     return 'kept'

@@ -12,6 +12,28 @@ function isInside(child: string, parent: string): boolean {
   return c === p || c.startsWith(p.endsWith('\\') ? p : `${p}\\`)
 }
 
+const STRINGS = [
+  'id',
+  'path',
+  'cwd',
+  'originFolder',
+  'repoRoot',
+  'branch',
+  'sourceBranch',
+  'startRef'
+]
+const STATUSES = new Set(['creating', 'ready', 'removing', 'removed', 'failed'])
+
+/** A record read from disk must be fully formed before it can steer a deletion. */
+function valid(r: unknown): r is WorktreeRecord {
+  const o = r as Record<string, unknown> | null
+  if (!o || typeof o !== 'object') return false
+  if (!STRINGS.every((k) => typeof o[k] === 'string' && o[k] !== '')) return false
+  if (typeof o.createdAt !== 'number' || typeof o.lastOpenedAt !== 'number') return false
+  if (typeof o.status !== 'string' || !STATUSES.has(o.status)) return false
+  return o.sessionId === undefined || typeof o.sessionId === 'string'
+}
+
 export class WorktreeStore {
   // A Map, so ids like "__proto__" are plain keys.
   private map = new Map<string, WorktreeRecord>()
@@ -20,25 +42,31 @@ export class WorktreeStore {
     try {
       const parsed = JSON.parse(fs.readFileSync(file, 'utf8'))
       if (Array.isArray(parsed?.items))
-        for (const r of parsed.items)
-          if (r && typeof r.id === 'string' && typeof r.path === 'string') this.map.set(r.id, r)
+        for (const r of parsed.items) if (valid(r)) this.map.set(r.id, r)
     } catch {
       /* missing or corrupt: start empty, and do not overwrite until the next real write */
     }
   }
 
   all(): WorktreeRecord[] {
-    return [...this.map.values()]
+    return [...this.map.values()].map((r) => ({ ...r }))
   }
 
   byId(id: string): WorktreeRecord | undefined {
-    return this.map.get(id)
+    const r = this.map.get(id)
+    return r && { ...r }
   }
 
-  /** The record whose cwd or path equals `cwd`, or whose worktree directory contains it. */
+  /** The most specific live record whose cwd or path equals `cwd`, or whose directory contains it. */
   byCwd(cwd: string): WorktreeRecord | undefined {
     const k = key(cwd)
-    return this.all().find((r) => k === key(r.cwd) || k === key(r.path) || isInside(cwd, r.path))
+    let best: WorktreeRecord | undefined
+    for (const r of this.all()) {
+      if (r.status === 'removed') continue
+      if (!(k === key(r.cwd) || k === key(r.path) || isInside(cwd, r.path))) continue
+      if (!best || key(r.path).length > key(best.path).length) best = r
+    }
+    return best
   }
 
   bySession(id: string): WorktreeRecord | undefined {
@@ -46,7 +74,7 @@ export class WorktreeStore {
   }
 
   put(r: WorktreeRecord): void {
-    const next = new Map(this.map).set(r.id, r)
+    const next = new Map(this.map).set(r.id, { ...r })
     this.save(next)
     this.map = next
   }

@@ -74,4 +74,33 @@ describe('WorktreeStore', () => {
     expect(() => s.put(rec())).toThrow()
     expect(s.all()).toEqual([])
   })
+
+  it('drops records with a missing or non-string field when loading', () => {
+    fs.mkdirSync(join(dir, 'sub'))
+    const bad = [
+      rec({ id: 'a', cwd: undefined as unknown as string }),
+      rec({ id: 'b', repoRoot: 5 as unknown as string }),
+      rec({ id: 'c', status: 'weird' as unknown as 'ready' }),
+      rec({ id: 'd', createdAt: 'x' as unknown as number })
+    ]
+    fs.writeFileSync(file, JSON.stringify({ version: 1, items: [...bad, rec({ id: 'ok' })] }))
+    expect(new WorktreeStore(file).all().map((r) => r.id)).toEqual(['ok'])
+  })
+
+  it('byCwd returns the most specific match and skips removed records', () => {
+    const s = new WorktreeStore(file)
+    s.put(rec({ id: 'outer', path: 'E:/W/a', cwd: 'E:/W/a' }))
+    s.put(rec({ id: 'inner', path: 'E:/W/a/b', cwd: 'E:/W/a/b' }))
+    expect(s.byCwd('E:/W/a/b/x')?.id).toBe('inner')
+    s.patch('inner', { status: 'removed' })
+    expect(s.byCwd('E:/W/a/b/x')?.id).toBe('outer')
+  })
+
+  it('all() and byId() return copies', () => {
+    const s = new WorktreeStore(file)
+    s.put(rec())
+    s.all()[0].status = 'failed'
+    s.byId('w1')!.branch = 'zzz'
+    expect(s.byId('w1')).toMatchObject({ status: 'ready', branch: 'agy/fix-a1b2' })
+  })
 })
