@@ -115,10 +115,13 @@ describe('create-pr prompt', () => {
     expect(d).toContain('--draft')
   })
   it('on the base branch asks for a prefixed new branch first', () => {
-    expect(
-      createPrPrompt({ ...target, onBase: true, branchPrefix: 'agy' }, { draft: false })
-    ).toContain('agy/<short-description>')
+    const o = createPrPrompt({ ...target, onBase: true, branchPrefix: 'agy' }, { draft: false })
+    expect(o).toContain('agy/<short-description>')
     expect(p).not.toContain('agy/<short-description>')
+    const branchAt = o.indexOf('agy/<short-description>')
+    const commitAt = o.indexOf('commit them first')
+    expect(commitAt).toBeGreaterThan(-1)
+    expect(branchAt).toBeLessThan(commitAt)
   })
   it('no GitHub remote uses the setup variant', () => {
     const n = createPrPrompt({ ...target, owner: null, repo: null }, { draft: false })
@@ -128,6 +131,13 @@ describe('create-pr prompt', () => {
     expect(n).toMatch(/private repository/i)
     expect(n).toMatch(/public repository/i)
     expect(n).toContain('<pr-created>')
+  })
+  it('no GitHub remote names the intended repository from the cwd folder', () => {
+    const n = createPrPrompt(
+      { ...target, owner: null, repo: null, cwd: 'E:\\work\\my app\\' },
+      { draft: false }
+    )
+    expect(n).toContain('intended name: my app')
   })
 })
 
