@@ -1,6 +1,6 @@
 # 进度记录：Antigravity Desktop
 
-> 最后更新：2026-11-27（Claude Code，第二个会话结束，交接给新会话）。状态：M1 Task 1–11 完成，界面已按 CCD 改版、打磨并汉化；Task 12 真机验收 8 项全部通过（第 2 项的带 diff 审批卡片未在真机出现过，见验收记录）；第 1 块（设置 / 账户 / 用量 / 输入框，加应用内 Google 登录）已实现、真机验收、最终审查的 Critical/Important 已修完，用户在场的确认（系统通知、退出登录、应用内登录）也都通过。M1 和第 1 块已于 11-27 快进合并进 `main`（`m1`、`block1` 分支已删除），下一步是第 2 块（Git）。
+> 最后更新：2026-11-28（Claude Code，第 2 块设计书已批准，实施计划写完，等用户审阅并选执行方式）。状态：M1 Task 1–11 完成，界面已按 CCD 改版、打磨并汉化；Task 12 真机验收 8 项全部通过（第 2 项的带 diff 审批卡片未在真机出现过，见验收记录）；第 1 块（设置 / 账户 / 用量 / 输入框，加应用内 Google 登录）已实现、真机验收、最终审查的 Critical/Important 已修完，用户在场的确认（系统通知、退出登录、应用内登录）也都通过。M1 和第 1 块已于 11-27 快进合并进 `main`（`m1`、`block1` 分支已删除），下一步是第 2 块（Git）。
 > 每完成一个任务或会话结束前，更新本文件的 “Done so far / Current state / Next steps” 三节。
 
 ## Goal
@@ -96,7 +96,10 @@
    - Create PR：调 `gh pr create`。
    - 设计书里 Changes 卡片的 PR 列表 / CI 状态 / Auto-fix 属于 M5，不在本块。
    - 已查到的现状：对话里工具调用的 diff 已有组件 `src/renderer/src/components/Diff.tsx`；右栏 Files 卡片只来自工具调用，不读 Git；主进程里只有 `src/main/file-search.ts` 用到 git（`ls-files`）；本机 git 2.47.1、`gh` 2.89.0 已登录 GitHub。
-   - 流程进度：brainstorming 已确认范围（上面这些），**下一步是列出实现方案让用户选**（例如 Worktree 用 `git worktree` 命令还是别的方式、Diff 面板放在右栏还是替换对话区、行评论怎么拼进下条消息），然后写设计书（`docs/superpowers/specs/`）→ 用户批准 → writing-plans → 执行。从 `main` 切新分支 `block2`。Worktree 最重、Windows 坑最多，方案里要单独讲清楚。
+   - 11-27 用户要求"都参考 CCD 的做法"：已查清 CCD 的 diff 基准、行评论、Create PR、worktree 做法，写在 `docs/spec/ccd-git-findings.md`（有几处和设计书 §2.4 不同，等用户确认）。
+   - 11-28 用户确认"各项都照 CCD"。设计书草稿已写好：`docs/superpowers/specs/2026-11-28-block2-git-design.md`（G1–G9；Diff 基准改为相对分叉点、Create PR 由 agent 完成、补了一个最小"归档"功能作为 worktree 清理的前提）。builder 检查提出的 6 个问题都已按 CCD 做法或作者判断写进文档，没有需要用户另外拍板的。
+   - 11-28 用户批准设计书。实施计划已写好：`docs/superpowers/plans/2026-11-28-block2-git.md`（19 个任务，分四段：读改动 + Diff 面板 → 行评论 → Commit / Create PR → 归档 + Worktree + 清理）。
+   - 流程进度：**下一步是用户审阅计划并选执行方式**（subagent-driven 或 native），然后按计划 Task 1 Step 1 从 `main` 切 `block2`，把调查记录、设计书、计划和本文件作为第一个提交。这些文档目前都还没提交。
 2. 第 1 块延后的次要问题见实施记录 `docs/block1-ledger.md` 的 `minor (deferred)` 行（如发送失败时附件丢失、额度百分比取整、设置写入没有重试等），按需再修。
 3. 之后按用户确认的顺序做第 3 块（面板，原 M3）、第 4 块（agy 高级功能）。
 
