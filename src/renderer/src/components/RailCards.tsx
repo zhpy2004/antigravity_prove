@@ -105,11 +105,11 @@ export function SessionCard({
             </dd>
           </>
         )}
-        {repo?.branch && (
+        {(repo?.branch || repo?.head) && (
           <>
             <dt>{t('branchLabel')}</dt>
             <dd>
-              <span>{repo.branch}</span>
+              <span>{repo.branch ?? repo.head?.slice(0, 7)}</span>
               {worktree === 'ready' && <span className="fact-badge">{t('worktree')}</span>}
             </dd>
           </>
