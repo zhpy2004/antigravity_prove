@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import type { AgyApi } from '../../../shared/ipc-contract'
 import { folderName, normalizeCwd } from '../../../shared/paths'
 import type { SessionInit, SessionSummary, SessionView } from '../../../shared/types'
@@ -49,6 +50,68 @@ function buildSections(sessions: SessionSummary[], t: Translate): Section[] {
   return sections
 }
 
+/** The per-session menu: opened by right-click or by the hover ⋯ button. */
+function SessionMenu({
+  x,
+  y,
+  running,
+  onArchive,
+  onClose
+}: {
+  x: number
+  y: number
+  running: boolean
+  onArchive: () => void
+  onClose: () => void
+}): React.JSX.Element {
+  const { t } = useI18n()
+  const ref = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const el = ref.current
+    el?.querySelector<HTMLElement>('[role="menuitem"]:not(:disabled)')?.focus()
+    if (el && !el.contains(document.activeElement)) el.focus()
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.key === 'Escape') {
+        e.preventDefault()
+        e.stopPropagation()
+        onClose()
+      }
+    }
+    const onDown = (e: MouseEvent): void => {
+      if (!el?.contains(e.target as Node)) onClose()
+    }
+    document.addEventListener('keydown', onKey, true)
+    document.addEventListener('mousedown', onDown, true)
+    return () => {
+      document.removeEventListener('keydown', onKey, true)
+      document.removeEventListener('mousedown', onDown, true)
+    }
+  }, [onClose])
+  return createPortal(
+    <div
+      ref={ref}
+      className="menu session-menu"
+      role="menu"
+      tabIndex={-1}
+      style={{ left: x, top: y }}
+    >
+      <button
+        type="button"
+        role="menuitem"
+        className="menu-item"
+        disabled={running}
+        title={running ? t('archiveRunning') : undefined}
+        onClick={onArchive}
+      >
+        <Icon name="archive" size={14} />
+        <span>{t('archive')}</span>
+        {running && <span className="desc">{t('archiveRunning')}</span>}
+      </button>
+    </div>,
+    document.body
+  )
+}
+
 export function Sidebar({
   api,
   activeId,
@@ -93,6 +156,13 @@ export function Sidebar({
   const [loaded, setLoaded] = useState(false)
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set())
   const [query, setQuery] = useState('')
+  const [archivedOpen, setArchivedOpen] = useState(false)
+  const [menu, setMenu] = useState<{
+    s: SessionSummary
+    x: number
+    y: number
+    opener: HTMLElement | null
+  } | null>(null)
   const drag = useRef<{ x: number; width: number } | null>(null)
 
   const refresh = useCallback(async () => {
@@ -124,6 +194,45 @@ export function Sidebar({
       live = false
     }
   }, [api, refreshKey])
+
+  // Archive changes (from any window) re-read the list.
+  useEffect(
+    () =>
+      api.onHost((e) => {
+        if (e.type === 'sessions') void refresh()
+      }),
+    [api, refresh]
+  )
+
+  const closeMenu = useCallback(() => {
+    setMenu((m) => {
+      m?.opener?.focus()
+      return null
+    })
+  }, [])
+
+  const archive = async (s: SessionSummary): Promise<void> => {
+    setMenu(null)
+    try {
+      const r = await api.archiveSession(s.sessionId)
+      if (!r.ok) {
+        if (r.reason === 'running') setError(t('archiveRunning'))
+        return
+      }
+      void refresh()
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e))
+    }
+  }
+
+  const unarchive = async (s: SessionSummary): Promise<void> => {
+    try {
+      await api.unarchiveSession(s.sessionId)
+      void refresh()
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e))
+    }
+  }
 
   // Fallback when no parent flow is given: pick a folder (unless given) and create at once.
   const createNew = useCallback(
@@ -189,9 +298,13 @@ export function Sidebar({
     })
 
   const needle = query.trim().toLowerCase()
-  const shown = needle
+  const matching = needle
     ? sessions.filter((s) => (s.title || s.sessionId).toLowerCase().includes(needle))
     : sessions
+  const shown = matching.filter((s) => s.archivedAt === undefined)
+  const archivedList = matching
+    .filter((s) => s.archivedAt !== undefined)
+    .sort((a, b) => (b.archivedAt ?? 0) - (a.archivedAt ?? 0))
   const sections = buildSections(shown, t)
 
   const resizeTo = (w: number): void => onResize?.(clampWidth(w))
@@ -296,36 +409,105 @@ export function Sidebar({
                   const v = views[s.sessionId]
                   const status = v?.running ? 'running' : v?.loading ? 'loading' : null
                   return (
-                    <button
-                      type="button"
+                    <div
                       key={s.sessionId}
-                      className={`sidebar-item${s.sessionId === activeId ? ' active' : ''}`}
-                      aria-current={s.sessionId === activeId ? 'true' : undefined}
-                      onClick={() => void open(s)}
-                      title={s.title}
+                      className="sidebar-row"
+                      onContextMenu={(e) => {
+                        e.preventDefault()
+                        setMenu({ s, x: e.clientX, y: e.clientY, opener: null })
+                      }}
                     >
-                      {status ? (
-                        <span
-                          className="item-status running"
-                          role="img"
-                          aria-label={status === 'running' ? t('running') : t('loading')}
-                        />
-                      ) : (
-                        <span className="item-status" aria-hidden="true" />
-                      )}
-                      <span className="item-title">{s.title || s.sessionId.slice(0, 8)}</span>
-                      {s.updatedAt && (
-                        <span className="item-time">
-                          {relativeTime(s.updatedAt, Date.now(), lang)}
-                        </span>
-                      )}
-                    </button>
+                      <button
+                        type="button"
+                        className={`sidebar-item${s.sessionId === activeId ? ' active' : ''}`}
+                        aria-current={s.sessionId === activeId ? 'true' : undefined}
+                        onClick={() => void open(s)}
+                        title={s.title}
+                      >
+                        {status ? (
+                          <span
+                            className="item-status running"
+                            role="img"
+                            aria-label={status === 'running' ? t('running') : t('loading')}
+                          />
+                        ) : (
+                          <span className="item-status" aria-hidden="true" />
+                        )}
+                        <span className="item-title">{s.title || s.sessionId.slice(0, 8)}</span>
+                        {s.updatedAt && (
+                          <span className="item-time">
+                            {relativeTime(s.updatedAt, Date.now(), lang)}
+                          </span>
+                        )}
+                      </button>
+                      <button
+                        type="button"
+                        className="icon-button item-more"
+                        aria-haspopup="menu"
+                        aria-label={t('sessionActions')}
+                        onClick={(e) => {
+                          const r = e.currentTarget.getBoundingClientRect()
+                          setMenu({ s, x: r.left, y: r.bottom + 4, opener: e.currentTarget })
+                        }}
+                      >
+                        ⋯
+                      </button>
+                    </div>
                   )
                 })}
             </div>
           )
         })}
+        {archivedList.length > 0 && (
+          <div className="sidebar-group sidebar-archived">
+            <button
+              type="button"
+              className="group-header"
+              aria-expanded={archivedOpen}
+              onClick={() => setArchivedOpen((o) => !o)}
+            >
+              <Icon name={archivedOpen ? 'chevronDown' : 'chevronRight'} size={14} />
+              <span className="group-name">{t('archivedCount', { n: archivedList.length })}</span>
+            </button>
+            {archivedOpen &&
+              archivedList.map((s) => {
+                const name = s.title || s.sessionId.slice(0, 8)
+                return (
+                  <div key={s.sessionId} className="sidebar-row archived">
+                    <button
+                      type="button"
+                      className={`sidebar-item${s.sessionId === activeId ? ' active' : ''}`}
+                      aria-current={s.sessionId === activeId ? 'true' : undefined}
+                      onClick={() => void open(s)}
+                      title={s.title}
+                    >
+                      <span className="item-status" aria-hidden="true" />
+                      <span className="item-title">{name}</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="item-unarchive"
+                      aria-label={t('unarchiveItem', { name })}
+                      title={t('unarchive')}
+                      onClick={() => void unarchive(s)}
+                    >
+                      {t('unarchive')}
+                    </button>
+                  </div>
+                )
+              })}
+          </div>
+        )}
       </div>
+      {menu && (
+        <SessionMenu
+          x={menu.x}
+          y={menu.y}
+          running={!!views[menu.s.sessionId]?.running}
+          onArchive={() => void archive(menu.s)}
+          onClose={closeMenu}
+        />
+      )}
       {onSettings && (
         <div className="sidebar-foot">
           <button

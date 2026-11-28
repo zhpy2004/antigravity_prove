@@ -45,6 +45,8 @@ const api: AgyApi = {
   openCompare: call('openCompare'),
   revealPath: call('revealPath'),
   openPath: call('openPath'),
+  archiveSession: call('archiveSession'),
+  unarchiveSession: call('unarchiveSession'),
   // Sandboxed renderers no longer get File.path; Electron's webUtils gives the real path.
   pathForFile: (file) => webUtils.getPathForFile(file),
   onHost(cb) {

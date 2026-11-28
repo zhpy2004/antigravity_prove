@@ -34,6 +34,8 @@ export type HostBroadcast =
   | { type: 'login'; state: 'waiting' | 'done' | 'failed' | 'timeout' }
   /** The agent created a PR in this session; it is bound to the session and branch. */
   | { type: 'pr'; sessionId: string; pr: PrInfo }
+  /** Archive state changed: the sidebar re-reads the session list. */
+  | { type: 'sessions' }
 
 export type AgyMethod =
   | 'newSession'
@@ -72,6 +74,8 @@ export type AgyMethod =
   | 'openCompare'
   | 'revealPath'
   | 'openPath'
+  | 'archiveSession'
+  | 'unarchiveSession'
 
 const METHODS: ReadonlySet<string> = new Set<AgyMethod>([
   'newSession',
@@ -109,7 +113,9 @@ const METHODS: ReadonlySet<string> = new Set<AgyMethod>([
   'gitPr',
   'openCompare',
   'revealPath',
-  'openPath'
+  'openPath',
+  'archiveSession',
+  'unarchiveSession'
 ])
 
 /** The main process dispatches only these names, so the renderer can't reach arbitrary properties. */
@@ -187,6 +193,17 @@ export interface AgyApi {
   /** Absolute paths inside a known session folder only; rejects otherwise. */
   revealPath(path: string): Promise<void>
   openPath(path: string): Promise<void>
+  /**
+   * Hides the session in this app's sidebar (agy's data is untouched). 'running': a turn is
+   * in progress; nothing is recorded.
+   */
+  archiveSession(
+    sessionId: string,
+    o?: { force?: boolean }
+  ): Promise<
+    { ok: true } | { ok: false; reason: 'running' } | { ok: false; reason: 'dirty'; files: number }
+  >
+  unarchiveSession(sessionId: string): Promise<void>
   /** Local path of a dropped file (preload only, no IPC). */
   pathForFile(file: File): string
   onHost(cb: (e: HostBroadcast) => void): () => void

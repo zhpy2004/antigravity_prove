@@ -98,6 +98,12 @@ export interface SessionSummary {
   source?: 'desktop' | 'app'
   /** false: a desktop conversation outside any project (listed under "Conversations"). */
   inProject?: boolean
+  /** When it was archived in this app (hidden from the main list, shown under "Archived"). */
+  archivedAt?: number
+  /** Worktree sessions: the folder the worktree was made from, its branch and state. */
+  originFolder?: string
+  branch?: string
+  worktree?: 'ready' | 'removed'
 }
 export interface McpServerSpec {
   name: string

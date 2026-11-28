@@ -16,7 +16,14 @@ import { AcpClient } from './agy/acp-client'
 import { HostBridgeServer } from './bridge/bridge-server'
 import { PromptQueue } from './queue'
 import { SessionManager } from './session-manager'
-import { OwnSessions, classifySessions, readConversationIds } from './session-catalog'
+import {
+  ArchivedSessions,
+  OwnSessions,
+  annotateSessions,
+  classifySessions,
+  readConversationIds
+} from './session-catalog'
+import { SessionArchive, isArchiveMethod } from './session-archive'
 import { SessionConfigStore } from './session-config'
 import { AgyCli } from './agy/agy-cli'
 import { AppSettingsStore } from './app-settings'
@@ -43,6 +50,8 @@ let sessionConfig: SessionConfigStore | null = null
 let host: HostServices | null = null
 let usageLog: UsageLog | null = null
 let git: GitService | null = null
+let archive: SessionArchive | null = null
+let archived: ArchivedSessions | null = null
 /** agy's working dir: desktop conversations without a project report it as their cwd. */
 let agyHome = ''
 /** Settles when agy is up (boot or restart); IPC calls wait on it instead of racing it. */
@@ -119,13 +128,16 @@ async function startAgent(): Promise<void> {
     catalog: {
       // Directory listing only (ids from file names); conversation contents are never read.
       list: (raw) =>
-        classifySessions(raw, {
-          desktopIds: readConversationIds(
-            join(app.getPath('home'), '.gemini', 'antigravity', 'conversations')
-          ),
-          ownIds: ownSessions?.ids() ?? new Set(),
-          agyHome
-        }),
+        annotateSessions(
+          classifySessions(raw, {
+            desktopIds: readConversationIds(
+              join(app.getPath('home'), '.gemini', 'antigravity', 'conversations')
+            ),
+            ownIds: ownSessions?.ids() ?? new Set(),
+            agyHome
+          }),
+          { archived: archived?.all() ?? new Map(), worktreeOf: () => undefined }
+        ),
       recordOwn: (id) => ownSessions?.add(id)
     }
   })
@@ -199,6 +211,14 @@ async function boot(): Promise<void> {
     },
     openExternal: (u) => shell.openExternal(u)
   })
+  archived = new ArchivedSessions(join(app.getPath('userData'), 'archived-sessions.json'))
+  archive = new SessionArchive({
+    store: archived,
+    broadcast: (e) => {
+      if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(IPC.host, e)
+    },
+    manager: () => manager
+  })
   queue = new PromptQueue(join(app.getPath('userData'), 'queue.json'))
   queue.load()
   bridge = new HostBridgeServer((hostKey, tool, args) => {
@@ -256,6 +276,12 @@ async function dispatch(method: string, args: unknown[]): Promise<unknown> {
     if (!git) throw new Error('Not ready')
     const g = git as unknown as Record<string, (...a: unknown[]) => unknown>
     return g[method](...args)
+  }
+  if (isArchiveMethod(method)) {
+    if (!archive) await agentReady.catch(() => {}) // created early in boot
+    if (!archive) throw new Error('Not ready')
+    const a = archive as unknown as Record<string, (...a: unknown[]) => unknown>
+    return a[method](...args)
   }
   await agentReady
   if (!manager) throw new Error('Agent is not running')

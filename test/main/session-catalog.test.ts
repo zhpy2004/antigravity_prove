@@ -1,7 +1,14 @@
 import { mkdirSync, mkdtempSync, readdirSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { OwnSessions, classifySessions, readConversationIds } from '../../src/main/session-catalog'
+import {
+  ArchivedSessions,
+  OwnSessions,
+  annotateSessions,
+  classifySessions,
+  readConversationIds
+} from '../../src/main/session-catalog'
+import type { WorktreeRecord } from '../../src/shared/git-types'
 import type { SessionSummary } from '../../src/shared/types'
 
 const AGY_HOME = 'C:\\Users\\u\\AppData\\Roaming\\antigravity-desktop\\agy-home'
@@ -63,4 +70,56 @@ test('OwnSessions remembers ids across restarts and survives a corrupt file', ()
   expect(readdirSync(dir)).toEqual(['own-sessions.json'])
   writeFileSync(file, '{bad', 'utf8')
   expect(new OwnSessions(file).ids().size).toBe(0)
+})
+
+test('ArchivedSessions stores id + time, survives reopen, treats a bad file as empty', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'arch-'))
+  const file = join(dir, 'archived-sessions.json')
+  const a = new ArchivedSessions(file)
+  expect(a.all().size).toBe(0)
+  a.set('s1', 100)
+  a.set('s2', 200)
+  a.delete('s2')
+  a.delete('nope')
+  expect(a.get('s1')).toBe(100)
+  expect(a.get('s2')).toBeUndefined()
+  expect(new Map(new ArchivedSessions(file).all())).toEqual(new Map([['s1', 100]]))
+  expect(readdirSync(dir)).toEqual(['archived-sessions.json'])
+  writeFileSync(file, '{bad', 'utf8')
+  expect(new ArchivedSessions(file).all().size).toBe(0)
+  writeFileSync(
+    file,
+    JSON.stringify({
+      version: 1,
+      items: [
+        { id: 'x', at: 'no' },
+        { id: 'y', at: 5 }
+      ]
+    })
+  )
+  expect(new Map(new ArchivedSessions(file).all())).toEqual(new Map([['y', 5]]))
+})
+
+test('annotateSessions marks archived sessions and worktree sessions', () => {
+  const wt = {
+    originFolder: 'E:/proj',
+    branch: 'feat',
+    status: 'ready'
+  } as WorktreeRecord
+  const list: SessionSummary[] = [
+    { sessionId: 'a', cwd: 'E:/wt' },
+    { sessionId: 'b', cwd: 'E:/proj' }
+  ]
+  const out = annotateSessions(list, {
+    archived: new Map([['a', 42]]),
+    worktreeOf: (cwd) => (cwd === 'E:/wt' ? wt : undefined)
+  })
+  expect(out[0]).toMatchObject({
+    sessionId: 'a',
+    archivedAt: 42,
+    originFolder: 'E:/proj',
+    branch: 'feat',
+    worktree: 'ready'
+  })
+  expect(out[1]).toEqual({ sessionId: 'b', cwd: 'E:/proj' })
 })

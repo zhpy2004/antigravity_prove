@@ -327,6 +327,10 @@ const api: AgyApi = {
   },
   revealPath: ok,
   openPath: ok,
+  async archiveSession() {
+    return { ok: true as const }
+  },
+  unarchiveSession: ok,
   async searchFiles() {
     return ['src/parser.ts', 'src/tokenizer.ts']
   },

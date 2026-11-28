@@ -1,6 +1,7 @@
 import * as fs from 'node:fs'
 import { dirname } from 'node:path'
 import { normalizeCwd } from '../shared/paths'
+import type { WorktreeRecord } from '../shared/git-types'
 import type { SessionSummary } from '../shared/types'
 
 /**
@@ -68,6 +69,70 @@ export class OwnSessions {
     fs.mkdirSync(dirname(this.filePath), { recursive: true })
     const tmp = `${this.filePath}.tmp`
     fs.writeFileSync(tmp, JSON.stringify({ version: 1, ids: [...this.set] }), 'utf8')
+    fs.renameSync(tmp, this.filePath)
+  }
+}
+
+/** Adds what the sidebar needs beyond agy's own fields: archive state and worktree origin. */
+export function annotateSessions(
+  list: SessionSummary[],
+  o: {
+    archived: ReadonlyMap<string, number>
+    worktreeOf(cwd: string): WorktreeRecord | undefined
+  }
+): SessionSummary[] {
+  return list.map((s) => {
+    const out: SessionSummary = { ...s }
+    const at = o.archived.get(s.sessionId)
+    if (at !== undefined) out.archivedAt = at
+    const wt = s.cwd ? o.worktreeOf(s.cwd) : undefined
+    if (wt && wt.status !== 'failed') {
+      out.originFolder = wt.originFolder
+      out.branch = wt.branch
+      out.worktree = wt.status === 'removed' ? 'removed' : 'ready'
+    }
+    return out
+  })
+}
+
+/** Sessions archived in this app, id -> archive time, persisted as JSON (tmp write + rename). */
+export class ArchivedSessions {
+  // A Map, so ids like "__proto__" are plain keys.
+  private map = new Map<string, number>()
+
+  constructor(private filePath: string) {
+    try {
+      const parsed = JSON.parse(fs.readFileSync(filePath, 'utf8'))
+      if (Array.isArray(parsed?.items))
+        for (const it of parsed.items)
+          if (typeof it?.id === 'string' && typeof it.at === 'number') this.map.set(it.id, it.at)
+    } catch {
+      /* missing or corrupt: nothing is archived */
+    }
+  }
+
+  get(id: string): number | undefined {
+    return this.map.get(id)
+  }
+
+  all(): ReadonlyMap<string, number> {
+    return this.map
+  }
+
+  set(id: string, at: number): void {
+    this.map.set(id, at)
+    this.save()
+  }
+
+  delete(id: string): void {
+    if (this.map.delete(id)) this.save()
+  }
+
+  private save(): void {
+    fs.mkdirSync(dirname(this.filePath), { recursive: true })
+    const tmp = `${this.filePath}.tmp`
+    const items = [...this.map].map(([id, at]) => ({ id, at }))
+    fs.writeFileSync(tmp, JSON.stringify({ version: 1, items }), 'utf8')
     fs.renameSync(tmp, this.filePath)
   }
 }

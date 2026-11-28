@@ -37,7 +37,9 @@ test('whitelisted methods pass', () => {
     'gitPr',
     'openCompare',
     'revealPath',
-    'openPath'
+    'openPath',
+    'archiveSession',
+    'unarchiveSession'
   ])
     expect(isAgyMethod(m)).toBe(true)
 })
