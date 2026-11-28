@@ -196,7 +196,8 @@ async function boot(): Promise<void> {
     shell: {
       showItemInFolder: (p) => shell.showItemInFolder(p),
       openPath: (p) => shell.openPath(p)
-    }
+    },
+    openExternal: (u) => shell.openExternal(u)
   })
   queue = new PromptQueue(join(app.getPath('userData'), 'queue.json'))
   queue.load()

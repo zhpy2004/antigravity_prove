@@ -16,6 +16,13 @@ export interface AppSettings {
     wordHighlight: boolean
     paneWidth: number
   }
+  /** Git preferences: the branch-name prefix and where worktrees go. */
+  git: {
+    branchPrefix: string
+    /** null = inside the project, `.agy/worktrees`. */
+    worktreeRoot: string | null
+    worktreeByRepo: Record<string, { on: boolean; source?: string }>
+  }
   /** Last tier agy reported, for the account page before any session is open. */
   lastTier?: Tier & { seenAt: number }
   /** Last slash-command list a session received, for the welcome screen. */
@@ -28,7 +35,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
   defaultView: 'normal',
   newSession: {},
   notifications: { permission: true, ask: true, turnEnd: true },
-  diff: { layout: 'unified', hideWhitespace: false, wordHighlight: true, paneWidth: 560 }
+  diff: { layout: 'unified', hideWhitespace: false, wordHighlight: true, paneWidth: 560 },
+  git: { branchPrefix: 'agy', worktreeRoot: null, worktreeByRepo: {} }
 }
 
 const oneOf = <T extends string>(v: unknown, allowed: readonly T[], dflt: T): T =>
@@ -48,6 +56,17 @@ export function normalizeSettings(raw: unknown): AppSettings {
     string,
     unknown
   >
+  const g = (typeof r.git === 'object' && r.git !== null ? r.git : {}) as Record<string, unknown>
+  const byRepo: Record<string, { on: boolean; source?: string }> = {}
+  if (typeof g.worktreeByRepo === 'object' && g.worktreeByRepo !== null)
+    for (const [k, v] of Object.entries(g.worktreeByRepo)) {
+      const e = v as { on?: unknown; source?: unknown } | null
+      if (e && typeof e === 'object' && typeof e.on === 'boolean')
+        byRepo[k] = {
+          on: e.on,
+          ...(typeof e.source === 'string' && e.source ? { source: e.source } : {})
+        }
+    }
   const bool = (v: unknown, d: boolean): boolean => (typeof v === 'boolean' ? v : d)
   const d = DEFAULT_SETTINGS
   const ns = strings(r.newSession)
@@ -74,6 +93,15 @@ export function normalizeSettings(raw: unknown): AppSettings {
           ? Math.round(df.paneWidth)
           : d.diff.paneWidth
     },
+    git: {
+      branchPrefix:
+        typeof g.branchPrefix === 'string' && /^[A-Za-z0-9._-]{1,30}$/.test(g.branchPrefix)
+          ? g.branchPrefix
+          : d.git.branchPrefix,
+      worktreeRoot:
+        typeof g.worktreeRoot === 'string' && g.worktreeRoot !== '' ? g.worktreeRoot : null,
+      worktreeByRepo: byRepo
+    },
     ...(isTier(r.lastTier) ? { lastTier: r.lastTier } : {}),
     ...(Array.isArray(r.lastCommands)
       ? {
@@ -91,13 +119,19 @@ function isTier(v: unknown): v is Tier & { seenAt: number } {
   return !!t && typeof t.name === 'string' && typeof t.seenAt === 'number'
 }
 
-/** Patch semantics: top-level fields replace, `newSession`, `notifications` and `diff` merge. */
+/** Patch semantics: top-level fields replace, `newSession`, `notifications`, `diff` and `git` merge
+ * (`git.worktreeByRepo` per repo key). */
 export function mergeSettings(base: AppSettings, patch: Partial<AppSettings>): AppSettings {
   return normalizeSettings({
     ...base,
     ...patch,
     newSession: { ...base.newSession, ...patch.newSession },
     notifications: { ...base.notifications, ...patch.notifications },
-    diff: { ...base.diff, ...patch.diff }
+    diff: { ...base.diff, ...patch.diff },
+    git: {
+      ...base.git,
+      ...patch.git,
+      worktreeByRepo: { ...base.git.worktreeByRepo, ...patch.git?.worktreeByRepo }
+    }
   })
 }

@@ -319,7 +319,7 @@ function ViewMenu({
   )
 }
 
-/** Scope and compare pickers, expand / collapse all, close; a slot is kept for the view menu. */
+/** Scope and compare pickers, expand / collapse all, PR actions, view menu, close. */
 export function DiffToolbar({
   api,
   cwd,
@@ -336,7 +336,8 @@ export function DiffToolbar({
   commits,
   olderCommits,
   commit,
-  onCommit
+  onCommit,
+  prActions
 }: {
   api: AgyApi
   cwd: string | undefined
@@ -354,6 +355,8 @@ export function DiffToolbar({
   olderCommits: number
   commit: string | undefined
   onCommit(sha: string): void
+  /** The PR / Commit buttons (and their hint line), shown before the view menu. */
+  prActions?: React.ReactNode
 }): React.JSX.Element {
   const { t } = useI18n()
   return (
@@ -372,7 +375,7 @@ export function DiffToolbar({
             </button>
           </>
         )}
-        {/* later: the PR / Commit buttons go after the view menu */}
+        {prActions}
         <span className="diff-toolbar-slot">
           <ViewMenu settings={settings} onSettings={onSettings} />
         </span>

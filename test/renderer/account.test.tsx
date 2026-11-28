@@ -118,9 +118,10 @@ test("Google login opens agy's own login window after asking first, and shows it
 
 test('logged out: a banner with a way to log in, and sending is blocked', async () => {
   const api = fakeApi()
-  let push: (e: HostBroadcast) => void = () => {}
+  const subs: Array<(e: HostBroadcast) => void> = []
+  const push = (e: HostBroadcast): void => subs.forEach((cb) => cb(e))
   api.onHost.mockImplementation((cb: (e: HostBroadcast) => void) => {
-    push = cb
+    subs.push(cb)
     return () => {}
   })
   api.listSessions.mockResolvedValue([{ sessionId: 's1', title: 'Probe', cwd: 'C:\\w' }])
@@ -142,9 +143,10 @@ test('logged out: a banner with a way to log in, and sending is blocked', async 
 
 test("the banner's Log in opens the login step once, not every time Settings opens again", async () => {
   const api = fakeApi()
-  let push: (e: HostBroadcast) => void = () => {}
+  const subs: Array<(e: HostBroadcast) => void> = []
+  const push = (e: HostBroadcast): void => subs.forEach((cb) => cb(e))
   api.onHost.mockImplementation((cb: (e: HostBroadcast) => void) => {
-    push = cb
+    subs.push(cb)
     return () => {}
   })
   render(<App api={api} />)
@@ -166,9 +168,10 @@ test("the banner's Log in opens the login step once, not every time Settings ope
 
 test('the session list is read again once a login finishes', async () => {
   const api = fakeApi()
-  let push: (e: HostBroadcast) => void = () => {}
+  const subs: Array<(e: HostBroadcast) => void> = []
+  const push = (e: HostBroadcast): void => subs.forEach((cb) => cb(e))
   api.onHost.mockImplementation((cb: (e: HostBroadcast) => void) => {
-    push = cb
+    subs.push(cb)
     return () => {}
   })
   api.listSessions

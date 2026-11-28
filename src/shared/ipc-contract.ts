@@ -69,6 +69,7 @@ export type AgyMethod =
   | 'gitBranches'
   | 'gitSetCompare'
   | 'gitPr'
+  | 'openCompare'
   | 'revealPath'
   | 'openPath'
 
@@ -106,6 +107,7 @@ const METHODS: ReadonlySet<string> = new Set<AgyMethod>([
   'gitBranches',
   'gitSetCompare',
   'gitPr',
+  'openCompare',
   'revealPath',
   'openPath'
 ])
@@ -177,6 +179,11 @@ export interface AgyApi {
     pushed: boolean
     dirty: boolean
   }>
+  /**
+   * Opens GitHub's compare page for the session's current branch in the browser. 'no_remote':
+   * no GitHub remote; 'not_pushed': no upstream or unpushed commits (nothing is opened).
+   */
+  openCompare(sessionId: string, cwd: string): Promise<'opened' | 'not_pushed' | 'no_remote'>
   /** Absolute paths inside a known session folder only; rejects otherwise. */
   revealPath(path: string): Promise<void>
   openPath(path: string): Promise<void>

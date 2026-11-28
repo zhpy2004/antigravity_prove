@@ -78,7 +78,7 @@ export function parseGithubRemote(remoteV: string): { owner: string; repo: strin
 }
 
 /** The repo's GitHub identity, or null for no repo, no remote or a non-GitHub remote. */
-async function githubOf(cwd: string): Promise<{ owner: string; repo: string } | null> {
+export async function githubOf(cwd: string): Promise<{ owner: string; repo: string } | null> {
   try {
     return parseGithubRemote(await runGit(cwd, ['remote', '-v']))
   } catch (e) {

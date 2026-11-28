@@ -42,6 +42,7 @@ const api: AgyApi = {
   gitBranches: call('gitBranches'),
   gitSetCompare: call('gitSetCompare'),
   gitPr: call('gitPr'),
+  openCompare: call('openCompare'),
   revealPath: call('revealPath'),
   openPath: call('openPath'),
   // Sandboxed renderers no longer get File.path; Electron's webUtils gives the real path.

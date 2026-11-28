@@ -14,7 +14,8 @@ test('a missing file gives the defaults', () => {
     defaultView: 'normal',
     newSession: {},
     notifications: { permission: true, ask: true, turnEnd: true },
-    diff: { layout: 'unified', hideWhitespace: false, wordHighlight: true, paneWidth: 560 }
+    diff: { layout: 'unified', hideWhitespace: false, wordHighlight: true, paneWidth: 560 },
+    git: { branchPrefix: 'agy', worktreeRoot: null, worktreeByRepo: {} }
   })
 })
 
@@ -56,4 +57,35 @@ test('a missing diff group gives defaults; patching diff changes only the given 
   expect(new AppSettingsStore(f).get().diff).toEqual({ ...DEFAULT_SETTINGS.diff, layout: 'split' })
   a.patch({ diff: { paneWidth: 100 } as never })
   expect(a.get().diff.paneWidth).toBe(560)
+})
+
+test('git settings: defaults, validation and nested merge', () => {
+  const f = file()
+  writeFileSync(
+    f,
+    JSON.stringify({
+      settings: {
+        git: {
+          branchPrefix: 'bad prefix!',
+          worktreeRoot: 42,
+          worktreeByRepo: { a: { on: true, source: 'dev' }, b: { on: 'yes' }, c: 7 }
+        }
+      }
+    }),
+    'utf8'
+  )
+  const a = new AppSettingsStore(f)
+  expect(a.get().git).toEqual({
+    branchPrefix: 'agy',
+    worktreeRoot: null,
+    worktreeByRepo: { a: { on: true, source: 'dev' } }
+  })
+  a.patch({ git: { branchPrefix: 'feat' } as never })
+  expect(a.get().git.branchPrefix).toBe('feat')
+  expect(a.get().git.worktreeByRepo).toEqual({ a: { on: true, source: 'dev' } })
+  a.patch({ git: { worktreeByRepo: { z: { on: false } } } as never })
+  expect(a.get().git.worktreeByRepo).toEqual({ a: { on: true, source: 'dev' }, z: { on: false } })
+  expect(a.get().git.branchPrefix).toBe('feat')
+  a.patch({ git: { worktreeRoot: 'D:\\wt' } as never })
+  expect(new AppSettingsStore(f).get().git.worktreeRoot).toBe('D:\\wt')
 })

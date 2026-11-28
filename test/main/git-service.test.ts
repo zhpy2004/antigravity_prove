@@ -452,4 +452,63 @@ describe('GitService PR binding', () => {
     ])
       expect(() => svc.onManagerEvent(e as never)).not.toThrow()
   })
+
+  describe('openCompare', () => {
+    const pushed = (r: TempRepo, branch: string): void => {
+      if (!r.git('remote').includes('origin'))
+        r.git('remote', 'add', 'origin', 'https://github.com/o/r.git')
+      r.git('update-ref', `refs/remotes/origin/${branch}`, 'HEAD')
+      r.git('config', `branch.${branch}.remote`, 'origin')
+      r.git('config', `branch.${branch}.merge`, `refs/heads/${branch}`)
+    }
+
+    it('opens the compare page of a pushed branch (names URL-encoded)', async () => {
+      const r = repo()
+      r.git('checkout', '-q', '-b', 'feat/x#1')
+      pushed(r, 'feat/x#1')
+      const openExternal = vi.fn(async () => {})
+      const { svc } = service(tmpFile(), { openExternal })
+      expect(await svc.openCompare('s1', r.dir)).toBe('opened')
+      expect(openExternal).toHaveBeenCalledWith(
+        'https://github.com/o/r/compare/main...feat%2Fx%231?expand=1'
+      )
+    })
+
+    it('uses the session compare branch as base', async () => {
+      const r = repo()
+      r.git('branch', 'dev')
+      r.git('checkout', '-q', '-b', 'feat')
+      pushed(r, 'feat')
+      const openExternal = vi.fn(async () => {})
+      const { svc } = service(tmpFile(), { openExternal })
+      await svc.gitSetCompare('s1', 'dev')
+      await svc.openCompare('s1', r.dir)
+      expect(openExternal).toHaveBeenCalledWith(
+        'https://github.com/o/r/compare/dev...feat?expand=1'
+      )
+    })
+
+    it('says not_pushed without an upstream or with unpushed commits, and opens nothing', async () => {
+      const r = repo()
+      r.git('checkout', '-q', '-b', 'feat')
+      r.git('remote', 'add', 'origin', 'https://github.com/o/r.git')
+      const openExternal = vi.fn(async () => {})
+      const { svc } = service(tmpFile(), { openExternal })
+      expect(await svc.openCompare('s1', r.dir)).toBe('not_pushed')
+      pushed(r, 'feat')
+      r.write('b.txt', 'x\n')
+      r.git('add', '-A')
+      r.git('commit', '-q', '-m', 'more')
+      expect(await svc.openCompare('s1', r.dir)).toBe('not_pushed')
+      expect(openExternal).not.toHaveBeenCalled()
+    })
+
+    it('says no_remote without a GitHub remote', async () => {
+      const r = repo()
+      const openExternal = vi.fn(async () => {})
+      const { svc } = service(tmpFile(), { openExternal })
+      expect(await svc.openCompare('s1', r.dir)).toBe('no_remote')
+      expect(openExternal).not.toHaveBeenCalled()
+    })
+  })
 })

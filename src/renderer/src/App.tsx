@@ -13,7 +13,7 @@ import { Welcome } from './components/Welcome'
 import { nextViewMode, useSessions, type ViewMode } from './store'
 import { useI18n } from './i18n'
 import { I18nProvider } from './I18nProvider'
-import { useGitChanges } from './git-store'
+import { useGitChanges, usePr } from './git-store'
 import { useHost, type HostState } from './host-store'
 import { SettingsPage, type SettingsSection } from './settings/SettingsPage'
 
@@ -120,6 +120,7 @@ function Shell({ api, host }: { api: AgyApi; host: HostState }): React.JSX.Eleme
     seq: 0
   })
   const { summary, refresh: refreshChanges } = useGitChanges(api, view, { paneOpen: diff.open })
+  const pr = usePr(api, view)
   const openDiff = useCallback(
     (focusPath?: string): void => setDiff((d) => ({ open: true, focusPath, seq: d.seq + 1 })),
     []
@@ -314,10 +315,18 @@ function Shell({ api, host }: { api: AgyApi; host: HostState }): React.JSX.Eleme
             onCompareChanged={refreshChanges}
             settings={host.settings.diff}
             onSettings={(d) => void host.updateSettings({ diff: d })}
+            pr={pr}
+            branchPrefix={host.settings.git.branchPrefix}
           />
         )}
         {view && railOpen && !inSettings && (
-          <SessionRail view={view} api={api} summary={summary} onOpenDiff={openDiff} />
+          <SessionRail
+            view={view}
+            api={api}
+            summary={summary}
+            onOpenDiff={openDiff}
+            pr={pr.state?.pr ?? null}
+          />
         )}
       </div>
     </div>

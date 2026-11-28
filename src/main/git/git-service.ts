@@ -14,8 +14,8 @@ import type {
   WorktreeRecord
 } from '../../shared/git-types'
 import { changesSummary as realChangesSummary, computeDiff as realComputeDiff } from './changes'
-import { ghStatus as realGhStatus, prForBranch as realPrForBranch } from './gh'
-import { listBranches, repoState } from './repo-info'
+import { ghStatus as realGhStatus, githubOf, prForBranch as realPrForBranch } from './gh'
+import { defaultBranch, listBranches, repoState } from './repo-info'
 import { GitError, runGit, validateBranch } from './run-git'
 
 /** IPC methods served by GitService (see index.ts dispatch). */
@@ -25,6 +25,7 @@ export const GIT_METHODS = [
   'gitBranches',
   'gitSetCompare',
   'gitPr',
+  'openCompare',
   'revealPath',
   'openPath'
 ] as const
@@ -98,6 +99,8 @@ export class GitService {
       file: string
       broadcast: (e: HostBroadcast) => void
       shell: { showItemInFolder(p: string): void; openPath(p: string): Promise<string> }
+      /** Opens an https URL in the system browser. */
+      openExternal?: (url: string) => Promise<void>
       worktrees?: { byCwd(cwd: string): WorktreeRecord | undefined }
       /** Overridable for tests. */
       changesSummary?: typeof realChangesSummary
@@ -321,6 +324,34 @@ export class GitService {
       /* unreadable: report clean */
     }
     return { gh, branch, pr, pushed, dirty }
+  }
+
+  /** Opens GitHub's compare page for the current branch, once it is fully pushed. */
+  async openCompare(
+    sessionId: string,
+    cwd: string
+  ): Promise<'opened' | 'not_pushed' | 'no_remote'> {
+    checkIds(sessionId, cwd)
+    const github = await githubOf(cwd)
+    if (!github) return 'no_remote'
+    const state = await repoState(cwd)
+    if (state.kind !== 'repo' || !state.branch) return 'not_pushed'
+    const branch = validateBranch(state.branch)
+    try {
+      await runGit(cwd, ['rev-parse', '--abbrev-ref', '@{u}'])
+      if ((await runGit(cwd, ['rev-list', '--count', '@{u}..HEAD'])).trim() !== '0')
+        return 'not_pushed'
+    } catch {
+      return 'not_pushed' // no upstream
+    }
+    // The base follows the same rule as the diffs; a remote-branch pick arrives as "origin/x".
+    const chosen = this.compareFor(sessionId, cwd) ?? (await defaultBranch(state.root)) ?? 'main'
+    const base = validateBranch(chosen.replace(/^origin\//, ''))
+    const url =
+      `https://github.com/${github.owner}/${github.repo}/compare/` +
+      `${encodeURIComponent(base)}...${encodeURIComponent(branch)}?expand=1`
+    await this.d.openExternal?.(url)
+    return 'opened'
   }
 
   /** The resolved path, once it is inside the cwd or repo root of a session we know. */

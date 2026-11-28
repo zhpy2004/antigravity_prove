@@ -11,11 +11,12 @@ import type {
 import type { AgyApi } from '../../../../shared/ipc-contract'
 import type { SessionView } from '../../../../shared/types'
 import { requestSubmitComments, useComments } from '../../comments-store'
-import { useGitDiff } from '../../git-store'
+import { useGitDiff, type PrState } from '../../git-store'
 import { useI18n, type MessageKey } from '../../i18n'
 import { CommentCard } from './CommentBox'
 import { DiffFileBlock } from './DiffFileBlock'
 import { DiffToolbar } from './DiffToolbar'
+import { PrButton } from './PrButton'
 import { CHAT_MIN, PANE_MIN, clampPaneWidth } from './pane-width'
 
 const KEY_STEP = 16
@@ -61,7 +62,9 @@ export function DiffPane({
   onClose,
   onCompareChanged,
   settings,
-  onSettings
+  onSettings,
+  pr,
+  branchPrefix = 'agy'
 }: {
   api: AgyApi
   view: SessionView
@@ -74,6 +77,10 @@ export function DiffPane({
   onCompareChanged?(): void
   settings: AppSettings['diff']
   onSettings(next: AppSettings['diff']): void
+  /** The session's PR state (usePr); without it the PR / Commit buttons are not shown. */
+  pr?: { state: PrState | null }
+  /** Prefix of branch names the agent creates (settings.git.branchPrefix). */
+  branchPrefix?: string
 }): React.JSX.Element {
   const { t } = useI18n()
   const [scope, setScope] = useState<GitScope>('all')
@@ -298,6 +305,11 @@ export function DiffPane({
         olderCommits={result?.olderCommits ?? 0}
         commit={commit}
         onCommit={setCommit}
+        prActions={
+          pr && summary?.repo.kind === 'repo' ? (
+            <PrButton api={api} view={view} summary={summary} branchPrefix={branchPrefix} pr={pr} />
+          ) : undefined
+        }
       />
       {entries.length > 0 && (
         <div className="diff-count">{t('diffFiles', { n: entries.length })}</div>

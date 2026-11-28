@@ -322,6 +322,9 @@ const api: AgyApi = {
       dirty: false
     }
   },
+  async openCompare() {
+    return 'opened' as const
+  },
   revealPath: ok,
   openPath: ok,
   async searchFiles() {

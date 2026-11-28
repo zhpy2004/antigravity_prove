@@ -89,6 +89,7 @@ export function fakeApi(): AgyApi & { [K in keyof AgyApi]: ReturnType<typeof vi.
       pushed: false,
       dirty: false
     })),
+    openCompare: vi.fn(async () => 'opened' as const),
     revealPath: vi.fn(async () => {}),
     openPath: vi.fn(async () => {}),
     pathForFile: vi.fn((f: File) => `C:\\drop\\${f.name}`),

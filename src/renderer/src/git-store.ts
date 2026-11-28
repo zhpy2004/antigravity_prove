@@ -163,3 +163,71 @@ ${cwd}`
   const current = !!mine && mine.for.reqKey === reqKey && Object.is(mine.for.refreshKey, refreshKey)
   return { result, files, loading: !!key && !current, error: mine?.error ?? null }
 }
+
+export type PrState = Awaited<ReturnType<AgyApi['gitPr']>>
+
+/**
+ * gh status, the PR of the session's branch and push / dirty state. Fetched when the session
+ * opens, at turn end, when the window gets focus and when the main process announces a PR for
+ * this session. The state belongs to one session + folder; an older response is dropped.
+ */
+export function usePr(
+  api: AgyApi,
+  view: SessionView | undefined
+): { state: PrState | null; refresh(): void } {
+  const sessionId = view?.sessionId
+  const cwd = view?.cwd
+  const key = sessionId && cwd ? `${sessionId}\n${cwd}` : null
+  const [store, setStore] = useState<Record<string, PrState>>({})
+  const seq = useRef<Record<string, number>>({})
+
+  const refresh = useCallback((): void => {
+    if (!sessionId || !cwd) return
+    const asked = `${sessionId}\n${cwd}`
+    const n = (seq.current[asked] = (seq.current[asked] ?? 0) + 1)
+    api.gitPr(sessionId, cwd).then(
+      (s) => {
+        if (seq.current[asked] === n) setStore((m) => ({ ...m, [asked]: s }))
+      },
+      () => {
+        /* keep the last state */
+      }
+    )
+  }, [api, sessionId, cwd])
+  const refreshRef = useRef(refresh)
+  useEffect(() => {
+    refreshRef.current = refresh
+  }, [refresh])
+
+  useEffect(() => {
+    refresh()
+  }, [refresh])
+
+  // Turn end: the agent may have committed, pushed or opened the PR.
+  const running = view?.running ?? false
+  const prev = useRef<{ id: string | undefined; running: boolean }>({
+    id: undefined,
+    running: false
+  })
+  useEffect(() => {
+    const p = prev.current
+    prev.current = { id: sessionId, running }
+    if (p.id === sessionId && p.running && !running) refreshRef.current()
+  }, [running, sessionId])
+
+  useEffect(() => {
+    const onFocus = (): void => refreshRef.current()
+    window.addEventListener('focus', onFocus)
+    return () => window.removeEventListener('focus', onFocus)
+  }, [])
+
+  useEffect(
+    () =>
+      api.onHost((e) => {
+        if (e.type === 'pr' && e.sessionId === sessionId) refreshRef.current()
+      }),
+    [api, sessionId]
+  )
+
+  return { state: (key && store[key]) || null, refresh }
+}
