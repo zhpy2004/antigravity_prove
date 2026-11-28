@@ -6,7 +6,7 @@ import type { BranchList, RepoState, WorktreeRecord, WorktreeStep } from '../../
 import { countPorcelainZ, gcDecision, statusFingerprint } from '../../shared/worktree-gc'
 import { defaultBranch, listBranches, repoState } from './repo-info'
 import { GitError, runGit } from './run-git'
-import { deleteBranchIfSafe, removeWorktree, strictlyInside } from './safe-remove'
+import { deleteBranchIfSafe, pathKey, removeWorktree, strictlyInside } from './safe-remove'
 import { createWorktree, type WorktreeStore } from './worktree'
 
 /** IPC methods served by WorktreeService (see index.ts dispatch). */
@@ -42,7 +42,14 @@ export interface WorktreeServiceDeps {
   isOpen?: (sessionId: string) => boolean
   /** Test seam; defaults to the real safe removal. */
   remove?: typeof removeWorktree
+  /** Test seam; defaults to runGit. */
+  git?: typeof runGit
+  /** Folders of all loaded sessions (a session opened without a recorded link). */
+  loadedCwds?: () => string[]
 }
+
+/** Fingerprint recorded when the changes could not be read; no real status equals it. */
+export const UNREADABLE = 'unreadable'
 
 /** First check after this long, then every GC_EVERY_MS. */
 const GC_FIRST_MS = 60_000
@@ -173,24 +180,58 @@ export class WorktreeService {
     this.d.store.patch(rec.id, { sessionId: str(sessionId, 'session id') })
   }
 
-  /** The session in `cwd` was opened: if it lives in an app-made worktree, remember when. */
-  touch(cwd: string, now: number = Date.now()): void {
+  /**
+   * The session in `cwd` was opened: if it lives in an app-made worktree, remember when, and link
+   * the record to the session when an earlier attach never happened.
+   */
+  touch(cwd: string, now: number = Date.now(), sessionId?: string): void {
     const rec = this.d.store.byCwd(cwd)
-    if (rec && rec.status === 'ready') this.d.store.patch(rec.id, { lastOpenedAt: now })
+    if (!rec || rec.status !== 'ready') return
+    const link =
+      sessionId !== undefined && rec.sessionId === undefined && !this.d.store.bySession(sessionId)
+    this.d.store.patch(rec.id, { lastOpenedAt: now, ...(link ? { sessionId } : {}) })
   }
 
-  /** Uncommitted changes in a session's worktree; null when it has none that can be checked. */
+  /** Opening or unarchiving a session whose worktree is being deleted is refused. */
+  assertNotRemoving(sessionId: string, cwd?: string): void {
+    const rec =
+      this.d.store.bySession(sessionId) ?? (cwd === undefined ? undefined : this.d.store.byCwd(cwd))
+    if (rec && rec.status === 'removing')
+      throw new Error(
+        "This session's worktree is being cleaned up / 这个会话的 worktree 正在被清理"
+      )
+  }
+
+  /**
+   * Changed files of a worktree, or null when they cannot be read reliably. A worktree whose
+   * `.git` link is broken would report the main checkout, so the toplevel must be the worktree.
+   */
+  private async readChanges(
+    rec: WorktreeRecord
+  ): Promise<{ count: number; fingerprint: string | null } | null> {
+    const git = this.d.git ?? runGit
+    try {
+      const top = (await git(rec.path, ['rev-parse', '--show-toplevel'])).trim()
+      if (top === '' || pathKey(top) !== pathKey(rec.path)) return null
+      const out = await git(rec.path, ['status', '--porcelain', '-z', '--untracked-files=all'])
+      return { count: countPorcelainZ(out), fingerprint: statusFingerprint(out) }
+    } catch {
+      return null
+    }
+  }
+
+  /**
+   * Uncommitted changes in a session's worktree; null for a session without one. When the changes
+   * cannot be read: `dirty: -1` with a fingerprint no real status ever equals.
+   */
   async archiveCheck(
     sessionId: string
   ): Promise<{ dirty: number; fingerprint: string | null } | null> {
     const rec = this.d.store.bySession(str(sessionId, 'session id'))
     if (!rec || rec.status !== 'ready') return null
-    try {
-      const out = await runGit(rec.path, ['status', '--porcelain', '-z'])
-      return { dirty: countPorcelainZ(out), fingerprint: statusFingerprint(out) }
-    } catch {
-      return null
-    }
+    const c = await this.readChanges(rec)
+    if (!c) return { dirty: -1, fingerprint: UNREADABLE }
+    return { dirty: c.count, fingerprint: c.fingerprint }
   }
 
   /** The session was archived: remember the time and the changes the user agreed to lose. */
@@ -227,7 +268,9 @@ export class WorktreeService {
     this.gcEvery = null
   }
 
+  /** The root recorded at creation; records from before that fall back to the current settings. */
   private allowedRoots(rec: WorktreeRecord): string[] {
+    if (rec.allowedRoot) return [rec.allowedRoot]
     const roots = [join(rec.repoRoot, '.agy', 'worktrees')]
     const custom = this.d.settings().worktreeRoot
     if (custom) roots.push(join(resolve(custom), basename(rec.repoRoot)))
@@ -251,26 +294,27 @@ export class WorktreeService {
     }
   }
 
-  /** true when the record became `removed`. */
-  private async collect(listed: WorktreeRecord, now: number): Promise<boolean> {
-    if (this.running.has(listed.id)) return false
-    // Re-read: an earlier removal or a user action may have changed it.
-    const rec = this.d.store.byId(listed.id)
-    if (!rec) return false
-    // Crash leftovers (`creating` / `removing`) are judged like `ready`, once 24 h old.
-    const stuck = rec.status === 'creating' || rec.status === 'removing'
-    if (stuck && now - rec.createdAt < LEFTOVER_MS) return false
-    if (rec.status !== 'ready' && !stuck) return false
-    const isOpen = rec.sessionId !== undefined && this.d.isOpen?.(rec.sessionId) === true
-    const archivedAt = rec.sessionId === undefined ? undefined : this.d.archivedAt?.(rec.sessionId)
+  /** A session is loaded in (or inside) the worktree. */
+  private inUse(rec: WorktreeRecord): boolean {
+    if (rec.sessionId !== undefined && this.d.isOpen?.(rec.sessionId) === true) return true
+    const k = pathKey(rec.path)
+    return (this.d.loadedCwds?.() ?? []).some((c) => {
+      const ck = pathKey(c)
+      return ck === k || strictlyInside(c, rec.path)
+    })
+  }
 
-    let fingerprint: string | null = null
-    if (existsSync(rec.path)) {
-      try {
-        fingerprint = statusFingerprint(await runGit(rec.path, ['status', '--porcelain', '-z']))
-      } catch {
-        return false // cannot tell whether it holds changes
-      }
+  /**
+   * Whether the record is due for removal right now. `fingerprint` is the status read for it
+   * (`undefined`: a removal already approved and begun, no status needed). Synchronous, so it can
+   * be repeated right before the record is marked `removing` with nothing able to interleave.
+   */
+  private due(rec: WorktreeRecord, now: number, fingerprint: string | null | undefined): boolean {
+    const open = this.inUse(rec)
+    const archivedAt = rec.sessionId === undefined ? undefined : this.d.archivedAt?.(rec.sessionId)
+    if (rec.status === 'removing' && rec.removeStartedAt !== undefined) {
+      // Approved earlier; only a session that is open or no longer archived stops it.
+      return rec.sessionId === undefined ? !open : !open && archivedAt !== undefined
     }
     const nested = this.d.store
       .all()
@@ -280,33 +324,71 @@ export class WorktreeService {
           (o.status === 'ready' || o.status === 'creating') &&
           strictlyInside(o.path, rec.path)
       )
-
+    if (fingerprint === undefined) return false
     if (rec.sessionId === undefined) {
-      // Never attached to a session: a leftover once a day old, if clean and not open.
-      if (nested || fingerprint !== null || now - rec.createdAt < LEFTOVER_MS) return false
-    } else {
-      const d = gcDecision(
-        { ...rec, status: 'ready' },
-        { now, archivedAt, isOpen, statusFingerprint: fingerprint, nestedWorktree: nested }
-      )
-      if (d !== 'remove') return false
+      // Never linked to a session: a leftover once a day without being opened, if clean.
+      const last = Math.max(rec.createdAt, rec.lastOpenedAt)
+      return !open && !nested && fingerprint === null && now - last >= LEFTOVER_MS
     }
-    return this.removeRecorded(rec)
+    return (
+      gcDecision(
+        { ...rec, status: 'ready' },
+        { now, archivedAt, isOpen: open, statusFingerprint: fingerprint, nestedWorktree: nested }
+      ) === 'remove'
+    )
   }
 
-  private async removeRecorded(rec: WorktreeRecord): Promise<boolean> {
+  /** true when the record became `removed`. */
+  private async collect(listed: WorktreeRecord, now: number): Promise<boolean> {
+    if (this.running.has(listed.id)) return false
+    const rec = this.d.store.byId(listed.id)
+    if (!rec) return false
+    const approved = rec.status === 'removing' && rec.removeStartedAt !== undefined
+    // Crash leftovers (`creating` / `removing`, never approved) are judged like `ready`, once 24 h old.
+    const stuck = rec.status === 'creating' || (rec.status === 'removing' && !approved)
+    if (stuck && now - rec.createdAt < LEFTOVER_MS) return false
+    if (rec.status !== 'ready' && !stuck && !approved) return false
+
+    let fingerprint: string | null | undefined
+    if (!approved) {
+      // A missing directory has nothing to lose; anything else must be read reliably.
+      if (!existsSync(rec.path)) fingerprint = null
+      else {
+        const c = await this.readChanges(rec)
+        if (!c) return false
+        fingerprint = c.fingerprint
+      }
+    }
+    // The world may have changed during the awaits above: decide again, now, from fresh state.
+    const fresh = this.d.store.byId(rec.id)
+    if (!fresh || fresh.status !== rec.status || fresh.removeStartedAt !== rec.removeStartedAt)
+      return false
+    if (!this.due(fresh, now, fingerprint)) return false
+    return this.removeRecorded(fresh, now)
+  }
+
+  private async removeRecorded(rec: WorktreeRecord, now: number): Promise<boolean> {
+    // From here on a new open or unarchive is refused (see assertNotRemoving).
     this.d.store.patch(rec.id, { status: 'removing' })
-    let result: 'removed' | 'busy' | 'nested' = 'busy'
+    let result: 'removed' | 'busy' | 'nested' | 'denied' = 'denied'
     try {
       result = await (this.d.remove ?? removeWorktree)(
         { ...rec, status: 'removing' },
         { allowedRoots: this.allowedRoots(rec) }
       )
     } catch {
-      /* denied or unexpected: leave it as it was */
+      /* denied or unexpected: nothing was deleted */
+    }
+    if (result === 'busy') {
+      // Deletion may have begun: keep going on later runs without re-reading the changes.
+      this.d.store.patch(rec.id, {
+        status: 'removing',
+        removeStartedAt: rec.removeStartedAt ?? now
+      })
+      return false
     }
     if (result !== 'removed') {
-      this.d.store.patch(rec.id, { status: rec.status })
+      this.d.store.patch(rec.id, { status: rec.status, removeStartedAt: rec.removeStartedAt })
       return false
     }
     try {

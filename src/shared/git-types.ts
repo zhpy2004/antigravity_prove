@@ -131,6 +131,10 @@ export interface WorktreeRecord {
   archivedAt?: number
   /** Status fingerprint. */
   archiveConfirmedDirty?: string
+  /** The root this worktree was created under; the only root its removal is allowed in. */
+  allowedRoot?: string
+  /** Set once a cleanup was approved and began: later runs continue it without re-checking. */
+  removeStartedAt?: number
 }
 
 export type WorktreeStep = 'check' | 'exclude' | 'add' | 'checkout' | 'include' | 'done'

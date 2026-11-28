@@ -419,7 +419,13 @@ export function Sidebar({
       {dirty && (
         <ConfirmDialog
           title={t('archiveDirtyTitle')}
-          message={t('archiveDirtyBody', { n: dirty.files })}
+          message={
+            dirty.files < 0
+              ? t('archiveDirtyUnreadable')
+              : dirty.files === 1
+                ? t('archiveDirtyOne')
+                : t('archiveDirtyMany', { n: dirty.files })
+          }
           confirmLabel={t('archiveAnyway')}
           cancelLabel={t('cancel')}
           onCancel={() => {

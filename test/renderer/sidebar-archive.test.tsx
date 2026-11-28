@@ -151,7 +151,7 @@ test('a dirty worktree asks first; Archive anyway archives with force, Cancel do
   await userEvent.click(screen.getByRole('menuitem', { name: /Archive/ }))
   const dialog = await screen.findByRole('dialog')
   expect(dialog).toHaveTextContent(
-    '1 files have uncommitted changes. They will be lost when the worktree is cleaned up.'
+    '1 file has uncommitted changes. They will be lost when the worktree is cleaned up.'
   )
   await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
   expect(screen.queryByRole('dialog')).toBeNull()
@@ -165,4 +165,19 @@ test('a dirty worktree asks first; Archive anyway archives with force, Cancel do
   )
   expect(api.archiveSession).toHaveBeenLastCalledWith('a', { force: true })
   expect(screen.queryByRole('dialog')).toBeNull()
+})
+
+test('the dirty dialog pluralises and explains an unreadable worktree', async () => {
+  const { api } = setup([LIVE])
+  const ask = async (files: number): Promise<HTMLElement> => {
+    api.archiveSession.mockResolvedValueOnce({ ok: false, reason: 'dirty', files })
+    await userEvent.pointer({ keys: '[MouseRight]', target: await screen.findByText('Alpha') })
+    await userEvent.click(screen.getByRole('menuitem', { name: /Archive/ }))
+    return screen.findByRole('dialog')
+  }
+  let dialog = await ask(3)
+  expect(dialog).toHaveTextContent('3 files have uncommitted changes.')
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+  dialog = await ask(-1)
+  expect(dialog).toHaveTextContent("Couldn't read this worktree's changes; they may be lost")
 })

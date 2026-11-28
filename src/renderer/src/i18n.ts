@@ -261,8 +261,12 @@ const en = {
   worktreeCleanedBanner: "This session's worktree has been cleaned up",
   worktreeCleanedNoLoad: "The worktree was cleaned up; this history can't be loaded",
   archiveDirtyTitle: 'Archive with uncommitted changes?',
-  archiveDirtyBody:
+  archiveDirtyOne:
+    '1 file has uncommitted changes. They will be lost when the worktree is cleaned up.',
+  archiveDirtyMany:
     '{n} files have uncommitted changes. They will be lost when the worktree is cleaned up.',
+  archiveDirtyUnreadable:
+    "Couldn't read this worktree's changes; they may be lost when the worktree is cleaned up.",
   archiveAnyway: 'Archive anyway',
   branchLabel: 'Branch',
   secGit: 'Git',
@@ -626,7 +630,9 @@ const zh: Record<MessageKey, string> = {
   worktreeCleanedBanner: '这个会话的 worktree 已被清理',
   worktreeCleanedNoLoad: 'worktree 已清理，无法加载这段历史',
   archiveDirtyTitle: '归档有未提交改动的会话？',
-  archiveDirtyBody: '有 {n} 个文件未提交，归档后这些改动会在清理 worktree 时丢失',
+  archiveDirtyOne: '有 1 个文件未提交，归档后这些改动会在清理 worktree 时丢失',
+  archiveDirtyMany: '有 {n} 个文件未提交，归档后这些改动会在清理 worktree 时丢失',
+  archiveDirtyUnreadable: '无法读取这个 worktree 的改动，归档后可能会丢失',
   archiveAnyway: '仍然归档',
   branchLabel: '分支',
   secGit: 'Git',

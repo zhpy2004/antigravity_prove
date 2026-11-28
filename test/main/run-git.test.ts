@@ -30,6 +30,18 @@ afterEach(() => {
 })
 
 describe('runGit', () => {
+  it('allows status with --untracked-files=all', async () => {
+    const { calls, fn } = okExec('')
+    __setExec(fn)
+    await runGit('/repo', ['status', '--porcelain', '-z', '--untracked-files=all'])
+    expect(calls[0].args.slice(-4)).toEqual([
+      'status',
+      '--porcelain',
+      '-z',
+      '--untracked-files=all'
+    ])
+  })
+
   it('passes args as an array with hardened env', async () => {
     const { calls, fn } = okExec('ok')
     __setExec(fn)

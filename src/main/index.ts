@@ -219,7 +219,8 @@ async function boot(): Promise<void> {
       if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(IPC.host, e)
     },
     archivedAt: (id) => archived?.get(id),
-    isOpen: (id) => manager?.isLoaded(id) === true
+    isOpen: (id) => manager?.isLoaded(id) === true,
+    loadedCwds: () => manager?.loadedCwds() ?? []
   })
   git = new GitService({
     file: join(app.getPath('userData'), 'session-git.json'),
@@ -316,6 +317,8 @@ async function dispatch(method: string, args: unknown[]): Promise<unknown> {
   await agentReady
   if (!manager) throw new Error('Agent is not running')
   const m = manager as unknown as Record<string, (...a: unknown[]) => unknown>
+  if (method === 'loadSession' && typeof args[0] === 'string')
+    worktrees?.assertNotRemoving(args[0], typeof args[1] === 'string' ? args[1] : undefined)
   const loadingId = method === 'loadSession' && typeof args[0] === 'string' ? args[0] : null
   if (loadingId) git?.beginLoad(loadingId) // replayed history must not bind PRs to today's branch
   let result: unknown
@@ -330,7 +333,7 @@ async function dispatch(method: string, args: unknown[]): Promise<unknown> {
     if (typeof sessionId === 'string' && typeof cwd === 'string') {
       git?.noteSession(sessionId, cwd)
       try {
-        worktrees?.touch(cwd)
+        worktrees?.touch(cwd, undefined, sessionId)
       } catch {
         /* a failed lastOpenedAt write must not fail the session */
       }

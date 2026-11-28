@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { WorktreeStore } from '../../src/main/git/worktree'
 import { WorktreeService } from '../../src/main/git/worktree-service'
+import { GitError, runGit } from '../../src/main/git/run-git'
 import { removeWorktree } from '../../src/main/git/safe-remove'
 import { SessionArchive } from '../../src/main/session-archive'
 import { ArchivedSessions } from '../../src/main/session-catalog'
@@ -24,7 +25,14 @@ function tmp(): string {
   return d
 }
 
-async function setup(o: { remove?: typeof removeWorktree; open?: Set<string> } = {}) {
+async function setup(
+  o: {
+    remove?: typeof removeWorktree
+    open?: Set<string>
+    git?: typeof runGit
+    cwds?: () => string[]
+  } = {}
+) {
   const r: TempRepo = makeRepo()
   cleanups.push(r.cleanup)
   const dir = tmp()
@@ -39,7 +47,9 @@ async function setup(o: { remove?: typeof removeWorktree; open?: Set<string> } =
     broadcast,
     archivedAt: (id) => archived.get(id),
     isOpen: (id) => open.has(id),
-    remove: o.remove
+    remove: o.remove,
+    git: o.git,
+    loadedCwds: o.cwds
   })
   const archive = new SessionArchive({
     store: archived,
@@ -152,17 +162,128 @@ describe('gc', () => {
     expect(store.byId(rec.id)?.status).toBe('removed')
   })
 
-  it('busy removal retries later', async () => {
+  it('busy removal keeps going later without re-reading the changes', async () => {
     const remove = vi.fn<typeof removeWorktree>().mockResolvedValueOnce('busy')
     remove.mockImplementation((...a) => removeWorktree(...a))
-    const { svc, archive, rec, store } = await setup({ remove })
+    let statusCalls = 0
+    const git: typeof runGit = (cwd, args, o) => {
+      if (args[0] === 'status') statusCalls++
+      return runGit(cwd, args, o)
+    }
+    const { svc, archive, rec, store } = await setup({ remove, git })
     await archive.archiveSession('sess-1')
+    const before = statusCalls
+    await svc.runGc(1000 + 31 * DAY)
+    expect(store.byId(rec.id)?.status).toBe('removing')
+    expect(store.byId(rec.id)?.removeStartedAt).toBe(1000 + 31 * DAY)
+    expect(fs.existsSync(rec.path)).toBe(true)
+    const afterFirst = statusCalls
+    expect(afterFirst).toBeGreaterThan(before)
+    await svc.runGc(1000 + 31 * DAY + 6 * 3600_000)
+    expect(store.byId(rec.id)?.status).toBe('removed')
+    expect(statusCalls).toBe(afterFirst)
+    expect(remove).toHaveBeenCalledTimes(2)
+  })
+
+  it('a removal in progress stops if the session is open or was unarchived', async () => {
+    const open = new Set<string>()
+    const remove = vi.fn<typeof removeWorktree>().mockResolvedValue('busy')
+    const { svc, archive, rec, store } = await setup({ remove, open })
+    await archive.archiveSession('sess-1')
+    await svc.runGc(1000 + 31 * DAY)
+    expect(store.byId(rec.id)?.status).toBe('removing')
+    open.add('sess-1')
+    await svc.runGc(1000 + 32 * DAY)
+    expect(remove).toHaveBeenCalledTimes(1)
+  })
+
+  it('opening or unarchiving a session whose worktree is being removed is refused', async () => {
+    const remove = vi.fn<typeof removeWorktree>().mockResolvedValue('busy')
+    const { svc, archive, archived, rec } = await setup({ remove })
+    await archive.archiveSession('sess-1')
+    await svc.runGc(1000 + 31 * DAY)
+    expect(() => svc.assertNotRemoving('sess-1', rec.cwd)).toThrow(/being cleaned up/)
+    expect(() => svc.assertNotRemoving('other', rec.cwd)).toThrow(/being cleaned up/)
+    await expect(archive.unarchiveSession('sess-1')).rejects.toThrow(/being cleaned up/)
+    expect(archived.get('sess-1')).toBe(1000)
+  })
+
+  it('a session opened or unarchived while the status is being read is not removed', async () => {
+    const open = new Set<string>()
+    let hook: () => void = () => {}
+    const git: typeof runGit = async (cwd, args, o) => {
+      const out = await runGit(cwd, args, o)
+      if (args[0] === 'status') hook()
+      return out
+    }
+    const { svc, archive, rec, store } = await setup({ open, git })
+    await archive.archiveSession('sess-1')
+    hook = () => open.add('sess-1')
     await svc.runGc(1000 + 31 * DAY)
     expect(store.byId(rec.id)?.status).toBe('ready')
     expect(fs.existsSync(rec.path)).toBe(true)
-    await svc.runGc(1000 + 31 * DAY + 6 * 3600_000)
-    expect(store.byId(rec.id)?.status).toBe('removed')
-    expect(remove).toHaveBeenCalledTimes(2)
+    open.clear()
+    hook = () => void archive.unarchiveSession('sess-1')
+    await svc.runGc(1000 + 31 * DAY)
+    expect(store.byId(rec.id)?.status).toBe('ready')
+    expect(fs.existsSync(rec.path)).toBe(true)
+  })
+
+  it('a failed or timed-out git status keeps the worktree untouched', async () => {
+    for (const code of ['timeout', 'failed'] as const) {
+      const git: typeof runGit = (cwd, args, o) =>
+        args[0] === 'status' ? Promise.reject(new GitError(code, 'boom')) : runGit(cwd, args, o)
+      const { svc, archive, rec, store } = await setup({ git })
+      await archive.archiveSession('sess-1')
+      await svc.runGc(1000 + 40 * DAY)
+      expect(store.byId(rec.id)?.status).toBe('ready')
+      expect(fs.existsSync(rec.path)).toBe(true)
+    }
+  })
+
+  it('a worktree with a broken .git link is unreadable: archive asks, gc keeps it', async () => {
+    const { svc, archive, rec, store } = await setup()
+    fs.rmSync(join(rec.path, '.git'))
+    expect(await archive.archiveSession('sess-1')).toEqual({
+      ok: false,
+      reason: 'dirty',
+      files: -1
+    })
+    expect(await archive.archiveSession('sess-1', { force: true })).toEqual({ ok: true })
+    await svc.runGc(1000 + 40 * DAY)
+    expect(store.byId(rec.id)?.status).toBe('ready')
+    expect(fs.existsSync(rec.path)).toBe(true)
+  })
+
+  it('files added inside an already-untracked folder change the fingerprint', async () => {
+    const { svc, archive, rec, store } = await setup()
+    fs.mkdirSync(join(rec.path, 'scratch'))
+    fs.writeFileSync(join(rec.path, 'scratch', 'a.txt'), '1')
+    await archive.archiveSession('sess-1', { force: true })
+    fs.writeFileSync(join(rec.path, 'scratch', 'b.txt'), '2')
+    await svc.runGc(1000 + 40 * DAY)
+    expect(store.byId(rec.id)?.status).toBe('ready')
+    expect(fs.existsSync(join(rec.path, 'scratch', 'b.txt'))).toBe(true)
+  })
+
+  it('untracked files count even with status.showUntrackedFiles=no', async () => {
+    const { r, archive, rec } = await setup()
+    r.git('config', 'status.showUntrackedFiles', 'no')
+    fs.writeFileSync(join(rec.path, 'mine.txt'), 'x')
+    expect(await archive.archiveSession('sess-1')).toEqual({
+      ok: false,
+      reason: 'dirty',
+      files: 1
+    })
+  })
+
+  it('a real nested worktree is kept', async () => {
+    const { r, svc, archive, rec, store } = await setup()
+    r.git('worktree', 'add', '-q', '-b', 'inner', join(rec.path, 'inner'), 'main')
+    await archive.archiveSession('sess-1', { force: true })
+    await svc.runGc(1000 + 40 * DAY)
+    expect(store.byId(rec.id)?.status).toBe('ready')
+    expect(fs.existsSync(join(rec.path, 'inner'))).toBe(true)
   })
 
   it('collects an abandoned never-attached worktree after 24 h, only if clean', async () => {
@@ -175,6 +296,27 @@ describe('gc', () => {
     expect(fs.existsSync(rec.path)).toBe(true)
     fs.writeFileSync(join(rec.path, 'a.txt'), 'line 1\n')
     await svc.runGc(rec.createdAt + 25 * 3600_000)
+    expect(store.byId(rec.id)?.status).toBe('removed')
+  })
+
+  it('an unlinked worktree that was opened is linked and kept; one with a loaded session is kept', async () => {
+    const cwds: string[] = []
+    const { svc, rec, store } = await setup({ cwds: () => cwds })
+    store.put({ ...store.byId(rec.id)!, sessionId: undefined })
+    // opened 1 h before the check: the 24 h clock restarts from the open
+    svc.touch(rec.cwd, 30 * 3600_000, 'sess-9')
+    expect(store.byId(rec.id)?.sessionId).toBe('sess-9')
+    store.put({ ...store.byId(rec.id)!, sessionId: undefined })
+    svc.touch(rec.cwd, 30 * 3600_000)
+    expect(store.byId(rec.id)?.sessionId).toBeUndefined()
+    await svc.runGc(31 * 3600_000)
+    expect(fs.existsSync(rec.path)).toBe(true)
+    // old enough, but a session is loaded inside it
+    cwds.push(rec.cwd)
+    await svc.runGc(60 * 3600_000)
+    expect(fs.existsSync(rec.path)).toBe(true)
+    cwds.length = 0
+    await svc.runGc(60 * 3600_000)
     expect(store.byId(rec.id)?.status).toBe('removed')
   })
 

@@ -17,6 +17,7 @@ export interface SessionArchiveDeps {
     archiveCheck(id: string): Promise<{ dirty: number; fingerprint: string | null } | null>
     recordArchive(id: string, at: number, confirmed: string | null): void
     recordUnarchive(id: string): void
+    assertNotRemoving(id: string): void
   }
 }
 
@@ -36,7 +37,7 @@ export class SessionArchive {
     assertId(sessionId)
     if (this.deps.manager()?.isRunning(sessionId)) return { ok: false, reason: 'running' }
     const check = (await this.deps.worktrees?.archiveCheck(sessionId)) ?? null
-    const dirty = check !== null && check.dirty > 0
+    const dirty = check !== null && check.dirty !== 0 // -1: could not be read
     if (dirty && o?.force !== true) return { ok: false, reason: 'dirty', files: check.dirty }
     const at = (this.deps.now ?? Date.now)()
     this.deps.store.set(sessionId, at)
@@ -47,6 +48,7 @@ export class SessionArchive {
 
   async unarchiveSession(sessionId: string): Promise<void> {
     assertId(sessionId)
+    this.deps.worktrees?.assertNotRemoving(sessionId)
     this.deps.store.delete(sessionId)
     this.deps.worktrees?.recordUnarchive(sessionId)
     this.deps.broadcast({ type: 'sessions' })

@@ -133,6 +133,12 @@ describe('createWorktree', () => {
     expect(r.git('status', '--short').trim()).toBe('')
   })
 
+  it('records the allowed root the worktree was created under', async () => {
+    const r = repo()
+    const rec = await createWorktree(setup(r).opts)
+    expect(rec.allowedRoot).toBe(join(r.dir, '.agy', 'worktrees'))
+  })
+
   it('appends on a new line when exclude has no trailing newline', async () => {
     const r = repo()
     fs.mkdirSync(join(r.dir, '.git', 'info'), { recursive: true })
@@ -147,6 +153,7 @@ describe('createWorktree', () => {
     const { opts, steps } = setup(r, { worktreeRoot: root })
     const rec = await createWorktree(opts)
     expect(rec.path).toBe(join(root, basename(r.dir), 'fix-the-login-bug-abcd'))
+    expect(rec.allowedRoot).toBe(join(root, basename(r.dir)))
     expect(fs.existsSync(join(rec.path, 'a.txt'))).toBe(true)
     expect(steps).toContain('exclude')
     const exclude = join(r.dir, '.git', 'info', 'exclude')

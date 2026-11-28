@@ -37,6 +37,9 @@ function valid(r: unknown): r is WorktreeRecord {
   if (!STRINGS.every((k) => typeof o[k] === 'string' && o[k] !== '')) return false
   if (typeof o.createdAt !== 'number' || typeof o.lastOpenedAt !== 'number') return false
   if (typeof o.status !== 'string' || !STATUSES.has(o.status)) return false
+  if (o.allowedRoot !== undefined && (typeof o.allowedRoot !== 'string' || o.allowedRoot === ''))
+    return false
+  if (o.removeStartedAt !== undefined && typeof o.removeStartedAt !== 'number') return false
   return o.sessionId === undefined || typeof o.sessionId === 'string'
 }
 
@@ -235,6 +238,7 @@ export async function createWorktree(o: CreateWorktreeOptions): Promise<Worktree
     startRef: source,
     createdAt: now().getTime(),
     lastOpenedAt: now().getTime(),
+    allowedRoot,
     status: 'creating'
   }
   store.put(rec)
