@@ -259,7 +259,14 @@ async function dispatch(method: string, args: unknown[]): Promise<unknown> {
   await agentReady
   if (!manager) throw new Error('Agent is not running')
   const m = manager as unknown as Record<string, (...a: unknown[]) => unknown>
-  const result = await m[method](...args)
+  const loadingId = method === 'loadSession' && typeof args[0] === 'string' ? args[0] : null
+  if (loadingId) git?.beginLoad(loadingId) // replayed history must not bind PRs to today's branch
+  let result: unknown
+  try {
+    result = await m[method](...args)
+  } finally {
+    if (loadingId) git?.endLoad(loadingId)
+  }
   if ((method === 'newSession' || method === 'loadSession') && args.length > 0) {
     const sessionId = method === 'newSession' ? (result as SessionInit).sessionId : args[0]
     const cwd = method === 'newSession' ? args[0] : args[1]

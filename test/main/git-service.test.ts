@@ -404,6 +404,40 @@ describe('GitService PR binding', () => {
     expect((await svc.gitPr('s1', r.dir)).dirty).toBe(true)
   })
 
+  it('ignores events while a load is in flight, binds the same event after', async () => {
+    const { svc, file } = setup()
+    svc.beginLoad('s1')
+    svc.onManagerEvent(tool('gh pr create', `${URL12}\n`))
+    svc.onManagerEvent(text(`<pr-created>${URL12}</pr-created>`))
+    await new Promise((r) => setTimeout(r, 200))
+    expect(() => readFileSync(file, 'utf8')).toThrow()
+    svc.endLoad('s1')
+    svc.onManagerEvent(tool('gh pr create', `${URL12}\n`))
+    await vi.waitFor(() => expect(saved(file).sessions.s1?.prs).toHaveLength(1))
+  })
+
+  it('binds a tag at the start of a chunk longer than the tail, and never re-detects it', async () => {
+    const { svc, file, r } = setup()
+    r.git('checkout', '-q', '--detach') // the first bind attempt fails
+    svc.onManagerEvent(text(`<pr-created>${URL12}</pr-created>${'x'.repeat(2000)}`))
+    await new Promise((res) => setTimeout(res, 200))
+    r.git('checkout', '-q', 'feat')
+    svc.onManagerEvent(text('unrelated'))
+    await new Promise((res) => setTimeout(res, 200))
+    expect(() => readFileSync(file, 'utf8')).toThrow() // old tag was consumed, not retried
+    svc.onManagerEvent(text(`<pr-created>${URL12}</pr-created>${'y'.repeat(2000)}`))
+    await vi.waitFor(() => expect(saved(file).sessions.s1?.prs).toHaveLength(1))
+  })
+
+  it('binds only the last PR URL of a gh pr create output', async () => {
+    const { svc, file } = setup()
+    svc.onManagerEvent(
+      tool('gh pr create && gh pr list', `https://github.com/o/r/pull/2\n${URL12}\n`)
+    )
+    await vi.waitFor(() => expect(saved(file).sessions.s1?.prs).toHaveLength(1))
+    expect(saved(file).sessions.s1.prs[0]).toMatchObject({ number: 12 })
+  })
+
   it('onManagerEvent never throws on odd events', () => {
     const { svc } = setup()
     for (const e of [

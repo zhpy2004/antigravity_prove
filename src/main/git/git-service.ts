@@ -90,6 +90,8 @@ export class GitService {
   private textTail = new Map<string, string>()
   /** sessionId + toolCallId -> whether that call is `gh pr create` (the command may only be on one update). */
   private prCalls = new Map<string, boolean>()
+  /** Sessions whose history loadSession is replaying: those events are not new actions. */
+  private loading = new Set<string>()
 
   constructor(
     private readonly d: {
@@ -121,6 +123,16 @@ export class GitService {
     } catch {
       /* missing or corrupt: start empty; the file is only rewritten on the next change */
     }
+  }
+
+  beginLoad(sessionId: string): void {
+    this.loading.add(sessionId)
+    this.textTail.delete(sessionId)
+  }
+
+  endLoad(sessionId: string): void {
+    this.loading.delete(sessionId)
+    this.textTail.delete(sessionId)
   }
 
   noteSession(sessionId: string, cwd: string): void {
@@ -221,14 +233,20 @@ export class GitService {
   onManagerEvent(e: ManagerEvent): void {
     try {
       if (!e || e.type !== 'update' || !this.cwds.has(e.sessionId)) return
+      if (this.loading.has(e.sessionId)) return // history replay, not a new action
       const u = e.update as Record<string, unknown>
       const found: { url: string; number: number }[] = []
       if (u.sessionUpdate === 'agent_message_chunk') {
         const t = (u.content as { text?: unknown } | undefined)?.text
         if (typeof t !== 'string') return
-        const tail = ((this.textTail.get(e.sessionId) ?? '') + t).slice(-TAG_TAIL)
-        this.textTail.set(e.sessionId, tail)
-        for (const url of prCreatedTags(tail)) {
+        const buf = (this.textTail.get(e.sessionId) ?? '') + t
+        // Keep only what follows the last complete tag: processed tags are never seen again.
+        const end = buf.lastIndexOf('</pr-created>')
+        this.textTail.set(
+          e.sessionId,
+          (end >= 0 ? buf.slice(end + '</pr-created>'.length) : buf).slice(-TAG_TAIL)
+        )
+        for (const url of prCreatedTags(buf)) {
           const f = findPrUrls(url)[0]
           if (f) found.push({ url: f.url, number: f.number })
         }
@@ -241,8 +259,12 @@ export class GitService {
             this.prCalls.delete(this.prCalls.keys().next().value as string)
         }
         const output = (u.rawOutput as { output?: unknown } | undefined)?.output
-        if (id && this.prCalls.get(id) && typeof output === 'string')
-          for (const f of findPrUrls(output)) found.push({ url: f.url, number: f.number })
+        if (id && this.prCalls.get(id) && typeof output === 'string') {
+          // gh prints the created PR's URL last; earlier URLs (e.g. from `gh pr list`) are not ours.
+          const urls = findPrUrls(output)
+          const last = urls[urls.length - 1]
+          if (last) found.push({ url: last.url, number: last.number })
+        }
       }
       for (const f of found) void this.bindPr(e.sessionId, f.url, f.number).catch(() => {})
     } catch {
