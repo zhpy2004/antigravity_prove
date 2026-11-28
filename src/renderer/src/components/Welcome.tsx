@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
+import type { AppSettings } from '../../../shared/app-settings'
+import type { RepoState, BranchList, WorktreeStep } from '../../../shared/git-types'
 import type { AgyApi } from '../../../shared/ipc-contract'
 import { folderName, normalizeCwd } from '../../../shared/paths'
 import type { ConfigOption, SessionInit, SessionSummary } from '../../../shared/types'
@@ -13,6 +15,7 @@ import { MentionMenu } from './MentionMenu'
 import { useMention } from '../mention'
 import type { AgyCliResult } from '../../../shared/agy-cli-data'
 import { useI18n } from '../i18n'
+import { WorktreeControls, WorktreeProgress } from './WorktreeControls'
 
 const LAST_FOLDER = 'welcome.lastFolder'
 // Model before thinking level: the model decides which levels exist.
@@ -64,7 +67,8 @@ export function Welcome({
   onDefaultsChange,
   usage,
   commands = [],
-  imagesAllowed = true
+  imagesAllowed = true,
+  worktreePrefs = {}
 }: {
   api: AgyApi
   onCreated: (init: SessionInit, cwd: string) => void
@@ -80,6 +84,8 @@ export function Welcome({
   /** The last slash-command list a session received (no session exists here yet). */
   commands?: SlashCommand[]
   imagesAllowed?: boolean
+  /** Remembered Worktree switch per repo root (settings.git.worktreeByRepo). */
+  worktreePrefs?: Record<string, { on: boolean; source?: string }>
 }): React.JSX.Element {
   const [folder, setFolder] = useState<string | null>(
     () => initialFolder ?? readStorage(LAST_FOLDER)
@@ -112,6 +118,62 @@ export function Welcome({
       live = false
     }
   }, [api])
+
+  // Repo state of the chosen folder: the Worktree switch exists only for git repos.
+  const [infoFor, setInfoFor] = useState<{
+    folder: string
+    repo: RepoState
+    defaultBranch: string | null
+    branches: BranchList | null
+  } | null>(null)
+  useEffect(() => {
+    if (!folder) return
+    let live = true
+    api.repoInfo(folder).then(
+      (r) => live && setInfoFor({ ...r, folder }),
+      () => {} // not being able to read the repo just hides the switch
+    )
+    return () => {
+      live = false
+    }
+  }, [api, folder])
+  const info = infoFor && infoFor.folder === folder ? infoFor : null
+  const [localPrefs, setLocalPrefs] = useState<Record<string, { on: boolean; source?: string }>>({})
+  const repoRoot = info?.repo.kind === 'repo' ? info.repo.root : null
+  const pref = repoRoot ? (localPrefs[repoRoot] ?? worktreePrefs[repoRoot]) : undefined
+  const wtOn = !!pref?.on
+  const wtSource = pref?.source ?? info?.defaultBranch ?? info?.branches?.local[0] ?? ''
+  const savePref = (next: { on: boolean; source: string }): void => {
+    if (!repoRoot) return
+    setLocalPrefs((p) => ({ ...p, [repoRoot]: next }))
+    void api.updateSettings({
+      git: { worktreeByRepo: { [repoRoot]: next } }
+    } as unknown as Partial<AppSettings>)
+  }
+  // Progress of the worktree being created. Broadcasts carry only the worktree id, which
+  // this window learns from the first one (one create runs at a time from here).
+  const [wt, setWt] = useState<{
+    id: string | null
+    step: WorktreeStep | null
+    truncated: boolean
+  } | null>(null)
+  const wtRun = useRef<{ id: string | null; error?: string; stopped: boolean } | null>(null)
+  useEffect(
+    () =>
+      api.onHost((e) => {
+        const run = wtRun.current
+        if (e.type !== 'worktree' || !run) return
+        if (run.id === null) run.id = e.id
+        else if (run.id !== e.id) return
+        if (e.state === 'failed' && e.error) run.error = e.error
+        setWt((w) => ({
+          id: e.id,
+          step: e.step,
+          truncated: !!(w?.truncated || e.truncated)
+        }))
+      }),
+    [api]
+  )
 
   const applyFolder = (path: string): void => {
     setFolder(path)
@@ -155,7 +217,32 @@ export function Welcome({
     if (!cwd) return // picker cancelled: keep the draft
     setBusy(true)
     try {
-      const created = await api.newSession(cwd)
+      let sessionCwd = cwd
+      let worktreeId: string | null = null
+      if (wtOn && repoRoot) {
+        wtRun.current = { id: null, stopped: false }
+        setWt({ id: null, step: null, truncated: false })
+        try {
+          const made = await api.createWorktree({
+            folder: cwd,
+            sourceBranch: wtSource,
+            firstMessage: message
+          })
+          worktreeId = made.id
+          sessionCwd = made.cwd
+        } catch (e) {
+          const run = wtRun.current
+          if (!run?.stopped) {
+            setError(run?.error ?? (e instanceof Error ? e.message : String(e)))
+          }
+          return
+        } finally {
+          wtRun.current = null
+          setWt(null)
+        }
+      }
+      const created = await api.newSession(sessionCwd)
+      if (worktreeId) await api.attachWorktreeSession(worktreeId, created.sessionId)
       writeStorage(LAST_FOLDER, cwd)
       // Apply the chosen mode / model / thinking level before the first message.
       let options = created.configOptions
@@ -168,7 +255,7 @@ export function Welcome({
         const next = await api.setConfig(created.sessionId, id, want)
         options = next ?? options.map((x) => (x.id === id ? { ...x, currentValue: want } : x))
       }
-      onCreated({ ...created, configOptions: options }, cwd)
+      onCreated({ ...created, configOptions: options }, sessionCwd)
       setText('')
       att.clear()
       await (files.length
@@ -276,10 +363,34 @@ export function Welcome({
               }
             }}
           />
+          {wt && (
+            <WorktreeProgress
+              step={wt.step}
+              truncated={wt.truncated}
+              onStop={
+                wt.id
+                  ? () => {
+                      if (wtRun.current) wtRun.current.stopped = true
+                      void api.cancelWorktree(wt.id as string)
+                    }
+                  : undefined
+              }
+            />
+          )}
           {error && (
             <div className="composer-error" role="alert">
               {error}
             </div>
+          )}
+          {repoRoot && (
+            <WorktreeControls
+              branches={info?.branches ?? null}
+              on={wtOn}
+              source={wtSource}
+              disabled={busy}
+              onToggle={() => savePref({ on: !wtOn, source: wtSource })}
+              onSource={(source) => savePref({ on: wtOn, source })}
+            />
           )}
           <div className="composer-bar">
             <button

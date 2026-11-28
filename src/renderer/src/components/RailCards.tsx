@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { folderName } from '../../../shared/paths'
+import type { ChangesSummary } from '../../../shared/git-types'
 import type { SessionView, ToolKind } from '../../../shared/types'
 import { Icon } from './Icon'
 import { useI18n, type MessageKey } from '../i18n'
@@ -68,8 +69,24 @@ function CopyButton({ text, label }: { text: string; label: string }): React.JSX
   )
 }
 
+const sameDir = (a: string, b: string): boolean =>
+  a
+    .replace(/[\\/]+/g, '/')
+    .replace(/\/$/, '')
+    .toLowerCase() ===
+  b
+    .replace(/[\\/]+/g, '/')
+    .replace(/\/$/, '')
+    .toLowerCase()
+
 /** Where the session runs and what it runs with; values are agy's own (configOptions). */
-export function SessionCard({ view }: { view: SessionView }): React.JSX.Element {
+export function SessionCard({
+  view,
+  summary = null
+}: {
+  view: SessionView
+  summary?: ChangesSummary | null
+}): React.JSX.Element {
   const { t, optionName } = useI18n()
   const nameOf = (id: string): string | undefined => {
     const o = view.configOptions.find((x) => x.id === id)
@@ -79,6 +96,9 @@ export function SessionCard({ view }: { view: SessionView }): React.JSX.Element 
   const model = nameOf('model')
   const thought = nameOf('thought_level')
   const mode = nameOf('mode')
+  const repo = summary?.repo.kind === 'repo' ? summary.repo : null
+  // A linked worktree keeps its git dir in the main repo, not under its own root.
+  const isWorktree = !!repo && !sameDir(repo.commonDir, `${repo.root}/.git`)
   return (
     <RailCard title={t('session')}>
       <dl className="rail-facts">
@@ -91,6 +111,21 @@ export function SessionCard({ view }: { view: SessionView }): React.JSX.Element 
               </span>
               <CopyButton text={view.cwd} label={t('copyFolder')} />
             </dd>
+          </>
+        )}
+        {repo?.branch && (
+          <>
+            <dt>{t('branchLabel')}</dt>
+            <dd>
+              <span>{repo.branch}</span>
+              {isWorktree && <span className="fact-badge">{t('worktree')}</span>}
+            </dd>
+          </>
+        )}
+        {isWorktree && summary?.base && (
+          <>
+            <dt>{t('sourceBranch')}</dt>
+            <dd>{summary.base.branch}</dd>
           </>
         )}
         {model && (

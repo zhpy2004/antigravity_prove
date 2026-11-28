@@ -124,3 +124,55 @@ test('files card with nothing touched yet', () => {
   const card = screen.getByRole('region', { name: 'Files' })
   expect(within(card).getByText('No files touched yet')).toBeInTheDocument()
 })
+
+const repoSummary = (root: string, commonDir: string, branch: string, base?: string) =>
+  ({
+    repo: { kind: 'repo', root, commonDir, branch, head: 'abc' },
+    ...(base && {
+      base: {
+        branch: base,
+        ref: base,
+        mergeBase: null,
+        ahead: 0,
+        behind: 0,
+        unknown: false,
+        isDefault: true
+      }
+    }),
+    files: [],
+    additions: 0,
+    deletions: 0,
+    dirty: false
+  }) as never
+
+test('session card shows the current branch for a repo session', () => {
+  render(
+    <SessionRail
+      view={turn1View()}
+      api={fakeApi()}
+      summary={repoSummary('C:\\work\\proj', 'C:\\work\\proj\\.git', 'dev', 'main')}
+    />
+  )
+  const card = screen.getByRole('region', { name: 'Session' })
+  expect(within(card).getByText('dev')).toBeInTheDocument()
+  expect(within(card).queryByText('Worktree')).toBeNull()
+})
+
+test('session card marks a worktree session and shows its source branch', () => {
+  render(
+    <SessionRail
+      view={turn1View()}
+      api={fakeApi()}
+      summary={repoSummary(
+        'C:\\work\\proj\\.agy\\worktrees\\x',
+        'C:\\work\\proj\\.git',
+        'agy/x',
+        'main'
+      )}
+    />
+  )
+  const card = screen.getByRole('region', { name: 'Session' })
+  expect(within(card).getByText('agy/x')).toBeInTheDocument()
+  expect(within(card).getByText('Worktree')).toBeInTheDocument()
+  expect(within(card).getByText('main')).toBeInTheDocument()
+})

@@ -27,7 +27,9 @@ function buildSections(sessions: SessionSummary[], t: Translate): Section[] {
   const groups = new Map<string, { path: string; list: SessionSummary[] }>()
   const loose: SessionSummary[] = []
   for (const raw of sessions) {
-    const s = raw.cwd ? { ...raw, cwd: normalizeCwd(raw.cwd) } : raw
+    // A worktree session sits with the folder it was made from.
+    const home = raw.originFolder ?? raw.cwd
+    const s = home ? { ...raw, cwd: normalizeCwd(home) } : raw
     // Desktop conversations outside any project go last, under "Conversations".
     if (s.inProject === false) {
       loose.push(s)
@@ -116,6 +118,19 @@ function SessionMenu({
   )
 }
 
+/** Branch of a worktree session, or the note that its worktree was removed. */
+function WorktreeLabel({ s }: { s: SessionSummary }): React.JSX.Element | null {
+  const { t } = useI18n()
+  if (s.worktree === 'removed') return <span className="item-cleaned">{t('worktreeCleaned')}</span>
+  if (!s.branch) return null
+  return (
+    <span className="item-branch" title={s.branch}>
+      <Icon name="branch" size={11} />
+      {s.branch}
+    </span>
+  )
+}
+
 export function Sidebar({
   api,
   activeId,
@@ -182,6 +197,8 @@ export function Sidebar({
       if (seq !== listSeq.current) return
       setError(e instanceof Error ? e.message : String(e))
     }
+    // Every accepted response ends the initial "Loading…", even if it overtook the first one.
+    setLoaded(true)
   }, [api])
 
   // Subscribe-style effect with a cancel flag (state is only set after the await).
@@ -450,6 +467,7 @@ export function Sidebar({
                           <span className="item-status" aria-hidden="true" />
                         )}
                         <span className="item-title">{s.title || s.sessionId.slice(0, 8)}</span>
+                        <WorktreeLabel s={s} />
                         {s.updatedAt && (
                           <span className="item-time">
                             {relativeTime(s.updatedAt, Date.now(), lang)}

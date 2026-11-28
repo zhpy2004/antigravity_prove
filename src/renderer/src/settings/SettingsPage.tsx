@@ -87,7 +87,9 @@ export function SettingsPage({
           role="tabpanel"
           aria-labelledby={`settings-tab-${section}`}
         >
-          {section === 'general' && <GeneralSection host={host} configOptions={configOptions} />}
+          {section === 'general' && (
+            <GeneralSection host={host} configOptions={configOptions} api={api} />
+          )}
           {section === 'account' && (
             <AccountSection
               key={loginRequest}

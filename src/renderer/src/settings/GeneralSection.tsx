@@ -1,7 +1,9 @@
 import type { AppSettings } from '../../../shared/app-settings'
 import type { ConfigOption } from '../../../shared/types'
 import type { HostState } from '../host-store'
+import type { AgyApi } from '../../../shared/ipc-contract'
 import { useI18n, type MessageKey } from '../i18n'
+import { GitSection } from './GitSection'
 
 function Select<T extends string>({
   label,
@@ -32,9 +34,11 @@ function Select<T extends string>({
 /** The app's own preferences. Saved at once; nothing here touches agy's settings. */
 export function GeneralSection({
   host,
-  configOptions
+  configOptions,
+  api
 }: {
   host: HostState
+  api: AgyApi
   configOptions: ConfigOption[]
 }): React.JSX.Element {
   const { t, optionName } = useI18n()
@@ -120,6 +124,8 @@ export function GeneralSection({
           <span>{t(label)}</span>
         </label>
       ))}
+
+      <GitSection host={host} api={api} />
     </div>
   )
 }
