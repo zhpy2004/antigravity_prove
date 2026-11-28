@@ -1,12 +1,18 @@
 import { randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync } from 'node:fs'
-import { basename, join, resolve } from 'node:path'
+import { basename, dirname, join, resolve } from 'node:path'
 import type { HostBroadcast } from '../../shared/ipc-contract'
 import type { BranchList, RepoState, WorktreeRecord, WorktreeStep } from '../../shared/git-types'
 import { countPorcelainZ, gcDecision, statusFingerprint } from '../../shared/worktree-gc'
 import { defaultBranch, listBranches, repoState } from './repo-info'
 import { GitError, runGit } from './run-git'
-import { deleteBranchIfSafe, pathKey, removeWorktree, strictlyInside } from './safe-remove'
+import {
+  deleteBranchIfSafe,
+  pathKey,
+  removeTreeNoFollow,
+  removeWorktree,
+  strictlyInside
+} from './safe-remove'
 import { createWorktree, type WorktreeStore } from './worktree'
 
 /** IPC methods served by WorktreeService (see index.ts dispatch). */
@@ -64,6 +70,8 @@ export class WorktreeService {
   /** Cancels that arrived before their create registered (consumed by that create). */
   private earlyCancels = new Set<string>()
   private gcBusy = false
+  /** Records whose removal is running right now in this process. */
+  private removing = new Set<string>()
   private gcFirst: ReturnType<typeof setTimeout> | null = null
   private gcEvery: ReturnType<typeof setInterval> | null = null
 
@@ -196,7 +204,7 @@ export class WorktreeService {
   assertNotRemoving(sessionId: string, cwd?: string): void {
     const rec =
       this.d.store.bySession(sessionId) ?? (cwd === undefined ? undefined : this.d.store.byCwd(cwd))
-    if (rec && rec.status === 'removing')
+    if (rec && this.removing.has(rec.id))
       throw new Error(
         "This session's worktree is being cleaned up / 这个会话的 worktree 正在被清理"
       )
@@ -268,9 +276,20 @@ export class WorktreeService {
     this.gcEvery = null
   }
 
-  /** The root recorded at creation; records from before that fall back to the current settings. */
+  /**
+   * The root recorded at creation, if it is plausible for this record (the worktree sits directly
+   * in it, and it is `<repo>/.agy/worktrees` or `<customRoot>/<repoName>`); otherwise, and for
+   * records from before it was recorded, the roots the current settings give.
+   */
   private allowedRoots(rec: WorktreeRecord): string[] {
-    if (rec.allowedRoot) return [rec.allowedRoot]
+    const root = rec.allowedRoot
+    if (
+      root &&
+      pathKey(dirname(rec.path)) === pathKey(root) &&
+      (pathKey(root) === pathKey(join(rec.repoRoot, '.agy', 'worktrees')) ||
+        basename(root).toLowerCase() === basename(rec.repoRoot).toLowerCase())
+    )
+      return [root]
     const roots = [join(rec.repoRoot, '.agy', 'worktrees')]
     const custom = this.d.settings().worktreeRoot
     if (custom) roots.push(join(resolve(custom), basename(rec.repoRoot)))
@@ -313,8 +332,8 @@ export class WorktreeService {
     const open = this.inUse(rec)
     const archivedAt = rec.sessionId === undefined ? undefined : this.d.archivedAt?.(rec.sessionId)
     if (rec.status === 'removing' && rec.removeStartedAt !== undefined) {
-      // Approved earlier; only a session that is open or no longer archived stops it.
-      return rec.sessionId === undefined ? !open : !open && archivedAt !== undefined
+      // Deletion already began, so the folder is broken: finish it unless the session is open.
+      return !open
     }
     const nested = this.d.store
       .all()
@@ -341,11 +360,16 @@ export class WorktreeService {
   /** true when the record became `removed`. */
   private async collect(listed: WorktreeRecord, now: number): Promise<boolean> {
     if (this.running.has(listed.id)) return false
-    const rec = this.d.store.byId(listed.id)
+    let rec = this.d.store.byId(listed.id)
     if (!rec) return false
+    if (rec.status === 'removing' && rec.removeStartedAt === undefined) {
+      // Marked but nothing was deleted (a crash): back to ready, judged in full below.
+      this.d.store.patch(rec.id, { status: 'ready' })
+      rec = this.d.store.byId(rec.id)!
+    }
     const approved = rec.status === 'removing' && rec.removeStartedAt !== undefined
-    // Crash leftovers (`creating` / `removing`, never approved) are judged like `ready`, once 24 h old.
-    const stuck = rec.status === 'creating' || (rec.status === 'removing' && !approved)
+    // A crash leftover `creating` is judged like `ready`, once 24 h old.
+    const stuck = rec.status === 'creating'
     if (stuck && now - rec.createdAt < LEFTOVER_MS) return false
     if (rec.status !== 'ready' && !stuck && !approved) return false
 
@@ -368,35 +392,44 @@ export class WorktreeService {
   }
 
   private async removeRecorded(rec: WorktreeRecord, now: number): Promise<boolean> {
-    // From here on a new open or unarchive is refused (see assertNotRemoving).
-    this.d.store.patch(rec.id, { status: 'removing' })
-    let result: 'removed' | 'busy' | 'nested' | 'denied' = 'denied'
+    // While this runs, a new open or unarchive is refused (see assertNotRemoving).
+    this.removing.add(rec.id)
     try {
-      result = await (this.d.remove ?? removeWorktree)(
-        { ...rec, status: 'removing' },
-        { allowedRoots: this.allowedRoots(rec) }
-      )
-    } catch {
-      /* denied or unexpected: nothing was deleted */
+      this.d.store.patch(rec.id, { status: 'removing' })
+      let began = false
+      let result: 'removed' | 'busy' | 'nested' | 'denied' = 'denied'
+      try {
+        result = await (this.d.remove ?? removeWorktree)(
+          { ...rec, status: 'removing' },
+          {
+            allowedRoots: this.allowedRoots(rec),
+            // Recorded right before the first file goes: from then on the folder is broken.
+            removeTree: async (dir) => {
+              this.d.store.patch(rec.id, { removeStartedAt: now })
+              began = true
+              await removeTreeNoFollow(dir)
+            }
+          }
+        )
+      } catch {
+        /* denied or unexpected */
+      }
+      if (result !== 'removed') {
+        if (began || rec.removeStartedAt !== undefined)
+          // Deletion began: keep going on later runs, without re-reading the changes.
+          this.d.store.patch(rec.id, { status: 'removing' })
+        else this.d.store.patch(rec.id, { status: rec.status })
+        return false
+      }
+      try {
+        await deleteBranchIfSafe(rec.repoRoot, rec.branch)
+      } catch {
+        /* the branch stays; the worktree is gone either way */
+      }
+      this.d.store.patch(rec.id, { status: 'removed' })
+      return true
+    } finally {
+      this.removing.delete(rec.id)
     }
-    if (result === 'busy') {
-      // Deletion may have begun: keep going on later runs without re-reading the changes.
-      this.d.store.patch(rec.id, {
-        status: 'removing',
-        removeStartedAt: rec.removeStartedAt ?? now
-      })
-      return false
-    }
-    if (result !== 'removed') {
-      this.d.store.patch(rec.id, { status: rec.status, removeStartedAt: rec.removeStartedAt })
-      return false
-    }
-    try {
-      await deleteBranchIfSafe(rec.repoRoot, rec.branch)
-    } catch {
-      /* the branch stays; the worktree is gone either way */
-    }
-    this.d.store.patch(rec.id, { status: 'removed' })
-    return true
   }
 }

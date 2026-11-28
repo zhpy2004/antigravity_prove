@@ -30,6 +30,28 @@ afterEach(() => {
 })
 
 describe('runGit', () => {
+  it('drops variables that would redirect git to another repository', async () => {
+    const keys = [
+      'GIT_DIR',
+      'GIT_WORK_TREE',
+      'GIT_INDEX_FILE',
+      'GIT_COMMON_DIR',
+      'GIT_OBJECT_DIRECTORY'
+    ]
+    for (const k of keys) process.env[k] = '/elsewhere'
+    try {
+      const { calls, fn } = okExec('')
+      __setExec(fn)
+      await runGit('/repo', ['status'])
+      await runGitWrite('/repo', 'worktree-prune', [])
+      expect(calls).toHaveLength(2)
+      for (const c of calls) for (const k of keys) expect(c.opts.env).not.toHaveProperty(k)
+      expect(calls[0].opts.env.GIT_TERMINAL_PROMPT).toBe('0')
+    } finally {
+      for (const k of keys) delete process.env[k]
+    }
+  })
+
   it('allows status with --untracked-files=all', async () => {
     const { calls, fn } = okExec('')
     __setExec(fn)

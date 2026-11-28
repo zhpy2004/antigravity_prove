@@ -142,3 +142,21 @@ test('ArchivedSessions: a failed write throws and leaves memory unchanged', () =
   expect(() => b.delete('s1')).toThrow()
   expect(b.get('s1')).toBe(1)
 })
+
+test('a removal that already began reports the worktree as cleaned up', () => {
+  const wt = {
+    originFolder: 'E:/proj',
+    branch: 'feat',
+    sourceBranch: 'main',
+    status: 'removing',
+    removeStartedAt: 5
+  } as WorktreeRecord
+  const pending = { ...wt, removeStartedAt: undefined } as WorktreeRecord
+  const out = (w: WorktreeRecord): string | undefined =>
+    annotateSessions([{ sessionId: 'a', cwd: 'E:/wt' }], {
+      archived: new Map(),
+      worktreeOf: () => w
+    })[0].worktree
+  expect(out(wt)).toBe('removed')
+  expect(out(pending)).toBe('ready')
+})

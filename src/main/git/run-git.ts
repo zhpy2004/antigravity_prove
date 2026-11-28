@@ -68,6 +68,21 @@ const GIT_ENV = {
   GIT_OPTIONAL_LOCKS: '0'
 }
 
+/** Variables that would point every call at another repository. */
+const REDIRECTING = new Set([
+  'GIT_DIR',
+  'GIT_WORK_TREE',
+  'GIT_INDEX_FILE',
+  'GIT_COMMON_DIR',
+  'GIT_OBJECT_DIRECTORY'
+])
+
+function gitEnv(): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = { ...process.env, ...GIT_ENV }
+  for (const k of Object.keys(env)) if (REDIRECTING.has(k.toUpperCase())) delete env[k]
+  return env
+}
+
 const READ_COMMANDS = new Set([
   'rev-parse',
   'symbolic-ref',
@@ -163,7 +178,7 @@ function spawnGit(
         {
           // Started outside the project so a git.exe planted in it cannot run first.
           cwd: tmpdir(),
-          env: { ...process.env, ...GIT_ENV },
+          env: gitEnv(),
           windowsHide: true,
           maxBuffer: MAX_BUFFER,
           timeout: timeoutMs,
@@ -280,7 +295,7 @@ export function gitVersionOk(): Promise<boolean> {
         ['--version'],
         {
           cwd: tmpdir(),
-          env: { ...process.env, ...GIT_ENV },
+          env: gitEnv(),
           windowsHide: true,
           maxBuffer: MAX_BUFFER,
           timeout: READ_TIMEOUT_MS

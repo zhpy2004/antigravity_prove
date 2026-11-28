@@ -90,7 +90,10 @@ export function annotateSessions(
       out.originFolder = wt.originFolder
       out.branch = wt.branch
       out.sourceBranch = wt.sourceBranch
-      out.worktree = wt.status === 'removed' ? 'removed' : 'ready'
+      // A removal that already began leaves a broken folder: shown as cleaned up.
+      const gone =
+        wt.status === 'removed' || (wt.status === 'removing' && wt.removeStartedAt !== undefined)
+      out.worktree = gone ? 'removed' : 'ready'
     }
     return out
   })

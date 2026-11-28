@@ -162,7 +162,7 @@ describe('gc', () => {
     expect(store.byId(rec.id)?.status).toBe('removed')
   })
 
-  it('busy removal keeps going later without re-reading the changes', async () => {
+  it('a busy that happened before any deletion restores the status and re-reads the changes next time', async () => {
     const remove = vi.fn<typeof removeWorktree>().mockResolvedValueOnce('busy')
     remove.mockImplementation((...a) => removeWorktree(...a))
     let statusCalls = 0
@@ -172,40 +172,114 @@ describe('gc', () => {
     }
     const { svc, archive, rec, store } = await setup({ remove, git })
     await archive.archiveSession('sess-1')
-    const before = statusCalls
+    await svc.runGc(1000 + 31 * DAY)
+    expect(store.byId(rec.id)?.status).toBe('ready')
+    expect(store.byId(rec.id)?.removeStartedAt).toBeUndefined()
+    const afterFirst = statusCalls
+    // the user changes a file in the retry window: the next run reads again and keeps it
+    fs.writeFileSync(join(rec.path, 'a.txt'), 'edited outside the app\n')
+    await svc.runGc(1000 + 31 * DAY + 6 * 3600_000)
+    expect(statusCalls).toBeGreaterThan(afterFirst)
+    expect(store.byId(rec.id)?.status).toBe('ready')
+    expect(fs.existsSync(rec.path)).toBe(true)
+  })
+
+  it('a busy after deletion began keeps going later, without re-reading, even if unarchived', async () => {
+    let first = true
+    const remove = vi.fn<typeof removeWorktree>(async (r, opts) => {
+      if (first) {
+        first = false
+        await opts.removeTree!(r.path) // really deletes, then reports busy
+        return 'busy'
+      }
+      return removeWorktree(r, opts)
+    })
+    let statusCalls = 0
+    const git: typeof runGit = (cwd, args, o) => {
+      if (args[0] === 'status') statusCalls++
+      return runGit(cwd, args, o)
+    }
+    const { svc, archive, rec, store } = await setup({ remove, git })
+    await archive.archiveSession('sess-1')
     await svc.runGc(1000 + 31 * DAY)
     expect(store.byId(rec.id)?.status).toBe('removing')
     expect(store.byId(rec.id)?.removeStartedAt).toBe(1000 + 31 * DAY)
-    expect(fs.existsSync(rec.path)).toBe(true)
     const afterFirst = statusCalls
-    expect(afterFirst).toBeGreaterThan(before)
+    await archive.unarchiveSession('sess-1') // not refused: nothing is running now
     await svc.runGc(1000 + 31 * DAY + 6 * 3600_000)
     expect(store.byId(rec.id)?.status).toBe('removed')
     expect(statusCalls).toBe(afterFirst)
-    expect(remove).toHaveBeenCalledTimes(2)
   })
 
-  it('a removal in progress stops if the session is open or was unarchived', async () => {
+  it('a removal that began waits while the session is open', async () => {
     const open = new Set<string>()
-    const remove = vi.fn<typeof removeWorktree>().mockResolvedValue('busy')
+    const remove = vi.fn<typeof removeWorktree>(async (r, opts) => {
+      await opts.removeTree!(r.path)
+      return 'busy'
+    })
     const { svc, archive, rec, store } = await setup({ remove, open })
     await archive.archiveSession('sess-1')
     await svc.runGc(1000 + 31 * DAY)
-    expect(store.byId(rec.id)?.status).toBe('removing')
     open.add('sess-1')
     await svc.runGc(1000 + 32 * DAY)
     expect(remove).toHaveBeenCalledTimes(1)
+    expect(store.byId(rec.id)?.status).toBe('removing')
   })
 
-  it('opening or unarchiving a session whose worktree is being removed is refused', async () => {
-    const remove = vi.fn<typeof removeWorktree>().mockResolvedValue('busy')
-    const { svc, archive, archived, rec } = await setup({ remove })
+  it('load and unarchive are refused only while a removal is actually running', async () => {
+    let during: Array<unknown> = []
+    const holder: { svc?: WorktreeService; archive?: SessionArchive } = {}
+    const remove = vi.fn<typeof removeWorktree>(async (r, opts) => {
+      const tryIt = (f: () => unknown): unknown => {
+        try {
+          f()
+          return 'allowed'
+        } catch (e) {
+          return (e as Error).message
+        }
+      }
+      during = [tryIt(() => holder.svc!.assertNotRemoving('sess-1', r.cwd))]
+      await expect(holder.archive!.unarchiveSession('sess-1')).rejects.toThrow(/being cleaned up/)
+      return removeWorktree(r, opts)
+    })
+    const { svc, archive, rec, archived } = await setup({ remove })
+    holder.svc = svc
+    holder.archive = archive
     await archive.archiveSession('sess-1')
     await svc.runGc(1000 + 31 * DAY)
-    expect(() => svc.assertNotRemoving('sess-1', rec.cwd)).toThrow(/being cleaned up/)
-    expect(() => svc.assertNotRemoving('other', rec.cwd)).toThrow(/being cleaned up/)
-    await expect(archive.unarchiveSession('sess-1')).rejects.toThrow(/being cleaned up/)
+    expect(String(during[0])).toMatch(/being cleaned up/)
     expect(archived.get('sess-1')).toBe(1000)
+    expect(() => svc.assertNotRemoving('sess-1', rec.cwd)).not.toThrow()
+  })
+
+  it('a record left in removing without a start mark is judged again in full', async () => {
+    const { svc, archive, rec, store } = await setup()
+    await archive.archiveSession('sess-1')
+    store.patch(rec.id, { status: 'removing' })
+    fs.writeFileSync(join(rec.path, 'a.txt'), 'dirty\n')
+    await svc.runGc(1000 + 31 * DAY)
+    expect(store.byId(rec.id)?.status).toBe('ready')
+    expect(fs.existsSync(rec.path)).toBe(true)
+    fs.writeFileSync(join(rec.path, 'a.txt'), 'line 1\n')
+    store.patch(rec.id, { status: 'removing' })
+    await svc.runGc(1000 + 31 * DAY)
+    expect(store.byId(rec.id)?.status).toBe('removed')
+  })
+
+  it('a recorded allowed root that does not fit the record is ignored', async () => {
+    const seen: string[][] = []
+    const remove = vi.fn<typeof removeWorktree>(async (_r, opts) => {
+      seen.push(opts.allowedRoots)
+      return 'nested'
+    })
+    const { r, svc, archive, rec, store } = await setup({ remove })
+    await archive.archiveSession('sess-1')
+    await svc.runGc(1000 + 31 * DAY)
+    expect(seen[0]).toEqual([rec.allowedRoot])
+    // tampered: the root claimed is a broad folder, not the worktree's own parent
+    store.patch(rec.id, { allowedRoot: tmp() })
+    await svc.runGc(1000 + 31 * DAY)
+    expect(seen[1]).toEqual([join(r.dir, '.agy', 'worktrees')])
   })
 
   it('a session opened or unarchived while the status is being read is not removed', async () => {
