@@ -183,6 +183,8 @@ export function Sidebar({
   const [dirty, setDirty] = useState<{
     s: SessionSummary
     files: number
+    /** What the dialog showed: "Archive anyway" confirms exactly this state. */
+    fingerprint: string | null
     opener: HTMLElement | null
   } | null>(null)
   const [menu, setMenu] = useState<{
@@ -256,16 +258,16 @@ export function Sidebar({
   const archive = async (
     s: SessionSummary,
     opener: HTMLElement | null,
-    force = false
+    force?: { fingerprint: string | null }
   ): Promise<void> => {
     setMenu(null)
     try {
       const r = force
-        ? await api.archiveSession(s.sessionId, { force: true })
+        ? await api.archiveSession(s.sessionId, { force: true, fingerprint: force.fingerprint })
         : await api.archiveSession(s.sessionId)
       if (!r.ok) {
         if (r.reason === 'dirty') {
-          setDirty({ s, files: r.files, opener })
+          setDirty({ s, files: r.files, fingerprint: r.fingerprint, opener })
         } else {
           if (r.reason === 'running') setError(t('archiveRunning'))
           opener?.focus()
@@ -435,7 +437,7 @@ export function Sidebar({
           onConfirm={() => {
             const d = dirty
             setDirty(null)
-            void archive(d.s, d.opener, true)
+            void archive(d.s, d.opener, { fingerprint: d.fingerprint })
           }}
         />
       )}

@@ -146,7 +146,12 @@ test('a refused archive returns focus to the opener', async () => {
 
 test('a dirty worktree asks first; Archive anyway archives with force, Cancel does nothing', async () => {
   const { api } = setup([LIVE])
-  api.archiveSession.mockResolvedValueOnce({ ok: false, reason: 'dirty', files: 1 })
+  api.archiveSession.mockResolvedValueOnce({
+    ok: false,
+    reason: 'dirty',
+    files: 1,
+    fingerprint: 'fp1'
+  })
   await userEvent.pointer({ keys: '[MouseRight]', target: await screen.findByText('Alpha') })
   await userEvent.click(screen.getByRole('menuitem', { name: /Archive/ }))
   const dialog = await screen.findByRole('dialog')
@@ -157,20 +162,30 @@ test('a dirty worktree asks first; Archive anyway archives with force, Cancel do
   expect(screen.queryByRole('dialog')).toBeNull()
   expect(api.archiveSession).toHaveBeenCalledTimes(1)
 
-  api.archiveSession.mockResolvedValueOnce({ ok: false, reason: 'dirty', files: 1 })
+  api.archiveSession.mockResolvedValueOnce({
+    ok: false,
+    reason: 'dirty',
+    files: 1,
+    fingerprint: 'fp1'
+  })
   await userEvent.click((await screen.findAllByRole('button', { name: 'Session actions' }))[0])
   await userEvent.click(screen.getByRole('menuitem', { name: /Archive/ }))
   await userEvent.click(
     within(await screen.findByRole('dialog')).getByRole('button', { name: 'Archive anyway' })
   )
-  expect(api.archiveSession).toHaveBeenLastCalledWith('a', { force: true })
+  expect(api.archiveSession).toHaveBeenLastCalledWith('a', { force: true, fingerprint: 'fp1' })
   expect(screen.queryByRole('dialog')).toBeNull()
 })
 
 test('the dirty dialog pluralises and explains an unreadable worktree', async () => {
   const { api } = setup([LIVE])
   const ask = async (files: number): Promise<HTMLElement> => {
-    api.archiveSession.mockResolvedValueOnce({ ok: false, reason: 'dirty', files })
+    api.archiveSession.mockResolvedValueOnce({
+      ok: false,
+      reason: 'dirty',
+      files,
+      fingerprint: 'fp1'
+    })
     await userEvent.pointer({ keys: '[MouseRight]', target: await screen.findByText('Alpha') })
     await userEvent.click(screen.getByRole('menuitem', { name: /Archive/ }))
     return screen.findByRole('dialog')

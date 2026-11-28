@@ -218,9 +218,11 @@ export interface AgyApi {
    */
   archiveSession(
     sessionId: string,
-    o?: { force?: boolean }
+    o?: { force?: boolean; fingerprint?: string | null }
   ): Promise<
-    { ok: true } | { ok: false; reason: 'running' } | { ok: false; reason: 'dirty'; files: number }
+    | { ok: true }
+    | { ok: false; reason: 'running' }
+    | { ok: false; reason: 'dirty'; files: number; fingerprint: string | null }
   >
   unarchiveSession(sessionId: string): Promise<void>
   /** Repo state of a folder plus its branches (`branches` is null when it is not a repo). */

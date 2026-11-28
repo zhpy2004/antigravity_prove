@@ -89,12 +89,32 @@ describe('archive checks', () => {
     expect(await archive.archiveSession('sess-1')).toEqual({
       ok: false,
       reason: 'dirty',
-      files: 1
+      files: 1,
+      fingerprint: expect.any(String)
     })
     expect(archived.get('sess-1')).toBeUndefined()
     expect(await archive.archiveSession('sess-1', { force: true })).toEqual({ ok: true })
     expect(archived.get('sess-1')).toBe(1000)
     expect(store.byId(rec.id)?.archiveConfirmedDirty).toBeTruthy()
+  })
+
+  it('Archive anyway confirms what the dialog showed: changed since, it asks again', async () => {
+    const { archive, rec, archived } = await setup()
+    fs.writeFileSync(join(rec.path, 'a.txt'), 'changed\n')
+    const first = await archive.archiveSession('sess-1')
+    if (first.ok || first.reason !== 'dirty') throw new Error('expected dirty')
+    fs.writeFileSync(join(rec.path, 'b.txt'), 'new work\n') // more changes after the dialog
+    const second = await archive.archiveSession('sess-1', {
+      force: true,
+      fingerprint: first.fingerprint
+    })
+    expect(second).toMatchObject({ ok: false, reason: 'dirty', files: 2 })
+    expect(archived.get('sess-1')).toBeUndefined()
+    const again = second as { fingerprint: string | null }
+    expect(
+      await archive.archiveSession('sess-1', { force: true, fingerprint: again.fingerprint })
+    ).toEqual({ ok: true })
+    expect(archived.get('sess-1')).toBe(1000)
   })
 
   it('a clean worktree archives without force', async () => {
@@ -401,7 +421,8 @@ describe('gc', () => {
     expect(await archive.archiveSession('sess-1')).toEqual({
       ok: false,
       reason: 'dirty',
-      files: -1
+      files: -1,
+      fingerprint: expect.any(String)
     })
     expect(await archive.archiveSession('sess-1', { force: true })).toEqual({ ok: true })
     await svc.runGc(1000 + 40 * DAY)
@@ -427,7 +448,8 @@ describe('gc', () => {
     expect(await archive.archiveSession('sess-1')).toEqual({
       ok: false,
       reason: 'dirty',
-      files: 1
+      files: 1,
+      fingerprint: expect.any(String)
     })
   })
 

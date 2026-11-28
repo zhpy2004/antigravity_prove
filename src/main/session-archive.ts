@@ -30,15 +30,20 @@ export class SessionArchive {
 
   async archiveSession(
     sessionId: string,
-    o: { force?: boolean } = {}
+    o: { force?: boolean; fingerprint?: string | null } = {}
   ): Promise<
-    { ok: true } | { ok: false; reason: 'running' } | { ok: false; reason: 'dirty'; files: number }
+    | { ok: true }
+    | { ok: false; reason: 'running' }
+    | { ok: false; reason: 'dirty'; files: number; fingerprint: string | null }
   > {
     assertId(sessionId)
     if (this.deps.manager()?.isRunning(sessionId)) return { ok: false, reason: 'running' }
     const check = (await this.deps.worktrees?.archiveCheck(sessionId)) ?? null
     const dirty = check !== null && check.dirty !== 0 // -1: could not be read
-    if (dirty && o?.force !== true) return { ok: false, reason: 'dirty', files: check.dirty }
+    // The user confirmed what the dialog showed: if the changes moved on since, ask again.
+    const moved = o?.fingerprint !== undefined && o.fingerprint !== check?.fingerprint
+    if (dirty && (o?.force !== true || moved))
+      return { ok: false, reason: 'dirty', files: check.dirty, fingerprint: check.fingerprint }
     const at = (this.deps.now ?? Date.now)()
     this.deps.store.set(sessionId, at)
     this.deps.worktrees?.recordArchive(sessionId, at, dirty ? check.fingerprint : null)
