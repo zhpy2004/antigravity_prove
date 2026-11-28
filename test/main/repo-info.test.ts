@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process'
 import { mkdtempSync, realpathSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -27,6 +28,13 @@ describe('repoState', () => {
     dirs.push(d)
     expect(await repoState(d)).toEqual({ kind: 'not_repo' })
     expect(await repoState(join(d, 'missing'))).toEqual({ kind: 'not_repo' })
+  })
+
+  it('a bare repo is not_repo', async () => {
+    const d = realpathSync.native(mkdtempSync(join(tmpdir(), 'agy-bare-')))
+    dirs.push(d)
+    execFileSync('git', ['init', '-q', '--bare'], { cwd: d, windowsHide: true })
+    expect(await repoState(d)).toEqual({ kind: 'not_repo' })
   })
 
   it('repo with a branch', async () => {

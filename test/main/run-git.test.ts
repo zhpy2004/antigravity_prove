@@ -1,3 +1,4 @@
+import { tmpdir } from 'node:os'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   __setExec,
@@ -35,8 +36,15 @@ describe('runGit', () => {
     expect(await runGit('/repo', ['status', '--porcelain'])).toBe('ok')
     expect(calls).toHaveLength(1)
     expect(calls[0].cmd).toBe('git')
-    expect(calls[0].args).toEqual(['-c', 'core.quotepath=false', 'status', '--porcelain'])
-    expect(calls[0].opts.cwd).toBe('/repo')
+    expect(calls[0].args).toEqual([
+      '-C',
+      '/repo',
+      '-c',
+      'core.quotepath=false',
+      'status',
+      '--porcelain'
+    ])
+    expect(calls[0].opts.cwd).toBe(tmpdir())
     expect(calls[0].opts.windowsHide).toBe(true)
     expect(calls[0].opts.maxBuffer).toBe(32 * 1024 * 1024)
     expect(calls[0].opts).not.toHaveProperty('shell')
@@ -61,6 +69,11 @@ describe('runGit', () => {
       ['remote', 'add', 'o', 'u'],
       ['diff', '--output=/tmp/x'],
       ['symbolic-ref', 'HEAD', 'refs/heads/x'],
+      ['symbolic-ref', '-d', 'refs/remotes/origin/HEAD'],
+      ['log', '--output=x'],
+      ['show', '--output', 'x'],
+      ['remote', 'remove', 'o'],
+      ['config', '--get-all', 'x'],
       []
     ]) {
       await expect(runGit('/repo', args)).rejects.toMatchObject({
@@ -114,6 +127,8 @@ describe('runGitWrite', () => {
     __setExec(fn)
     await runGitWrite('/wt', 'checkout', ['main'], { config: { 'core.hooksPath': '/empty' } })
     expect(calls[0].args).toEqual([
+      '-C',
+      '/wt',
       '-c',
       'core.quotepath=false',
       '-c',
@@ -128,8 +143,8 @@ describe('runGitWrite', () => {
     __setExec(fn)
     await runGitWrite('/r', 'worktree-add', ['-b', 'x', '/p'])
     await runGitWrite('/r', 'branch-delete', ['x'])
-    expect(calls[0].args.slice(2)).toEqual(['worktree', 'add', '-b', 'x', '/p'])
-    expect(calls[1].args.slice(2)).toEqual(['branch', '-d', 'x'])
+    expect(calls[0].args.slice(4)).toEqual(['worktree', 'add', '-b', 'x', '/p'])
+    expect(calls[1].args.slice(4)).toEqual(['branch', '-d', 'x'])
   })
 
   it('gives worktree add and checkout 120 s, others 15 s', async () => {

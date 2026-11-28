@@ -116,7 +116,7 @@ function spawnGit(
   timeoutMs: number,
   o: { input?: string; signal?: AbortSignal } = {}
 ): Promise<string> {
-  const full = ['-c', 'core.quotepath=false']
+  const full = ['-C', cwd, '-c', 'core.quotepath=false']
   for (const [k, v] of Object.entries(config ?? {})) full.push('-c', `${k}=${v}`)
   full.push(...args)
   return new Promise<string>((resolve, reject) => {
@@ -143,7 +143,8 @@ function spawnGit(
         'git',
         full,
         {
-          cwd,
+          // Started outside the project so a git.exe planted in it cannot run first.
+          cwd: tmpdir(),
           env: { ...process.env, ...GIT_ENV },
           windowsHide: true,
           maxBuffer: MAX_BUFFER,
