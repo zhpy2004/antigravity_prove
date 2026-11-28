@@ -201,7 +201,11 @@ describe('DiffPane', () => {
 
   test('focusPath scrolls to that file and opens it', async () => {
     const scroll = vi.fn()
+    const original = Element.prototype.scrollIntoView
     Element.prototype.scrollIntoView = scroll
+    onTestFinished(() => {
+      Element.prototype.scrollIntoView = original
+    })
     const files = Array.from({ length: 101 }, (_, i) => stat(`f${i}.ts`))
     const s = setup(result(files, files.map((f) => fileDiff(f.path)).join('')), 'f7.ts')
     const { container } = render(s.ui(s.summary))
@@ -267,6 +271,59 @@ describe('DiffPane', () => {
     expect(s.onSettings).toHaveBeenCalledTimes(1)
     // jsdom has no layout, so the available room is 0 and the 420 floor wins.
     expect(s.onSettings).toHaveBeenCalledWith({ ...DEFAULT_SETTINGS.diff, paneWidth: 420 })
+  })
+
+  test('the shown width leaves the chat 480 px and follows window resizes', () => {
+    const s = setup()
+    const { container } = render(s.ui(s.summary))
+    const parent = container as HTMLElement
+    const pane = () => screen.getByRole('region', { name: 'Diff' })
+    Object.defineProperty(parent, 'clientWidth', { configurable: true, value: 1200 })
+    act(() => window.dispatchEvent(new Event('resize')))
+    expect(pane().style.width).toBe('560px') // 1200 - 480 = 720 of room
+    Object.defineProperty(parent, 'clientWidth', { configurable: true, value: 1000 })
+    act(() => window.dispatchEvent(new Event('resize')))
+    expect(pane().style.width).toBe('520px')
+    Object.defineProperty(parent, 'clientWidth', { configurable: true, value: 800 })
+    act(() => window.dispatchEvent(new Event('resize')))
+    expect(pane().style.width).toBe('420px')
+  })
+
+  test('the resizing class is removed when the pane unmounts mid-drag', () => {
+    const s = setup()
+    const { unmount } = render(s.ui(s.summary))
+    fireEvent.pointerDown(screen.getByRole('separator', { name: 'Resize diff pane' }), {
+      clientX: 500,
+      pointerId: 1
+    })
+    expect(document.body).toHaveClass('resizing')
+    unmount()
+    expect(document.body).not.toHaveClass('resizing')
+  })
+
+  test('losing pointer capture ends the drag and saves the last width', () => {
+    const s = setup()
+    render(s.ui(s.summary))
+    const sep = screen.getByRole('separator', { name: 'Resize diff pane' })
+    fireEvent.pointerDown(sep, { clientX: 500, pointerId: 1 })
+    fireEvent.pointerMove(sep, { clientX: 400, pointerId: 1 })
+    fireEvent.lostPointerCapture(sep, { pointerId: 1 })
+    expect(document.body).not.toHaveClass('resizing')
+    expect(s.onSettings).toHaveBeenCalledTimes(1)
+  })
+
+  test('a failed refresh keeps the last result and says so', async () => {
+    const s = setup()
+    const { rerender } = render(s.ui(s.summary))
+    await screen.findByText('a.ts')
+    s.api.gitDiff.mockRejectedValueOnce(new Error('boom'))
+    rerender(s.ui({ ...s.summary }))
+    expect(await screen.findByText('Refresh failed; showing the last result')).toBeInTheDocument()
+    expect(screen.getByText('a.ts')).toBeInTheDocument()
+    rerender(s.ui({ ...s.summary }))
+    await waitFor(() =>
+      expect(screen.queryByText('Refresh failed; showing the last result')).toBeNull()
+    )
   })
 
   test('clampPaneWidth keeps 420 for the pane and 480 for the chat', () => {

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { AppSettings } from '../../../../shared/app-settings'
 import type {
   ChangesSummary,
@@ -119,9 +119,8 @@ export function DiffPane({
   // Width: dragged locally, written to settings once when the drag ends.
   const paneRef = useRef<HTMLElement>(null)
   const [drag, setDrag] = useState<{ w: number; active: boolean } | null>(null)
-  const dragStart = useRef<{ x: number; w: number; max: number } | null>(null)
+  const dragStart = useRef<{ x: number; w: number; max: number; last: number } | null>(null)
   if (drag && !drag.active && settings.paneWidth === drag.w) setDrag(null)
-  const width = drag?.w ?? settings.paneWidth
   const maxWidth = (): number => {
     const parent = paneRef.current?.parentElement
     if (!parent) return Infinity
@@ -131,6 +130,17 @@ export function DiffPane({
         others += (c as HTMLElement).offsetWidth
     return parent.clientWidth - others - CHAT_MIN
   }
+  // What the window leaves for the pane; re-measured when it resizes.
+  const [room, setRoom] = useState(Infinity)
+  useLayoutEffect(() => {
+    const measure = (): void => setRoom(maxWidth())
+    measure()
+    window.addEventListener('resize', measure)
+    return () => window.removeEventListener('resize', measure)
+  }, [])
+  const width = clampPaneWidth(drag?.w ?? settings.paneWidth, room)
+  // An unmount in the middle of a drag must not leave the cursor lock on the page.
+  useEffect(() => () => document.body.classList.remove('resizing'), [])
   const save = (w: number): void => {
     if (w !== settings.paneWidth) onSettings({ ...settings, paneWidth: w })
   }
@@ -143,11 +153,12 @@ export function DiffPane({
     e.preventDefault()
   }
   const endDrag = (e: React.PointerEvent<HTMLDivElement>): void => {
-    if (!dragStart.current) return
+    const s = dragStart.current
+    if (!s) return
     dragStart.current = null
     e.currentTarget.releasePointerCapture?.(e.pointerId)
     document.body.classList.remove('resizing')
-    const w = drag?.w ?? width
+    const w = s.last
     setDrag({ w, active: false })
     save(w)
   }
@@ -207,17 +218,20 @@ export function DiffPane({
         tabIndex={0}
         onKeyDown={onSeparatorKey}
         onPointerDown={(e) => {
-          dragStart.current = { x: e.clientX, w: width, max: maxWidth() }
+          dragStart.current = { x: e.clientX, w: width, max: maxWidth(), last: width }
           e.currentTarget.setPointerCapture?.(e.pointerId)
           document.body.classList.add('resizing')
           setDrag({ w: width, active: true })
         }}
         onPointerMove={(e) => {
           const s = dragStart.current
-          if (s) setDrag({ w: clampPaneWidth(s.w + s.x - e.clientX, s.max), active: true })
+          if (!s) return
+          s.last = clampPaneWidth(s.w + s.x - e.clientX, s.max)
+          setDrag({ w: s.last, active: true })
         }}
         onPointerUp={endDrag}
         onPointerCancel={endDrag}
+        onLostPointerCapture={endDrag}
       />
       <DiffToolbar
         api={api}
@@ -237,6 +251,11 @@ export function DiffPane({
       />
       {entries.length > 0 && (
         <div className="diff-count">{t('diffFiles', { n: entries.length })}</div>
+      )}
+      {error && result && (
+        <div className="diff-note diff-stale" role="status">
+          {t('diffStale')}
+        </div>
       )}
       <div className="diff-files" ref={listRef}>
         {body}
