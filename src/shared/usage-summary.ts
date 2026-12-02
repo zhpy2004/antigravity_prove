@@ -1,3 +1,5 @@
+import { localDay } from './usage-stats'
+
 /** One finished turn, as the main process logs it (userData/usage-log.jsonl). */
 export interface UsageEntry {
   /** When the turn ended (epoch ms). */
@@ -29,12 +31,6 @@ export interface UsageSummary {
   days: { day: string; turns: number; durationMs: number; quotaErrors: number }[]
   /** Models, most turns first. */
   models: { model: string; turns: number; durationMs: number }[]
-}
-
-const localDay = (at: number): string => {
-  const d = new Date(at)
-  const pad = (n: number): string => String(n).padStart(2, '0')
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
 }
 
 export function summarizeUsage(entries: UsageEntry[], now: number): UsageSummary {
