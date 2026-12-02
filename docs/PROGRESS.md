@@ -134,7 +134,7 @@
    - 第 2 段（Task 6–12）12-02 做完，每个任务都过了独立审查（Task 9、11、12 各有 1–2 轮修复）：回合日志记 token 和 `cwd`、统计函数、输入框用量圆环和限额浮层、欢迎页用量概览、额度快照（`usage-snapshots.jsonl`、IPC `usageSnapshots`）、设置·用量重做（趋势、热力图、每日柱条、按模型）、上下文构成卡片（估算按条目缓存、卡片收起时不算）和右栏新顺序。实跑：`npx vitest run` 909 个测试通过，typecheck 通过，lint 0 错误。截图 `docs/redesign-shots/stage2-*.png`，**等用户确认（Task 13）**。`scripts/dev-shot.mjs` 加了 `--eval`（截图前在页面里执行一段 JS，比如点开浮层）。
    - 第 2 段延后的次要问题记在执行记录里（`minor (deferred)` 行），最后整分支审查时统一分拣。
    - **12-02 用户要求暂停**：第 2 段截图（Task 13）还没确认，先把当前 `redesign` 分支打成安装包实际用一阵。`npm run build:win`（在 Terminal 面板里跑，不走沙箱）生成 `dist/antigravity-desktop-1.0.0-setup.exe`（约 115 MB，未签名，单击安装、按用户安装）；已安装到 `%LOCALAPPDATA%\Programs\antigravity-desktop`，桌面快捷方式 "Antigravity Desktop"（OneDrive 桌面，旁边那个 "Antigravity" 是官方反重力客户端）。实测启动后主进程拉起 `C:\Users\demo\.gemini\bin\agy.exe acp --process-per-session`，没发 prompt。`electron-builder.yml` 加了排除项，`docs`、`test`、`scripts`、`.superpowers` 不再打进安装包。
-   - 发现：应用没有单实例锁，双击两次快捷方式会开两个窗口、各起一个 agy，共用同一个 userData（队列、设置等文件）。安装程序装完会自动启动一次，我又从快捷方式启动了一次，出现过两个实例，已关掉后一个。待用户决定是否加单实例锁。
+   - 发现：应用没有单实例锁，双击两次快捷方式会开两个窗口、各起一个 agy，共用同一个 userData（队列、设置等文件）。安装程序装完会自动启动一次，我又从快捷方式启动了一次，出现过两个实例，已关掉后一个。用户 12-02 决定：**加单实例锁**（再次启动时把已有窗口调到前台），下次恢复时和第 3 段一起做。
    - **恢复时**：先问用户试用的反馈，再确认第 2 段截图（Task 13），然后第 3 段小宠物（Task 14 先出"等待""出错"形象稿）。重新打包：`npm run build:win`，装之前先退出正在运行的应用。截图办法：Terminal 面板里跑 `& .\.superpowers\dev-cdp.ps1`（设 `AGY_DEV_CDP_PORT=9333` 后 `npm run dev`），再用 `scripts/dev-shot.mjs` 拍预览页。 排期已定：第 1–3 段（皮肤 → 用量与上下文 → 小宠物）在第 3 块（面板）之前做；第 4 段（后台任务与子代理，要先做探针、探针耗额度须先问用户）排到第 3、4 块之后。
    **规划第 3 块及之后的功能前（用户 12-01 要求）**：先读 `docs/spec/ecosystem-survey.md`（GitHub 上其他 agy 前端和 Antigravity 插件的调研，10 条借鉴候选，都未排期）。用户对当前 UI 不太满意，且还没系统用过各功能，所以：**凡是涉及 UI 前端的设计，先出可视化设计稿（预览页截图或 HTML 稿）和用户对齐，通过后再写实现**；功能的"是否合理"也要和用户一起走查，不能只按自己的判断推进。
 
