@@ -1,6 +1,6 @@
 # 进度记录：Antigravity Desktop
 
-> 最后更新：2026-12-02（Claude Code，第 2 块 19 个任务在分支 `block2` 上全部完成，2 个 Important 已修，真机验收 16 项全部通过，结果见 `docs/block2-acceptance.md`；12-02 已快进合并进 `main`（`block2` 分支已删除），下一步是第 3 块（面板）。验收时发现 3 个不阻塞合并的小问题：欢迎页"最近文件夹"混进 worktree 目录、Diff 面板打开时输入框模型按钮被裁、agy 1.5.18 拒绝加载反重力桌面端旧会话时没有友好提示。账号现在只有 Gemini 组，没有 Claude 组）。状态：M1 Task 1–11 完成，界面已按 CCD 改版、打磨并汉化；Task 12 真机验收 8 项全部通过（第 2 项的带 diff 审批卡片未在真机出现过，见验收记录）；第 1 块（设置 / 账户 / 用量 / 输入框，加应用内 Google 登录）已实现、真机验收、最终审查的 Critical/Important 已修完，用户在场的确认（系统通知、退出登录、应用内登录）也都通过。M1 和第 1 块已于 11-27 快进合并进 `main`（`m1`、`block1` 分支已删除），下一步是第 2 块（Git）。
+> 最后更新：2026-12-02（12-01 补充：Claude Code 做了生态调研和视觉改版设计，见 Done so far 第 7 条，设计文档待用户批准、没动产品代码；此前：Claude Code，第 2 块 19 个任务在分支 `block2` 上全部完成，2 个 Important 已修，真机验收 16 项全部通过，结果见 `docs/block2-acceptance.md`；12-02 已快进合并进 `main`（`block2` 分支已删除），下一步是第 3 块（面板）。验收时发现 3 个不阻塞合并的小问题：欢迎页"最近文件夹"混进 worktree 目录、Diff 面板打开时输入框模型按钮被裁、agy 1.5.18 拒绝加载反重力桌面端旧会话时没有友好提示。账号现在只有 Gemini 组，没有 Claude 组）。状态：M1 Task 1–11 完成，界面已按 CCD 改版、打磨并汉化；Task 12 真机验收 8 项全部通过（第 2 项的带 diff 审批卡片未在真机出现过，见验收记录）；第 1 块（设置 / 账户 / 用量 / 输入框，加应用内 Google 登录）已实现、真机验收、最终审查的 Critical/Important 已修完，用户在场的确认（系统通知、退出登录、应用内登录）也都通过。M1 和第 1 块已于 11-27 快进合并进 `main`（`m1`、`block1` 分支已删除），下一步是第 2 块（Git）。
 > 每完成一个任务或会话结束前，更新本文件的 “Done so far / Current state / Next steps” 三节。
 
 ## Goal
@@ -88,10 +88,17 @@
    - 队列持久化用原子写 JSON 文件，不用 SQLite，避免在 Windows 上给 Electron 重编译原生模块。
    - 注入的 MCP 服务器名为 `agyhost`。agy 侧看到的工具名是 `mcp_agyhost_update_plan`、`mcp_agyhost_wrap_up`、`mcp_agyhost_ask_choices`，这三个由宿主自动放行。
    - "本会话放行"由宿主维护白名单；对命令类工具，按"工具名 + 命令首词"区分。
+7. **调研 + 视觉改版设计（2026-12-01，Claude Code，只改文档，没动产品代码）**：
+   - 调研 GitHub 上其他 agy 前端和 Antigravity 插件，写成 `docs/spec/ecosystem-survey.md`（只读了 README，没读源码）。
+   - 用户对现在的 UI 不满意，选了 Obsidian Prism 和 Antigravity Enhanced 的整体风格、AG Usage 的图表；决定**整体换风格，能力不变，尽量对齐 Claude Code**。做了静态设计稿，用户逐项确认：方向 A（黑曜石光晕）、主色偏紫、深色星空背景、欢迎页居中的大用量卡片、输入框右下角的用量圆环、上下文卡片含未使用空间、右栏加后台任务和子代理卡片、套餐可能没有 5 小时限额要自适应、小宠物（形象暂定）。设计稿：`docs/spec/ui-mockup-direction-a.html`。
+   - 写了设计文档 `docs/superpowers/specs/2026-12-01-visual-redesign-design.md`（**待用户批准**，批准后才写实施计划）。
+   - 查代码时发现：`/usage` 的真实样本里 Gemini 组只有每周限额、没有 5 小时；`PromptResponse.usage` 有 token 明细但回合日志还没记；上下文明细和后台任务、子代理在协议里没有现成数据（设计文档 §6 写了做法和探针）。
+   - 临时文件在 `.superpowers/gallery/`（图集页、设计稿的生成脚本 `build-a2.mjs`，已被 git 忽略；设计稿的成品已存进 `docs/spec/`，生成脚本不必保留）。我起的三个预览服务（5199、5301、5302）已全部停掉。
+   - 已知问题：用户那边 5173 端口上跑着的 `npm run dev` 缓存过期，`preview.html` 打不开（`App.tsx` 被当成空模块），重启 `npm run dev` 即可。
 
 ## Current state
-- 第 2 块在分支 `block2`（从 `main` 切出，50 多个提交，未推送、未合并）：19 个任务全部完成并逐个审查通过，整分支审查和复审发现的 Important 都已修完，809 个测试通过，typecheck、lint 干净。**从没在真实窗口里跑过**，验收清单还没做。`main` 仍是 M1 + 第 1 块（362 个测试）。
-- 代码在 `main`（M1 和第 1 块已合并，362 个测试通过，typecheck、lint 干净）。结构按计划的 File Structure：`src/shared`（types、paths、transcript reducer、ipc-contract）、`src/main`（agy 定位、JSON-RPC、ACP 客户端、宿主桥、权限、队列、SessionManager、入口）、`src/preload`、`src/renderer/src`（store + 组件 + styles.css）、`resources/agyhost-mcp.mjs`、`test/`（fixtures + `fake-agy.mjs` 替身）。
+- **`main` 现在包含 M1、第 1 块、第 2 块（Git）**（第 2 块 12-01 合并，`block2` 分支已删）。2026-12-01 实测：`npx vitest run` → 77 个文件、809 个测试通过；`npm run typecheck` 退出码 0。工作区里除本次的文档改动外没有未提交的产品代码。
+- 代码在 `main`（M1 和第 1 块已合并，代码结构如下；第 2 块新增 `src/main/git/` 和 `src/renderer/src/components/diff/`）。结构按计划的 File Structure：`src/shared`（types、paths、transcript reducer、ipc-contract）、`src/main`（agy 定位、JSON-RPC、ACP 客户端、宿主桥、权限、队列、SessionManager、入口）、`src/preload`、`src/renderer/src`（store + 组件 + styles.css）、`resources/agyhost-mcp.mjs`、`test/`（fixtures + `fake-agy.mjs` 替身）。
 - 依赖版本跟模板走：Electron 44、React 19、Vite 8、Vitest 5（计划写的是 React 18，已记 Ruling）。
 - fixture `test/fixtures/turn1-updates.json`：工具调用和 usage 是 Phase 1 抓包原文；agent 文本是把抓包里的 `fullText` 重新切成 14 块放在工具调用之后（抓包没保留逐块顺序）。细节见 `test/fixtures/extract-fixtures.py` 顶部说明。
 - 计划外补充：HostEvent 新增 `turn_error`；SessionManager 新增 `queueList`、`handleBridgeCall`；`HostBridgeServer` 新增 `url` getter；QueuedPrompt / QueueOp / ManagerEvent 类型移到 `src/shared/types.ts`；主进程加了 IPC 发送方校验和 `will-navigate` 拦截；IPC 调用会等 agy 启动/重启完成。
@@ -119,6 +126,8 @@
    - **踩过的坑（11-28）**：一个子代理为了对比，手动给本仓库建了临时 git worktree 并在里面放了 `node_modules` 的 junction，然后用普通 `git worktree remove --force` 删除，结果 git 顺着 junction 把项目的 `node_modules` 清空了（正是 CCD 出过的那个 bug，我们的 `safe-remove.ts` 就是为防它写的）。已用 `npm ci` 恢复，`package.json` / lockfile 没变。以后测试只在 `os.tmpdir()` 下建仓库，**绝不给本仓库建 worktree**。
 2. 第 1 块延后的次要问题见实施记录 `docs/block1-ledger.md` 的 `minor (deferred)` 行（如发送失败时附件丢失、额度百分比取整、设置写入没有重试等），按需再修。
 3. 之后按用户确认的顺序做第 3 块（面板，原 M3）、第 4 块（agy 高级功能）。
+4. **下一步（12-01）：请用户批准 `docs/superpowers/specs/2026-12-01-visual-redesign-design.md`，批准后用 superpowers:writing-plans 写实施计划（分四段：皮肤 → 用量与上下文 → 小宠物 → 后台任务与子代理，后者要先做探针、探针耗额度须先问用户）。** 这个视觉改版排在第 3 块（面板）之前还是之后，等用户定。
+   **规划第 3 块及之后的功能前（用户 12-01 要求）**：先读 `docs/spec/ecosystem-survey.md`（GitHub 上其他 agy 前端和 Antigravity 插件的调研，10 条借鉴候选，都未排期）。用户对当前 UI 不太满意，且还没系统用过各功能，所以：**凡是涉及 UI 前端的设计，先出可视化设计稿（预览页截图或 HTML 稿）和用户对齐，通过后再写实现**；功能的"是否合理"也要和用户一起走查，不能只按自己的判断推进。
 
 ## Key files & references
 - `docs/superpowers/plans/2026-11-26-antigravity-desktop-m1.md`：**M1 实施计划，开工从这里读起**。内含 Global Constraints、Review Focus 和全部任务接口。
@@ -154,6 +163,8 @@
 - **打包时**：`resources/agyhost-mcp.mjs` 要放到 asar 外面（`asarUnpack`），因为 agy 是外部进程，读不到 asar 里的文件。Electron 环境下要靠 `ELECTRON_RUN_AS_NODE=1` 把 electron.exe 当 Node 来运行这个脚本。
 - **`session/load` 是否接受 `_meta.antigravity.systemPrompt.append` 还没实测**。计划里 load 时也会传，Task 12 验收时需要确认。
 - 设计书 §2.1 写的"plan 双来源合并"已被 Phase 1 报告推翻，不要照着做。
+- **视觉改版的几处关键事实（12-01 查代码得到，设计文档 §6 有详细做法）**：真实 `/usage` 里 Gemini 组只有每周限额（没有 5 小时），界面不能假设有 5 小时；`PromptResponse.usage` 带 token 明细（`session-manager.ts` 的 `endTurn` 已拿到 `result.usage`），但 `UsageEntry` 还没记；`ContextCard` 现在只显示 `used/size`，注释写着"不编造明细"，改版有意推翻其中的明细部分并标注"估算"；后台任务、子代理在协议里没有已确认的数据来源，实现前要先做探针（耗额度，先问用户）。
+- **改 UI 前先出稿**：用户要求涉及 UI 前端的设计一律先出可视化设计稿对齐，通过后再写实现。设计稿用静态 HTML 做、放进预览窗格给用户看最顺手（窗格窄时用 CSS 缩放整页）。
 
 ## How to verify / run
 在 `main` 上（`npm run dev` 会真的拉起 agy，但只要不发消息就不耗额度）：
