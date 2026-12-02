@@ -64,6 +64,33 @@ function askTokens(item: Extract<TranscriptItem, { type: 'ask' }>): number {
   return n
 }
 
+/** Test hook: how many items were actually scanned (cache misses). */
+export const estimateStats = { itemScans: 0 }
+
+type ItemCost = { part: 'user' | 'agent' | 'tools' | 'host'; tokens: number } | null
+/**
+ * Per-item cache. Valid because transcript items are immutable: src/shared/transcript.ts only
+ * ever replaces an item with a fresh object ({ ...last, text }, map(... next ...)), never
+ * mutates one in place, so an unchanged item keeps its identity and its cached cost.
+ */
+const itemCache = new WeakMap<TranscriptItem, ItemCost>()
+
+function itemEstimate(it: TranscriptItem): ItemCost {
+  if (itemCache.has(it)) return itemCache.get(it) ?? null
+  estimateStats.itemScans++
+  let c: ItemCost = null
+  if (it.type === 'user') {
+    let n = estimateTokens(it.text)
+    for (const a of it.attachments ?? []) n += estimateTokens(a.name)
+    c = { part: 'user', tokens: n }
+  } else if (it.type === 'agent') c = { part: 'agent', tokens: estimateTokens(it.text) }
+  else if (it.type === 'tool')
+    c = { part: it.name.startsWith(HOST_PREFIX) ? 'host' : 'tools', tokens: toolTokens(it) }
+  else if (it.type === 'ask') c = { part: 'host', tokens: askTokens(it) }
+  itemCache.set(it, c)
+  return c
+}
+
 export function contextBreakdown(
   items: TranscriptItem[],
   usage: { used: number; size: number }
@@ -75,14 +102,12 @@ export function contextBreakdown(
   let tools = 0
   let host = 0
   for (const it of items) {
-    if (it.type === 'user') {
-      user += estimateTokens(it.text)
-      for (const a of it.attachments ?? []) user += estimateTokens(a.name)
-    } else if (it.type === 'agent') agent += estimateTokens(it.text)
-    else if (it.type === 'tool') {
-      if (it.name.startsWith(HOST_PREFIX)) host += toolTokens(it)
-      else tools += toolTokens(it)
-    } else if (it.type === 'ask') host += askTokens(it)
+    const c = itemEstimate(it)
+    if (!c) continue
+    if (c.part === 'user') user += c.tokens
+    else if (c.part === 'agent') agent += c.tokens
+    else if (c.part === 'tools') tools += c.tokens
+    else host += c.tokens
   }
   const unused = Math.max(0, size - used)
   const withPct = (list: { part: ContextPart; tokens: number }[]): ContextBreakdown['parts'] => {

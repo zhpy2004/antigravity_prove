@@ -39,7 +39,10 @@ export function ContextCard({
   const { t } = useI18n()
   const [open, setOpen] = useState(true)
   const pct = usage && usage.size > 0 ? Math.round((usage.used / usage.size) * 100) : null
-  const breakdown = useMemo(() => (usage ? contextBreakdown(items, usage) : null), [items, usage])
+  const breakdown = useMemo(
+    () => (open && usage ? contextBreakdown(items, usage) : null),
+    [open, items, usage]
+  )
   const level = pct !== null && pct >= 90 ? ' danger' : pct !== null && pct >= 70 ? ' warn' : ''
   return (
     <section className="rail-card context-card" aria-label={t('context')}>

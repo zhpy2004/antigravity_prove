@@ -1,4 +1,4 @@
-import { contextBreakdown, estimateTokens } from '../../src/shared/context-estimate'
+import { contextBreakdown, estimateStats, estimateTokens } from '../../src/shared/context-estimate'
 import type { TranscriptItem } from '../../src/shared/types'
 
 const text = (type: 'user' | 'agent' | 'thought', t: string, extra = {}): TranscriptItem => ({
@@ -27,6 +27,7 @@ test('estimateTokens: ascii / 4, non-ascii / 1.5, rounded up', () => {
   expect(estimateTokens('abcd')).toBe(1)
   expect(estimateTokens('你好吗')).toBe(2)
   expect(estimateTokens('')).toBe(0)
+  expect(estimateTokens('😀')).toBe(1) // one code point, not two UTF-16 units
 })
 
 test('splits used tokens into user, agent, tools and host; the rest is system', () => {
@@ -118,4 +119,19 @@ test('percentages always sum to 100', () => {
     }
   }
   expect(contextBreakdown([], { used: 0, size: 0 }).parts.every((p) => p.pct === 0)).toBe(true)
+})
+
+test('unchanged items are scanned once; a replaced item is rescanned', () => {
+  const a = text('user', 'a'.repeat(40))
+  const b = text('agent', 'b'.repeat(40))
+  const before = estimateStats.itemScans
+  contextBreakdown([a, b], { used: 100, size: 200 })
+  expect(estimateStats.itemScans - before).toBe(2)
+  contextBreakdown([a, b], { used: 100, size: 200 })
+  expect(estimateStats.itemScans - before).toBe(2)
+  contextBreakdown([a, { ...b, text: b.type === 'agent' ? b.text + 'x' : '' } as TranscriptItem], {
+    used: 100,
+    size: 200
+  })
+  expect(estimateStats.itemScans - before).toBe(3)
 })

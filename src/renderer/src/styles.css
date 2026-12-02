@@ -1742,9 +1742,6 @@ body.resizing .sidebar-resize {
   justify-content: space-between;
   gap: 2px 8px;
 }
-.context-left {
-  color: var(--faint);
-}
 .rail-facts {
   display: grid;
   grid-template-columns: auto 1fr;

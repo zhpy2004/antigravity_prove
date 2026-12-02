@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { Composer } from '../../src/renderer/src/components/Composer'
 import { ContextCard } from '../../src/renderer/src/components/ContextCard'
 import { SessionRail } from '../../src/renderer/src/components/SessionRail'
+import { estimateStats } from '../../src/shared/context-estimate'
 import { applyHostEvent } from '../../src/shared/transcript'
 import type { QueuedPrompt, SessionView, TranscriptItem } from '../../src/shared/types'
 import { fakeApi, turn1View } from './helpers'
@@ -110,6 +111,19 @@ test('the context card lists each part with tokens and percent, plus unused spac
   expect(
     Array.from(container.querySelectorAll('.context-parts li')).map((r) => r.textContent)
   ).toEqual(['Used1,000 · 25%', 'Unused3,000 · 75%'])
+})
+
+test('a collapsed context card does not scan the transcript', async () => {
+  const items: TranscriptItem[] = [{ type: 'user', id: 'u1', text: 'collapsed-case' }]
+  const usage = { used: 100, size: 1000 }
+  const { rerender } = render(
+    <ContextCard usage={usage} items={items} sessionId="s1" api={fakeApi()} />
+  )
+  await userEvent.click(screen.getByRole('button', { name: /Context/ }))
+  const before = estimateStats.itemScans
+  const more: TranscriptItem[] = [...items, { type: 'agent', id: 'a1', text: 'new delta' }]
+  rerender(<ContextCard usage={usage} items={more} sessionId="s1" api={fakeApi()} />)
+  expect(estimateStats.itemScans).toBe(before)
 })
 
 test('usage not reported yet shows a dash', () => {
