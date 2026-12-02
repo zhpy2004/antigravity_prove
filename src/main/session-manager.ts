@@ -6,7 +6,17 @@ import { SYSTEM_PROMPT_APPEND, buildAgyhostServer } from './bridge/system-prompt
 import { outcomeFor, permissionKey, routePermission } from './permissions'
 import type { PromptQueue } from './queue'
 import { toPromptBlocks } from './attachments'
+import { normalizeCwd } from '../shared/paths'
 import type { UsageEntry } from '../shared/usage-summary'
+
+/** PromptResponse.usage keys (Phase 1 measured) copied into the usage log. */
+const TOKEN_KEYS = [
+  'inputTokens',
+  'outputTokens',
+  'cachedReadTokens',
+  'thoughtTokens',
+  'totalTokens'
+] as const
 import type {
   AcpSessionUpdate,
   AskAnswers,
@@ -541,7 +551,17 @@ export class SessionManager extends EventEmitter {
   }
 
   /** Usage log entry for the turn that just ended; never lets a write failure escape. */
-  private logTurn(s: SessionState, stopReason: string, quotaError = false): void {
+  private logTurn(
+    s: SessionState,
+    stopReason: string,
+    quotaError = false,
+    usage?: Record<string, number>
+  ): void {
+    const tokens: Partial<UsageEntry> = {}
+    for (const k of TOKEN_KEYS) {
+      const v = usage?.[k]
+      if (typeof v === 'number' && Number.isFinite(v)) tokens[k] = v
+    }
     const name = (id: string): string | undefined => {
       const o = s.config.find((x) => x.id === id)
       return o?.options.find((x) => x.value === o.currentValue)?.name ?? o?.currentValue
@@ -559,7 +579,9 @@ export class SessionManager extends EventEmitter {
         stopReason,
         ...(s.contextUsed !== undefined ? { contextUsed: s.contextUsed } : {}),
         toolCalls: s.turnToolCalls,
-        quotaError: quotaError || s.turnQuotaError
+        quotaError: quotaError || s.turnQuotaError,
+        ...tokens,
+        ...(s.cwd ? { cwd: normalizeCwd(s.cwd) } : {})
       })
     } catch {
       /* the log is a convenience; the turn is what matters */
@@ -567,7 +589,7 @@ export class SessionManager extends EventEmitter {
   }
 
   private endTurn(s: SessionState, result: PromptResult): void {
-    this.logTurn(s, result.stopReason)
+    this.logTurn(s, result.stopReason, false, result.usage)
     s.running = false
     this.settlePending(s)
     this.emitHost(s.sessionId, { kind: 'turn_end', result })

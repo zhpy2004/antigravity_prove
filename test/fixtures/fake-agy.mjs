@@ -124,6 +124,21 @@ const scripts = {
     }
     return 'end_turn'
   },
+  // A turn whose PromptResponse carries usage (Phase 1 keys, plus junk the host must drop).
+  async 'with-usage'() {
+    return {
+      stopReason: 'end_turn',
+      usage: {
+        inputTokens: 1200,
+        outputTokens: 300,
+        cachedReadTokens: 800,
+        thoughtTokens: 50,
+        totalTokens: 1550,
+        bogus: 'x',
+        nothing: null
+      }
+    }
+  },
   async 'needs-permission'(sessionId) {
     const res = await requestClient('session/request_permission', { ...PERM_WRITE, sessionId })
     if (res?.outcome?.outcome === 'cancelled') return 'cancelled'
@@ -243,8 +258,8 @@ async function handleRequest(id, method, params) {
     case 'session/prompt': {
       const text = params.prompt?.map((p) => p.text ?? '').join('') ?? ''
       const script = scripts[text] ?? scripts.replay
-      const stopReason = await script(params.sessionId)
-      return { stopReason }
+      const out = await script(params.sessionId)
+      return typeof out === 'string' ? { stopReason: out } : out
     }
     default:
       throw Object.assign(new Error(`Method not found: ${method}`), { code: -32601 })

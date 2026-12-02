@@ -14,6 +14,14 @@ export interface UsageEntry {
   contextUsed?: number
   toolCalls: number
   quotaError: boolean
+  /** agy PromptResponse.usage for the turn; absent in older entries and when agy sent none. */
+  inputTokens?: number
+  outputTokens?: number
+  cachedReadTokens?: number
+  thoughtTokens?: number
+  totalTokens?: number
+  /** Session folder (normalizeCwd form); absent in older entries. */
+  cwd?: string
 }
 
 export interface UsageSummary {
