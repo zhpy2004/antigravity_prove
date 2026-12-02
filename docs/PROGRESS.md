@@ -1,6 +1,6 @@
 # 进度记录：Antigravity Desktop
 
-> 最后更新：2026-12-02（视觉改版在分支 `redesign` 上执行中：第 1 段已通过用户确认，正在做窄窗口收右栏和第 2 段，见 Next steps 第 4 条。此前：Claude Code 做了生态调研和视觉改版设计；第 2 块 19 个任务在分支 `block2` 上全部完成，2 个 Important 已修，真机验收 16 项全部通过，结果见 `docs/block2-acceptance.md`；12-01 已快进合并进 `main`（`block2` 分支已删除），下一步是第 3 块（面板）。验收时发现 3 个不阻塞合并的小问题：欢迎页"最近文件夹"混进 worktree 目录、Diff 面板打开时输入框模型按钮被裁、agy 1.5.18 拒绝加载反重力桌面端旧会话时没有友好提示。账号现在只有 Gemini 组，没有 Claude 组）。状态：M1 Task 1–11 完成，界面已按 CCD 改版、打磨并汉化；Task 12 真机验收 8 项全部通过（第 2 项的带 diff 审批卡片未在真机出现过，见验收记录）；第 1 块（设置 / 账户 / 用量 / 输入框，加应用内 Google 登录）已实现、真机验收、最终审查的 Critical/Important 已修完，用户在场的确认（系统通知、退出登录、应用内登录）也都通过。M1 和第 1 块已于 11-27 快进合并进 `main`（`m1`、`block1` 分支已删除），下一步是第 2 块（Git）。
+> 最后更新：2026-12-02（视觉改版暂停在分支 `redesign`：第 1 段已确认，第 2 段做完待确认；当前版本已打包安装，用户先试用，见 Next steps 第 4 条。此前：Claude Code 做了生态调研和视觉改版设计；第 2 块 19 个任务在分支 `block2` 上全部完成，2 个 Important 已修，真机验收 16 项全部通过，结果见 `docs/block2-acceptance.md`；12-01 已快进合并进 `main`（`block2` 分支已删除），下一步是第 3 块（面板）。验收时发现 3 个不阻塞合并的小问题：欢迎页"最近文件夹"混进 worktree 目录、Diff 面板打开时输入框模型按钮被裁、agy 1.5.18 拒绝加载反重力桌面端旧会话时没有友好提示。账号现在只有 Gemini 组，没有 Claude 组）。状态：M1 Task 1–11 完成，界面已按 CCD 改版、打磨并汉化；Task 12 真机验收 8 项全部通过（第 2 项的带 diff 审批卡片未在真机出现过，见验收记录）；第 1 块（设置 / 账户 / 用量 / 输入框，加应用内 Google 登录）已实现、真机验收、最终审查的 Critical/Important 已修完，用户在场的确认（系统通知、退出登录、应用内登录）也都通过。M1 和第 1 块已于 11-27 快进合并进 `main`（`m1`、`block1` 分支已删除），下一步是第 2 块（Git）。
 > 每完成一个任务或会话结束前，更新本文件的 “Done so far / Current state / Next steps” 三节。
 
 ## Goal
@@ -132,7 +132,10 @@
    - 第 1 段（Task 1–5）12-02 用户通过：配色变量和对比度测试、静态星空和开关、玻璃样式、图标统一；按截图反馈加了左右栏渐变、整体加深（新值记在设计文档 §3"12-02 第 1 段截图反馈"）。截图在 `docs/redesign-shots/stage1-*.png`。853 个测试通过，typecheck、lint 干净。
    - 用户 12-02 定：窗口宽度 < 1100px 时自动收起右栏（Task 5b，已完成并审查，900px 截图确认对话区不再被挤；857 个测试通过）。
    - 第 2 段（Task 6–12）12-02 做完，每个任务都过了独立审查（Task 9、11、12 各有 1–2 轮修复）：回合日志记 token 和 `cwd`、统计函数、输入框用量圆环和限额浮层、欢迎页用量概览、额度快照（`usage-snapshots.jsonl`、IPC `usageSnapshots`）、设置·用量重做（趋势、热力图、每日柱条、按模型）、上下文构成卡片（估算按条目缓存、卡片收起时不算）和右栏新顺序。实跑：`npx vitest run` 909 个测试通过，typecheck 通过，lint 0 错误。截图 `docs/redesign-shots/stage2-*.png`，**等用户确认（Task 13）**。`scripts/dev-shot.mjs` 加了 `--eval`（截图前在页面里执行一段 JS，比如点开浮层）。
-   - 第 2 段延后的次要问题记在执行记录里（`minor (deferred)` 行），最后整分支审查时统一分拣。截图办法：Terminal 面板里跑 `& .\.superpowers\dev-cdp.ps1`（设 `AGY_DEV_CDP_PORT=9333` 后 `npm run dev`），再用 `scripts/dev-shot.mjs` 拍预览页。 排期已定：第 1–3 段（皮肤 → 用量与上下文 → 小宠物）在第 3 块（面板）之前做；第 4 段（后台任务与子代理，要先做探针、探针耗额度须先问用户）排到第 3、4 块之后。
+   - 第 2 段延后的次要问题记在执行记录里（`minor (deferred)` 行），最后整分支审查时统一分拣。
+   - **12-02 用户要求暂停**：第 2 段截图（Task 13）还没确认，先把当前 `redesign` 分支打成安装包实际用一阵。`npm run build:win`（在 Terminal 面板里跑，不走沙箱）生成 `dist/antigravity-desktop-1.0.0-setup.exe`（约 115 MB，未签名，单击安装、按用户安装）；已安装到 `%LOCALAPPDATA%\Programs\antigravity-desktop`，桌面快捷方式 "Antigravity Desktop"（OneDrive 桌面，旁边那个 "Antigravity" 是官方反重力客户端）。实测启动后主进程拉起 `C:\Users\demo\.gemini\bin\agy.exe acp --process-per-session`，没发 prompt。`electron-builder.yml` 加了排除项，`docs`、`test`、`scripts`、`.superpowers` 不再打进安装包。
+   - 发现：应用没有单实例锁，双击两次快捷方式会开两个窗口、各起一个 agy，共用同一个 userData（队列、设置等文件）。安装程序装完会自动启动一次，我又从快捷方式启动了一次，出现过两个实例，已关掉后一个。待用户决定是否加单实例锁。
+   - **恢复时**：先问用户试用的反馈，再确认第 2 段截图（Task 13），然后第 3 段小宠物（Task 14 先出"等待""出错"形象稿）。重新打包：`npm run build:win`，装之前先退出正在运行的应用。截图办法：Terminal 面板里跑 `& .\.superpowers\dev-cdp.ps1`（设 `AGY_DEV_CDP_PORT=9333` 后 `npm run dev`），再用 `scripts/dev-shot.mjs` 拍预览页。 排期已定：第 1–3 段（皮肤 → 用量与上下文 → 小宠物）在第 3 块（面板）之前做；第 4 段（后台任务与子代理，要先做探针、探针耗额度须先问用户）排到第 3、4 块之后。
    **规划第 3 块及之后的功能前（用户 12-01 要求）**：先读 `docs/spec/ecosystem-survey.md`（GitHub 上其他 agy 前端和 Antigravity 插件的调研，10 条借鉴候选，都未排期）。用户对当前 UI 不太满意，且还没系统用过各功能，所以：**凡是涉及 UI 前端的设计，先出可视化设计稿（预览页截图或 HTML 稿）和用户对齐，通过后再写实现**；功能的"是否合理"也要和用户一起走查，不能只按自己的判断推进。
 
 ## Key files & references
