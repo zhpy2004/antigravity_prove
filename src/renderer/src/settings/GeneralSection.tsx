@@ -1,4 +1,4 @@
-import type { AppSettings } from '../../../shared/app-settings'
+import type { AppSettings, SettingsPatch } from '../../../shared/app-settings'
 import type { ConfigOption } from '../../../shared/types'
 import type { HostState } from '../host-store'
 import type { AgyApi } from '../../../shared/ipc-contract'
@@ -43,7 +43,7 @@ export function GeneralSection({
 }): React.JSX.Element {
   const { t, optionName } = useI18n()
   const { settings, updateSettings } = host
-  const save = (p: Partial<AppSettings>): void => void updateSettings(p)
+  const save = (p: SettingsPatch): void => void updateSettings(p)
   const opt = (id: string): ConfigOption | undefined => configOptions.find((o) => o.id === id)
   const choices = (o: ConfigOption): { value: string; label: string }[] =>
     o.options.map((x) => ({ value: x.value, label: optionName(o.id, x.value, x.name) }))
@@ -124,6 +124,17 @@ export function GeneralSection({
           <span>{t(label)}</span>
         </label>
       ))}
+
+      <h3>{t('appearance')}</h3>
+      <label className="settings-row check">
+        <input
+          type="checkbox"
+          checked={settings.appearance.starfield}
+          onChange={(e) => save({ appearance: { starfield: e.target.checked } })}
+        />
+        <span>{t('starfield')}</span>
+      </label>
+      <p className="settings-note">{t('starfieldLightNote')}</p>
 
       <GitSection host={host} api={api} />
     </div>

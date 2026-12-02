@@ -23,6 +23,8 @@ export interface AppSettings {
     worktreeRoot: string | null
     worktreeByRepo: Record<string, { on: boolean; source?: string }>
   }
+  /** Looks: the static starfield behind the stage, and the desk pet. */
+  appearance: { starfield: boolean; pet: boolean }
   /** Last tier agy reported, for the account page before any session is open. */
   lastTier?: Tier & { seenAt: number }
   /** Last slash-command list a session received, for the welcome screen. */
@@ -36,7 +38,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
   newSession: {},
   notifications: { permission: true, ask: true, turnEnd: true },
   diff: { layout: 'unified', hideWhitespace: false, wordHighlight: true, paneWidth: 560 },
-  git: { branchPrefix: 'agy', worktreeRoot: null, worktreeByRepo: {} }
+  git: { branchPrefix: 'agy', worktreeRoot: null, worktreeByRepo: {} },
+  appearance: { starfield: true, pet: true }
 }
 
 const oneOf = <T extends string>(v: unknown, allowed: readonly T[], dflt: T): T =>
@@ -67,6 +70,9 @@ export function normalizeSettings(raw: unknown): AppSettings {
           ...(typeof e.source === 'string' && e.source ? { source: e.source } : {})
         }
     }
+  const ap = (
+    typeof r.appearance === 'object' && r.appearance !== null ? r.appearance : {}
+  ) as Record<string, unknown>
   const bool = (v: unknown, d: boolean): boolean => (typeof v === 'boolean' ? v : d)
   const d = DEFAULT_SETTINGS
   const ns = strings(r.newSession)
@@ -102,6 +108,10 @@ export function normalizeSettings(raw: unknown): AppSettings {
         typeof g.worktreeRoot === 'string' && g.worktreeRoot !== '' ? g.worktreeRoot : null,
       worktreeByRepo: byRepo
     },
+    appearance: {
+      starfield: bool(ap.starfield, d.appearance.starfield),
+      pet: bool(ap.pet, d.appearance.pet)
+    },
     ...(isTier(r.lastTier) ? { lastTier: r.lastTier } : {}),
     ...(Array.isArray(r.lastCommands)
       ? {
@@ -120,11 +130,12 @@ function isTier(v: unknown): v is Tier & { seenAt: number } {
 }
 
 /** A settings update: top-level fields optional, and `git` may carry only the keys that changed. */
-export type SettingsPatch = Omit<Partial<AppSettings>, 'git'> & {
+export type SettingsPatch = Omit<Partial<AppSettings>, 'git' | 'appearance'> & {
   git?: Partial<AppSettings['git']>
+  appearance?: Partial<AppSettings['appearance']>
 }
 
-/** Patch semantics: top-level fields replace, `newSession`, `notifications`, `diff` and `git` merge
+/** Patch semantics: top-level fields replace, `newSession`, `notifications`, `diff`, `appearance` and `git` merge
  * (`git.worktreeByRepo` per repo key). */
 export function mergeSettings(base: AppSettings, patch: SettingsPatch): AppSettings {
   return normalizeSettings({
@@ -133,6 +144,7 @@ export function mergeSettings(base: AppSettings, patch: SettingsPatch): AppSetti
     newSession: { ...base.newSession, ...patch.newSession },
     notifications: { ...base.notifications, ...patch.notifications },
     diff: { ...base.diff, ...patch.diff },
+    appearance: { ...base.appearance, ...patch.appearance },
     git: {
       ...base.git,
       ...patch.git,

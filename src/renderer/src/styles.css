@@ -168,6 +168,54 @@ pre {
   display: flex;
   flex-direction: column;
   height: 100%;
+  isolation: isolate;
+  /* the stage: a glow rising from the bottom, a violet wash top-left, a vertical base */
+  background:
+    radial-gradient(ellipse 80% 50% at 50% 100%, var(--glow), transparent 70%),
+    radial-gradient(ellipse 60% 50% at 12% 0%, var(--accent-soft), transparent 70%),
+    linear-gradient(180deg, var(--bg), var(--bg-2));
+}
+.starfield {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  /* .app is an isolated stacking context: -1 lands above its background, below all content */
+  z-index: -1;
+  pointer-events: none;
+  /* quieter behind the centre column and towards the bottom */
+  mask-image:
+    linear-gradient(
+      90deg,
+      #000 0%,
+      #000 29%,
+      rgba(0, 0, 0, 0.4) 29.01%,
+      rgba(0, 0, 0, 0.4) 70.99%,
+      #000 71%,
+      #000 100%
+    ),
+    linear-gradient(180deg, #000 0%, rgba(0, 0, 0, 0.2) 100%);
+  mask-composite: intersect;
+  -webkit-mask-image:
+    linear-gradient(
+      90deg,
+      #000 0%,
+      #000 29%,
+      rgba(0, 0, 0, 0.4) 29.01%,
+      rgba(0, 0, 0, 0.4) 70.99%,
+      #000 71%,
+      #000 100%
+    ),
+    linear-gradient(180deg, #000 0%, rgba(0, 0, 0, 0.2) 100%);
+  -webkit-mask-composite: source-in;
+}
+@media (prefers-color-scheme: light) {
+  .app {
+    background: linear-gradient(180deg, var(--bg), var(--bg-2));
+  }
+  .starfield {
+    display: none;
+  }
 }
 body.resizing {
   cursor: col-resize;

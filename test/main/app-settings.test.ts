@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { AppSettingsStore } from '../../src/main/app-settings'
-import { DEFAULT_SETTINGS } from '../../src/shared/app-settings'
+import { DEFAULT_SETTINGS, mergeSettings, normalizeSettings } from '../../src/shared/app-settings'
 
 const file = (): string => join(mkdtempSync(join(tmpdir(), 'appset-')), 'app-settings.json')
 
@@ -15,8 +15,19 @@ test('a missing file gives the defaults', () => {
     newSession: {},
     notifications: { permission: true, ask: true, turnEnd: true },
     diff: { layout: 'unified', hideWhitespace: false, wordHighlight: true, paneWidth: 560 },
-    git: { branchPrefix: 'agy', worktreeRoot: null, worktreeByRepo: {} }
+    git: { branchPrefix: 'agy', worktreeRoot: null, worktreeByRepo: {} },
+    appearance: { starfield: true, pet: true }
   })
+})
+
+test('appearance defaults, falls back per field and merges shallowly', () => {
+  expect(normalizeSettings({}).appearance).toEqual({ starfield: true, pet: true })
+  expect(normalizeSettings({ appearance: { starfield: 'x' } }).appearance).toEqual({
+    starfield: true,
+    pet: true
+  })
+  const merged = mergeSettings(DEFAULT_SETTINGS, { appearance: { starfield: false } })
+  expect(merged.appearance).toEqual({ starfield: false, pet: true })
 })
 
 test('patch merges nested groups field by field and survives a reopen', () => {

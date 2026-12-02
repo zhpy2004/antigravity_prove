@@ -15,6 +15,7 @@ import { useI18n } from './i18n'
 import { I18nProvider } from './I18nProvider'
 import { useGitChanges, usePr } from './git-store'
 import { useHost, type HostState } from './host-store'
+import { Starfield } from './components/Starfield'
 import { SettingsPage, type SettingsSection } from './settings/SettingsPage'
 
 const NO_QUEUE: never[] = []
@@ -194,6 +195,7 @@ function Shell({ api, host }: { api: AgyApi; host: HostState }): React.JSX.Eleme
       className={`app${sidebarOpen ? '' : ' no-sidebar'}`}
       style={{ '--sidebar-w': `${sidebarWidth}px` } as React.CSSProperties}
     >
+      {settings.appearance.starfield && <Starfield />}
       <TitleBar
         title={inSettings ? t('settings') : view ? (view.title ?? t('newSession')) : undefined}
         project={!inSettings && view?.cwd ? folderName(view.cwd) : undefined}
