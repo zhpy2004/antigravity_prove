@@ -1,6 +1,6 @@
 # 进度记录：Antigravity Desktop
 
-> 最后更新：2026-12-01（视觉改版设计文档已批准，第 1–3 段的实施计划已写好、待用户审阅并选执行方式，见 Done so far 第 8 条；没动产品代码。此前：Claude Code 做了生态调研和视觉改版设计；第 2 块 19 个任务在分支 `block2` 上全部完成，2 个 Important 已修，真机验收 16 项全部通过，结果见 `docs/block2-acceptance.md`；12-01 已快进合并进 `main`（`block2` 分支已删除），下一步是第 3 块（面板）。验收时发现 3 个不阻塞合并的小问题：欢迎页"最近文件夹"混进 worktree 目录、Diff 面板打开时输入框模型按钮被裁、agy 1.5.18 拒绝加载反重力桌面端旧会话时没有友好提示。账号现在只有 Gemini 组，没有 Claude 组）。状态：M1 Task 1–11 完成，界面已按 CCD 改版、打磨并汉化；Task 12 真机验收 8 项全部通过（第 2 项的带 diff 审批卡片未在真机出现过，见验收记录）；第 1 块（设置 / 账户 / 用量 / 输入框，加应用内 Google 登录）已实现、真机验收、最终审查的 Critical/Important 已修完，用户在场的确认（系统通知、退出登录、应用内登录）也都通过。M1 和第 1 块已于 11-27 快进合并进 `main`（`m1`、`block1` 分支已删除），下一步是第 2 块（Git）。
+> 最后更新：2026-12-02（视觉改版在分支 `redesign` 上执行中：第 1 段已通过用户确认，正在做窄窗口收右栏和第 2 段，见 Next steps 第 4 条。此前：Claude Code 做了生态调研和视觉改版设计；第 2 块 19 个任务在分支 `block2` 上全部完成，2 个 Important 已修，真机验收 16 项全部通过，结果见 `docs/block2-acceptance.md`；12-01 已快进合并进 `main`（`block2` 分支已删除），下一步是第 3 块（面板）。验收时发现 3 个不阻塞合并的小问题：欢迎页"最近文件夹"混进 worktree 目录、Diff 面板打开时输入框模型按钮被裁、agy 1.5.18 拒绝加载反重力桌面端旧会话时没有友好提示。账号现在只有 Gemini 组，没有 Claude 组）。状态：M1 Task 1–11 完成，界面已按 CCD 改版、打磨并汉化；Task 12 真机验收 8 项全部通过（第 2 项的带 diff 审批卡片未在真机出现过，见验收记录）；第 1 块（设置 / 账户 / 用量 / 输入框，加应用内 Google 登录）已实现、真机验收、最终审查的 Critical/Important 已修完，用户在场的确认（系统通知、退出登录、应用内登录）也都通过。M1 和第 1 块已于 11-27 快进合并进 `main`（`m1`、`block1` 分支已删除），下一步是第 2 块（Git）。
 > 每完成一个任务或会话结束前，更新本文件的 “Done so far / Current state / Next steps” 三节。
 
 ## Goal
@@ -128,7 +128,10 @@
    - **踩过的坑（11-28）**：一个子代理为了对比，手动给本仓库建了临时 git worktree 并在里面放了 `node_modules` 的 junction，然后用普通 `git worktree remove --force` 删除，结果 git 顺着 junction 把项目的 `node_modules` 清空了（正是 CCD 出过的那个 bug，我们的 `safe-remove.ts` 就是为防它写的）。已用 `npm ci` 恢复，`package.json` / lockfile 没变。以后测试只在 `os.tmpdir()` 下建仓库，**绝不给本仓库建 worktree**。
 2. 第 1 块延后的次要问题见实施记录 `docs/block1-ledger.md` 的 `minor (deferred)` 行（如发送失败时附件丢失、额度百分比取整、设置写入没有重试等），按需再修。
 3. 之后按用户确认的顺序做第 3 块（面板，原 M3）、第 4 块（agy 高级功能）。
-4. **下一步（12-01）：用户审阅实施计划 `docs/superpowers/plans/2026-12-01-visual-redesign.md` 并选执行方式（subagent-driven 或 native），然后从 Task 1 开始。** 设计文档已批准。 排期已定：第 1–3 段（皮肤 → 用量与上下文 → 小宠物）在第 3 块（面板）之前做；第 4 段（后台任务与子代理，要先做探针、探针耗额度须先问用户）排到第 3、4 块之后。
+4. **视觉改版执行中（分支 `redesign`，subagent-driven，用户 12-01 选定）。** 执行记录（含全部 Ruling、每个任务的提交范围和审查结论）在 git 忽略的 `.superpowers/sdd/2026-12-01-visual-redesign/progress.md`，**恢复时先读它**。
+   - 第 1 段（Task 1–5）12-02 用户通过：配色变量和对比度测试、静态星空和开关、玻璃样式、图标统一；按截图反馈加了左右栏渐变、整体加深（新值记在设计文档 §3"12-02 第 1 段截图反馈"）。截图在 `docs/redesign-shots/stage1-*.png`。853 个测试通过，typecheck、lint 干净。
+   - 用户 12-02 定：窗口宽度 < 1100px 时自动收起右栏（Task 5b，已完成并审查，900px 截图确认对话区不再被挤；857 个测试通过）。
+   - 接着做第 2 段（Task 6–13），Task 13 截图给用户确认。截图办法：Terminal 面板里跑 `& .\.superpowers\dev-cdp.ps1`（设 `AGY_DEV_CDP_PORT=9333` 后 `npm run dev`），再用 `scripts/dev-shot.mjs` 拍预览页。 排期已定：第 1–3 段（皮肤 → 用量与上下文 → 小宠物）在第 3 块（面板）之前做；第 4 段（后台任务与子代理，要先做探针、探针耗额度须先问用户）排到第 3、4 块之后。
    **规划第 3 块及之后的功能前（用户 12-01 要求）**：先读 `docs/spec/ecosystem-survey.md`（GitHub 上其他 agy 前端和 Antigravity 插件的调研，10 条借鉴候选，都未排期）。用户对当前 UI 不太满意，且还没系统用过各功能，所以：**凡是涉及 UI 前端的设计，先出可视化设计稿（预览页截图或 HTML 稿）和用户对齐，通过后再写实现**；功能的"是否合理"也要和用户一起走查，不能只按自己的判断推进。
 
 ## Key files & references
