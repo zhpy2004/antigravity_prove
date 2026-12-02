@@ -6,6 +6,7 @@ import type { ConfigOption, SessionInit, SessionSummary } from '../../../shared/
 import { Icon } from './Icon'
 import { PillMenu } from './PillMenu'
 import { QuotaBanner } from './QuotaHint'
+import { UsageOverview } from './UsageOverview'
 import { SlashMenu } from './SlashMenu'
 import { useSlash, type SlashCommand } from '../slash'
 import { useAttachments } from '../attachments'
@@ -67,7 +68,8 @@ export function Welcome({
   usage,
   commands = [],
   imagesAllowed = true,
-  worktreePrefs = {}
+  worktreePrefs = {},
+  onOpenUsage
 }: {
   api: AgyApi
   onCreated: (init: SessionInit, cwd: string) => void
@@ -85,6 +87,8 @@ export function Welcome({
   imagesAllowed?: boolean
   /** Remembered Worktree switch per repo root (settings.git.worktreeByRepo). */
   worktreePrefs?: Record<string, { on: boolean; source?: string }>
+  /** "View all" on the usage card: open the usage page in settings. */
+  onOpenUsage?: () => void
 }): React.JSX.Element {
   const [folder, setFolder] = useState<string | null>(
     () => initialFolder ?? readStorage(LAST_FOLDER)
@@ -302,8 +306,36 @@ export function Welcome({
 
   return (
     <div className="welcome">
-      <div className="column">
+      <div className="welcome-main column">
         <h1 className="welcome-title">{t('welcomeTitle')}</h1>
+        <UsageOverview
+          api={api}
+          usage={usage}
+          modelName={nameOf('model')}
+          onOpenUsage={onOpenUsage}
+        />
+        {recent.length > 0 && (
+          <div className="recent-folders" role="group" aria-label={t('recentFolders')}>
+            {recent.map((path) => {
+              const on = !!folder && normalizeCwd(folder).toLowerCase() === path.toLowerCase()
+              return (
+                <button
+                  type="button"
+                  key={path}
+                  className={`chip${on ? ' on' : ''}`}
+                  aria-pressed={on}
+                  title={path}
+                  onClick={() => applyFolder(path)}
+                >
+                  <Icon name="folder" size={13} />
+                  {folderName(path)}
+                </button>
+              )
+            })}
+          </div>
+        )}
+      </div>
+      <div className="welcome-compose column">
         <div
           className="composer"
           data-testid="composer"
@@ -509,26 +541,6 @@ export function Welcome({
             </button>
           </div>
         </div>
-        {recent.length > 0 && (
-          <div className="recent-folders" role="group" aria-label={t('recentFolders')}>
-            {recent.map((path) => {
-              const on = !!folder && normalizeCwd(folder).toLowerCase() === path.toLowerCase()
-              return (
-                <button
-                  type="button"
-                  key={path}
-                  className={`chip${on ? ' on' : ''}`}
-                  aria-pressed={on}
-                  title={path}
-                  onClick={() => applyFolder(path)}
-                >
-                  <Icon name="folder" size={13} />
-                  {folderName(path)}
-                </button>
-              )
-            })}
-          </div>
-        )}
       </div>
     </div>
   )

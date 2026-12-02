@@ -28,6 +28,7 @@ import cliHooks from '../../../test/fixtures/agy-cli/hooks.json'
 import cliSkills from '../../../test/fixtures/agy-cli/skills.json'
 import type { AgyCliCommand } from '../../shared/agy-cli-data'
 import type { AppSettings } from '../../shared/app-settings'
+import type { UsageEntry } from '../../shared/usage-summary'
 
 const params = new URLSearchParams(location.search)
 const view = params.get('view') ?? 'running'
@@ -241,10 +242,10 @@ const api: AgyApi = {
   async agyChangelog() {
     return ''
   },
-  async usageLog() {
+  async usageLog(days) {
     const day = 86_400_000
     const now = Date.now()
-    return [
+    const recent: UsageEntry[] = [
       {
         at: now - 2 * day,
         sessionId: 'p',
@@ -282,6 +283,46 @@ const api: AgyApi = {
         quotaError: false
       }
     ]
+    // ~60 days of history from a seeded generator (stable screenshots); the last 10 days carry
+    // token figures and a folder, older ones look like pre-upgrade entries without them.
+    let seed = 20261201
+    const rand = (): number => {
+      seed = (seed * 1664525 + 1013904223) % 4294967296
+      return seed / 4294967296
+    }
+    const MODELS = ['Claude Sonnet 4.6 (Thinking)', 'Gemini 4 Hydrogen', 'Gemini 3.8 Flash']
+    const FOLDERS = ['C:\\work\\antigravity', 'C:\\work\\notes']
+    const generated: UsageEntry[] = []
+    for (let d = 59; d >= 3; d--) {
+      if (rand() < 0.3) continue
+      const n = 1 + Math.floor(rand() * 6)
+      for (let i = 0; i < n; i++) {
+        const output = 400 + Math.floor(rand() * 3000)
+        const input = 4000 + Math.floor(rand() * 40_000)
+        const e: UsageEntry = {
+          at: now - d * day + i * 1_800_000,
+          sessionId: `p${d}-${i % 2}`,
+          model: MODELS[Math.floor(rand() * MODELS.length)],
+          durationMs: 8000 + Math.floor(rand() * 60_000),
+          stopReason: 'end_turn',
+          toolCalls: Math.floor(rand() * 8),
+          quotaError: false
+        }
+        if (d < 10) {
+          const cached = Math.floor(input * (0.4 + rand() * 0.4))
+          Object.assign(e, {
+            inputTokens: input,
+            outputTokens: output,
+            cachedReadTokens: cached,
+            totalTokens: input + output,
+            cwd: FOLDERS[Math.floor(rand() * FOLDERS.length)]
+          })
+        }
+        generated.push(e)
+      }
+    }
+    const since = now - days * day
+    return [...generated, ...recent].filter((e) => e.at >= since)
   },
   logout: ok,
   authenticate: ok,

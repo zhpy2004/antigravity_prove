@@ -391,6 +391,25 @@ const en = {
   timeMinutes: '{n}m',
   timeHours: '{n}h',
   timeDays: '{n}d',
+  // usage overview
+  usageOverview: 'Usage overview',
+  usageRange: 'Time range',
+  range7: '7 days',
+  range30: '30 days',
+  rangeAll: 'All',
+  tokensInDays: 'tokens in the last {n} days',
+  turnsInDays: 'turns in the last {n} days',
+  activeLine: 'Active {active} / {span} days · longest streak {streak} days · {sessions} sessions',
+  colToolCalls: 'Tool calls',
+  colFolders: 'Project folders',
+  cacheHitRate: 'Cache hit rate',
+  tokPerSec: 'Tokens/s',
+  tokensSince: 'tokens recorded since {date}',
+  overviewEmpty: 'Stats start after your first message',
+  modelShare: 'Models',
+  limits: 'Limits',
+  otherModels: 'Other',
+  heatCellTitle: '{day} · {turns} turns',
   timeWeeks: '{n}w'
 }
 
@@ -754,6 +773,25 @@ const zh: Record<MessageKey, string> = {
   timeMinutes: '{n} 分钟',
   timeHours: '{n} 小时',
   timeDays: '{n} 天',
+  // 用量概览
+  usageOverview: '用量概览',
+  usageRange: '时间范围',
+  range7: '7 天',
+  range30: '30 天',
+  rangeAll: '全部',
+  tokensInDays: '近 {n} 天 tokens',
+  turnsInDays: '近 {n} 天回合',
+  activeLine: '活跃 {active} / {span} 天 · 最长连续 {streak} 天 · 共 {sessions} 个会话',
+  colToolCalls: '工具调用',
+  colFolders: '项目文件夹',
+  cacheHitRate: '缓存命中率',
+  tokPerSec: '平均 tok/s',
+  tokensSince: 'token 自 {date} 起有记录',
+  overviewEmpty: '发出第一条消息后开始统计',
+  modelShare: '模型占比',
+  limits: '限额',
+  otherModels: '其他',
+  heatCellTitle: '{day} · {turns} 回合',
   timeWeeks: '{n} 周'
 }
 

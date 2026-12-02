@@ -321,6 +321,7 @@ function Shell({ api, host }: { api: AgyApi; host: HostState }): React.JSX.Eleme
               defaults={host.settings.newSession}
               worktreePrefs={host.settings.git.worktreeByRepo}
               usage={host.cli.usage}
+              onOpenUsage={onOpenUsage}
               commands={host.settings.lastCommands}
               imagesAllowed={host.agent.info?.promptCapabilities.image ?? true}
               onDefaultsChange={(newSession) => void host.updateSettings({ newSession })}

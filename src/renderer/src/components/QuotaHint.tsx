@@ -40,6 +40,48 @@ export function ringStatus(
   return { group: group.name, used: 1 - groupStatus(group).remaining, buckets: group.buckets }
 }
 
+/** One row per window agy reports: name, reset time (only once the window has started), used %, bar. */
+export function QuotaWindowList({
+  buckets,
+  fetchedAt
+}: {
+  buckets: UsageBucket[]
+  fetchedAt: number
+}): React.JSX.Element {
+  const { t } = useI18n()
+  return (
+    <ul className="quota-windows">
+      {buckets.map((b) => {
+        const used = Math.round((1 - b.remaining) * 100)
+        return (
+          <li key={b.id || b.window} className={used >= 100 ? 'empty' : undefined}>
+            <div className="quota-window-head">
+              <span className="quota-window-name">
+                {b.window === '5h'
+                  ? t('window5h')
+                  : b.window === 'weekly'
+                    ? t('windowWeekly')
+                    : b.name}
+              </span>
+              {b.resetAt && (
+                <span className="quota-window-reset">
+                  {t('quotaResetsIn', {
+                    time: formatUntil(Date.parse(b.resetAt) - fetchedAt, t)
+                  })}
+                </span>
+              )}
+              <span className="quota-window-pct">{t('usedPct', { pct: used })}</span>
+            </div>
+            <div className="quota-bar" aria-hidden="true">
+              <span style={{ width: `${Math.max(0, Math.min(100, used))}%` }} />
+            </div>
+          </li>
+        )
+      })}
+    </ul>
+  )
+}
+
 const R = 6
 const CIRC = 2 * Math.PI * R
 
@@ -133,35 +175,7 @@ export function QuotaRing({
               {t('viewAll')}
             </button>
           </div>
-          <ul className="quota-windows">
-            {s.buckets.map((b) => {
-              const used = Math.round((1 - b.remaining) * 100)
-              return (
-                <li key={b.id || b.window} className={used >= 100 ? 'empty' : undefined}>
-                  <div className="quota-window-head">
-                    <span className="quota-window-name">
-                      {b.window === '5h'
-                        ? t('window5h')
-                        : b.window === 'weekly'
-                          ? t('windowWeekly')
-                          : b.name}
-                    </span>
-                    {b.resetAt && (
-                      <span className="quota-window-reset">
-                        {t('quotaResetsIn', {
-                          time: formatUntil(Date.parse(b.resetAt) - usage.fetchedAt, t)
-                        })}
-                      </span>
-                    )}
-                    <span className="quota-window-pct">{t('usedPct', { pct: used })}</span>
-                  </div>
-                  <div className="quota-bar" aria-hidden="true">
-                    <span style={{ width: `${Math.max(0, Math.min(100, used))}%` }} />
-                  </div>
-                </li>
-              )
-            })}
-          </ul>
+          <QuotaWindowList buckets={s.buckets} fetchedAt={usage.fetchedAt} />
         </div>
       )}
     </span>
