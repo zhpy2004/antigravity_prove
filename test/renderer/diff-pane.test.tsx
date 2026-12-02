@@ -114,6 +114,23 @@ describe('DiffPane', () => {
     await waitFor(() => expect(s.api.gitDiff.mock.calls.length).toBe(calls + 1))
   })
 
+  test('a commit that leaves the files and line counts alone still refetches the diff', async () => {
+    const s = setup()
+    const { rerender } = render(s.ui(s.summary))
+    await screen.findByText('a.ts')
+    const calls = s.api.gitDiff.mock.calls.length
+    // The agent committed everything: the diff against the base is the same, but HEAD moved,
+    // the tree is clean and the branch is one more commit ahead.
+    const committed: ChangesSummary = {
+      ...structuredClone(s.summary),
+      repo: { ...REPO, head: 'def' },
+      dirty: false,
+      base: { ...s.summary.base!, ahead: s.summary.base!.ahead + 1 }
+    }
+    rerender(s.ui(committed))
+    await waitFor(() => expect(s.api.gitDiff.mock.calls.length).toBe(calls + 1))
+  })
+
   test('a refetch with the same patch keeps the previous result and parsed files', async () => {
     const s = setup()
     const { result: hook, rerender } = renderHook(

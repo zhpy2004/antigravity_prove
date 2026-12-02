@@ -1,6 +1,7 @@
 import { execFile } from 'node:child_process'
 import { tmpdir } from 'node:os'
 import type { GhStatus, PrInfo } from '../../shared/git-types'
+import { defaultBranch } from './repo-info'
 import { GitError, gitEnv, runGit, validateBranch } from './run-git'
 
 /**
@@ -117,13 +118,27 @@ export async function ghStatus(cwd: string): Promise<GhStatus> {
   })
 }
 
-/** The PR of `branch` (state DRAFT when it is an open draft); null when none, or gh cannot say. */
+type PrRow = {
+  url?: unknown
+  number?: unknown
+  state?: unknown
+  isDraft?: unknown
+  isCrossRepository?: unknown
+  headRepositoryOwner?: { login?: unknown } | null
+}
+
+/**
+ * The PR of `branch` (state DRAFT when it is an open draft); null when none, or gh cannot say.
+ * `--head` matches the branch name in forks too, so only PRs from this repo count; on the
+ * default branch only an open PR counts (old closed / merged ones from `main` are noise).
+ */
 export async function prForBranch(cwd: string, branch: string): Promise<PrInfo | null> {
   validateBranch(branch)
   const github = await githubOf(cwd)
   if (!github) return null
   const root = await cacheRoot(cwd)
   return cached(prCache, `${root}\0${branch}`, async () => {
+    const onDefault = (await defaultBranch(root).catch(() => null)) === branch
     const r = await runGh([
       'pr',
       'list',
@@ -135,21 +150,22 @@ export async function prForBranch(cwd: string, branch: string): Promise<PrInfo |
       '--state',
       'all',
       '--limit',
-      '1',
+      '30',
       '--json',
-      'url,number,state,isDraft'
+      'url,number,state,isDraft,isCrossRepository,headRepositoryOwner'
     ])
     if (!r.ok) return null // no PR for the branch, or gh failed: same answer for the caller
     try {
       const list = JSON.parse(r.stdout) as unknown
-      const j = (Array.isArray(list) ? list[0] : undefined) as
-        | {
-            url?: unknown
-            number?: unknown
-            state?: unknown
-            isDraft?: unknown
-          }
-        | undefined
+      const owner = github.owner.toLowerCase()
+      const j = (Array.isArray(list) ? (list as PrRow[]) : []).find(
+        (p) =>
+          !!p &&
+          p.isCrossRepository === false &&
+          typeof p.headRepositoryOwner?.login === 'string' &&
+          p.headRepositoryOwner.login.toLowerCase() === owner &&
+          (!onDefault || p.state === 'OPEN')
+      )
       if (!j || typeof j.url !== 'string' || typeof j.number !== 'number') return null
       const state =
         j.state === 'OPEN' && j.isDraft === true

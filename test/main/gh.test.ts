@@ -109,7 +109,9 @@ describe('prForBranch', () => {
           url: 'https://github.com/o/r/pull/3',
           number: 3,
           state: 'OPEN',
-          isDraft: true
+          isDraft: true,
+          isCrossRepository: false,
+          headRepositoryOwner: { login: 'o' }
         }
       ])
     }))
@@ -130,9 +132,9 @@ describe('prForBranch', () => {
       '--state',
       'all',
       '--limit',
-      '1',
+      '30',
       '--json',
-      'url,number,state,isDraft'
+      'url,number,state,isDraft,isCrossRepository,headRepositoryOwner'
     ])
   })
   it('keeps MERGED and plain OPEN', async () => {
@@ -142,11 +144,41 @@ describe('prForBranch', () => {
           url: 'https://github.com/o/r/pull/4',
           number: 4,
           state: 'MERGED',
-          isDraft: false
+          isDraft: false,
+          isCrossRepository: false,
+          headRepositoryOwner: { login: 'o' }
         }
       ])
     }))
     expect((await prForBranch(ghRepo().dir, 'm'))?.state).toBe('MERGED')
+  })
+  const pr = (n: number, state: string, login: string, cross = login !== 'o') => ({
+    url: `https://github.com/o/r/pull/${n}`,
+    number: n,
+    state,
+    isDraft: false,
+    isCrossRepository: cross,
+    headRepositoryOwner: { login }
+  })
+  it("skips a fork's PR whose branch has the same name and takes the repo's own", async () => {
+    fake(() => ({ out: JSON.stringify([pr(9, 'OPEN', 'someone'), pr(5, 'MERGED', 'o')]) }))
+    expect(await prForBranch(ghRepo().dir, 'patch-1')).toMatchObject({ number: 5 })
+  })
+  it('is null when only forks have a PR from a branch of that name', async () => {
+    fake(() => ({ out: JSON.stringify([pr(9, 'OPEN', 'someone'), pr(8, 'OPEN', 'other')]) }))
+    expect(await prForBranch(ghRepo().dir, 'patch-1')).toBeNull()
+  })
+  it('does not trust a same-repo flag whose owner is someone else', async () => {
+    fake(() => ({ out: JSON.stringify([pr(9, 'OPEN', 'someone', false)]) }))
+    expect(await prForBranch(ghRepo().dir, 'feat')).toBeNull()
+  })
+  it('on the default branch ignores closed and merged PRs', async () => {
+    fake(() => ({ out: JSON.stringify([pr(7, 'MERGED', 'o'), pr(6, 'CLOSED', 'o')]) }))
+    expect(await prForBranch(ghRepo().dir, 'main')).toBeNull()
+  })
+  it('on the default branch still shows an open PR', async () => {
+    fake(() => ({ out: JSON.stringify([pr(7, 'MERGED', 'o'), pr(10, 'OPEN', 'o')]) }))
+    expect(await prForBranch(ghRepo().dir, 'main')).toMatchObject({ number: 10, state: 'OPEN' })
   })
   it('an all-digit branch name is a --head filter, never a PR number', async () => {
     const calls = fake(() => ({ out: '[]' }))

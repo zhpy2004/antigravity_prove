@@ -1,6 +1,6 @@
 # 进度记录：Antigravity Desktop
 
-> 最后更新：2026-11-28（Claude Code，第 2 块 19 个任务在分支 `block2` 上全部完成，整分支审查和一轮修复已做，剩 2 个 Important 待修；未合并、未真机验收）。状态：M1 Task 1–11 完成，界面已按 CCD 改版、打磨并汉化；Task 12 真机验收 8 项全部通过（第 2 项的带 diff 审批卡片未在真机出现过，见验收记录）；第 1 块（设置 / 账户 / 用量 / 输入框，加应用内 Google 登录）已实现、真机验收、最终审查的 Critical/Important 已修完，用户在场的确认（系统通知、退出登录、应用内登录）也都通过。M1 和第 1 块已于 11-27 快进合并进 `main`（`m1`、`block1` 分支已删除），下一步是第 2 块（Git）。
+> 最后更新：2026-12-01（Claude Code，第 2 块 19 个任务在分支 `block2` 上全部完成，整分支审查后剩的 2 个 Important 也已修完，809 个测试通过；未合并、未真机验收）。状态：M1 Task 1–11 完成，界面已按 CCD 改版、打磨并汉化；Task 12 真机验收 8 项全部通过（第 2 项的带 diff 审批卡片未在真机出现过，见验收记录）；第 1 块（设置 / 账户 / 用量 / 输入框，加应用内 Google 登录）已实现、真机验收、最终审查的 Critical/Important 已修完，用户在场的确认（系统通知、退出登录、应用内登录）也都通过。M1 和第 1 块已于 11-27 快进合并进 `main`（`m1`、`block1` 分支已删除），下一步是第 2 块（Git）。
 > 每完成一个任务或会话结束前，更新本文件的 “Done so far / Current state / Next steps” 三节。
 
 ## Goal
@@ -80,7 +80,8 @@
      - 第四段（任务 14–18）：侧栏归档（`archived-sessions.json`）；worktree 记录、slug、不跟随 junction 的删除（`safe-remove.ts`）；创建 worktree（`--no-checkout` + 空 hooksPath 检出、`.worktreeinclude`、失败 / Stop 用 compare-and-delete 清分支）；欢迎页 Worktree 开关（Ruling R15：放在输入框上方一行，不在文件夹菜单里，因为欢迎页没有文件夹菜单）、设置页 Git 组、侧栏按原文件夹分组；归档时检查未提交改动、30 天自动清理、清理后的会话只读。
      - 任务 19：`docs/block2-acceptance.md` 验收清单。
      - 整分支审查（opus）：无 Critical，修了 4 个 Important（基准未知时改为和 HEAD 比、`openPath` 改为白名单、归档指纹包含文件内容、轮询开销）和若干次要问题。修完后复审还剩 2 个 Important（见 Next steps）。
-     - 结果：803 个测试通过（原 362），typecheck、lint 干净（11-28 实跑，提交 736305c）。**没有在真实窗口里跑过**：各段末的 `npm run dev` 冒烟按 Ruling R7 挪到计划任务 19，由用户终端启动。
+     - 结果：803 个测试通过（原 362），typecheck、lint 干净（11-28 实跑，提交 736305c）。
+     - 12-01 修完复审剩的 2 个 Important（都先写失败测试）：Diff 面板的刷新键改为整个改动摘要加 compare 版本，提交后会重新取 diff；`gh pr list` 改为 `--limit 30` 并只认同仓库、owner 相同的 PR，默认分支上只认打开的 PR。809 个测试通过，typecheck、lint 干净。**没有在真实窗口里跑过**：各段末的 `npm run dev` 冒烟按 Ruling R7 挪到计划任务 19，由用户终端启动。
    - **环境坑**：从 Claude Code 沙箱 shell 启动的应用，对 `AppData` 的写入会被重定向，原子写 rename 报 `EXDEV`。验收必须在用户自己的终端里启动应用（`$env:AGY_DEV_CDP_PORT = '9333'; npm run dev`），Claude 可以用 Terminal 面板工具启动它。
 7. **关键取舍**（已写进计划）：
    - M1 只做"会话核心闭环"，界面用固定三栏，自由面板网格放到 M3。
@@ -89,7 +90,7 @@
    - "本会话放行"由宿主维护白名单；对命令类工具，按"工具名 + 命令首词"区分。
 
 ## Current state
-- 第 2 块在分支 `block2`（从 `main` 切出，50 多个提交，未推送、未合并）：19 个任务全部完成并逐个审查通过，整分支审查后修了一轮，803 个测试通过，typecheck、lint 干净。**从没在真实窗口里跑过**，验收清单还没做。`main` 仍是 M1 + 第 1 块（362 个测试）。
+- 第 2 块在分支 `block2`（从 `main` 切出，50 多个提交，未推送、未合并）：19 个任务全部完成并逐个审查通过，整分支审查和复审发现的 Important 都已修完，809 个测试通过，typecheck、lint 干净。**从没在真实窗口里跑过**，验收清单还没做。`main` 仍是 M1 + 第 1 块（362 个测试）。
 - 代码在 `main`（M1 和第 1 块已合并，362 个测试通过，typecheck、lint 干净）。结构按计划的 File Structure：`src/shared`（types、paths、transcript reducer、ipc-contract）、`src/main`（agy 定位、JSON-RPC、ACP 客户端、宿主桥、权限、队列、SessionManager、入口）、`src/preload`、`src/renderer/src`（store + 组件 + styles.css）、`resources/agyhost-mcp.mjs`、`test/`（fixtures + `fake-agy.mjs` 替身）。
 - 依赖版本跟模板走：Electron 44、React 19、Vite 8、Vitest 5（计划写的是 React 18，已记 Ruling）。
 - fixture `test/fixtures/turn1-updates.json`：工具调用和 usage 是 Phase 1 抓包原文；agent 文本是把抓包里的 `fullText` 重新切成 14 块放在工具调用之后（抓包没保留逐块顺序）。细节见 `test/fixtures/extract-fixtures.py` 顶部说明。
@@ -110,7 +111,7 @@
    - 11-28 用户确认"各项都照 CCD"。设计书草稿已写好：`docs/superpowers/specs/2026-11-28-block2-git-design.md`（G1–G9；Diff 基准改为相对分叉点、Create PR 由 agent 完成、补了一个最小"归档"功能作为 worktree 清理的前提）。builder 检查提出的 6 个问题都已按 CCD 做法或作者判断写进文档，没有需要用户另外拍板的。
    - 11-28 用户批准设计书。实施计划已写好：`docs/superpowers/plans/2026-11-28-block2-git.md`（19 个任务，分四段：读改动 + Diff 面板 → 行评论 → Commit / Create PR → 归档 + Worktree + 清理）。
    - 11-28 用户选 subagent-driven 执行，中途要求"完成 stage2 后先停下来"，之后又说"继续把后面的都做完"。19 个任务都已完成。
-   - **合并前必须修的 2 个 Important**（整分支修复后的复审发现，按流程不再开第二轮修复，交给用户决定）：
+   - **合并前必须修的 2 个 Important（12-01 已修完，见 Done so far）**（整分支修复后的复审发现）：
      1. Diff 面板在提交之后不刷新：`DiffPane.tsx` 判断"内容没变就不重新取 diff"的键没包含 `repo.head`、`dirty`、`base`，agent 提交后 Uncommitted 范围、Commits 列表、领先数都停在旧值。改法：键用 `JSON.stringify(summary)` 加 compare 版本。
      2. `gh pr list --head <分支>` 会匹配到 fork 里同名分支的 PR（`--state all --limit 1`），在 `main`、`patch-1` 这类分支上可能显示别人的 PR。改法：`--json` 加 `isCrossRepository,headRepositoryOwner`，`--limit 30`，只取同仓库的 PR，默认分支上忽略已关闭 / 已合并的。
    - 然后做验收：`docs/block2-acceptance.md` 前 10 项不耗额度，在用户终端里启动应用；后 6 项耗额度，每项先问用户。
