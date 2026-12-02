@@ -1455,10 +1455,6 @@ body.resizing .sidebar-resize {
   max-width: 100%;
   height: auto;
 }
-.ov-block .quota-windows li {
-  margin: 0;
-  text-align: left;
-}
 .heatmap rect {
   fill: var(--surface-2);
 }
@@ -2249,7 +2245,7 @@ body.resizing .sidebar-resize {
   border-radius: inherit;
   background: var(--accent-strong);
 }
-.quota-windows .empty .quota-bar > span {
+.quota-windows .used-up .quota-bar > span {
   background: var(--danger);
 }
 .quota-banner > .icon {

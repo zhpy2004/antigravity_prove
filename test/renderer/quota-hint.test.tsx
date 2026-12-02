@@ -70,6 +70,9 @@ test('weekly-only group lists one window and no reset time when not started', as
   await user.click(ring())
   const dialog = screen.getByRole('dialog', { name: 'Plan usage limits · Gemini Models' })
   expect(within(dialog).getAllByRole('listitem')).toHaveLength(1)
+  // not `.empty`: that class is a global centred-and-auto-margin rule
+  expect(within(dialog).getByRole('listitem')).toHaveClass('used-up')
+  expect(within(dialog).getByRole('listitem')).not.toHaveClass('empty')
   expect(within(dialog).getByText('Weekly')).toBeInTheDocument()
   expect(within(dialog).queryByText('5 hours')).toBeNull()
   expect(within(dialog).getByText('Used 100%')).toBeInTheDocument()

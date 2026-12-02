@@ -54,7 +54,7 @@ export function QuotaWindowList({
       {buckets.map((b) => {
         const used = Math.round((1 - b.remaining) * 100)
         return (
-          <li key={b.id || b.window} className={used >= 100 ? 'empty' : undefined}>
+          <li key={b.id || b.window} className={used >= 100 ? 'used-up' : undefined}>
             <div className="quota-window-head">
               <span className="quota-window-name">
                 {b.window === '5h'
