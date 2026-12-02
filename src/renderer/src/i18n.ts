@@ -410,7 +410,18 @@ const en = {
   limits: 'Limits',
   otherModels: 'Other',
   heatCellTitle: '{day} · {turns} turns',
-  timeWeeks: '{n}w'
+  timeWeeks: '{n}w',
+  // usage page
+  limitsHeading: 'Limits',
+  remainingPct: '{pct}% left',
+  trend7: 'Last 7 days',
+  trendGroup: 'Trend: {group}',
+  trendCollecting: 'Collecting data',
+  heatHeading: 'Activity',
+  dailyBarsHeading: 'Daily turns, last 28 days',
+  dailyBarsLabel: 'Daily turns, last {n} days',
+  dailyBarTitle: '{day} · {turns} turns',
+  modelShare7: 'By model (last 7 days)'
 }
 
 export type MessageKey = keyof typeof en
@@ -792,7 +803,17 @@ const zh: Record<MessageKey, string> = {
   limits: '限额',
   otherModels: '其他',
   heatCellTitle: '{day} · {turns} 回合',
-  timeWeeks: '{n} 周'
+  timeWeeks: '{n} 周',
+  limitsHeading: '限额',
+  remainingPct: '剩余 {pct}%',
+  trend7: '近 7 天趋势',
+  trendGroup: '趋势：{group}',
+  trendCollecting: '数据积累中',
+  heatHeading: '使用热力图',
+  dailyBarsHeading: '近 28 天每日回合数',
+  dailyBarsLabel: '近 {n} 天每日回合数',
+  dailyBarTitle: '{day} · {turns} 回合',
+  modelShare7: '按模型（近 7 天）'
 }
 
 export type Lang = 'en' | 'zh'

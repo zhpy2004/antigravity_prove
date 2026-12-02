@@ -29,6 +29,7 @@ import cliSkills from '../../../test/fixtures/agy-cli/skills.json'
 import type { AgyCliCommand } from '../../shared/agy-cli-data'
 import type { AppSettings } from '../../shared/app-settings'
 import type { UsageEntry } from '../../shared/usage-summary'
+import type { UsageSnapshot } from '../../shared/usage-snapshot'
 
 const params = new URLSearchParams(location.search)
 const view = params.get('view') ?? 'running'
@@ -242,8 +243,27 @@ const api: AgyApi = {
   async agyChangelog() {
     return ''
   },
-  async usageSnapshots() {
-    return []
+  // ~7 days of deterministic readings (every 3 hours) for both groups of the real /usage sample.
+  async usageSnapshots(days) {
+    const hour = 3_600_000
+    const now = Date.now()
+    const out: UsageSnapshot[] = []
+    for (let h = days * 24; h >= 0; h -= 3) {
+      const t = (days * 24 - h) / (days * 24) // 0 → 1 across the range
+      out.push({
+        at: now - h * hour,
+        buckets: [
+          { group: 'Gemini Models', window: 'weekly', remaining: Math.max(0, 1 - t * 1.05) },
+          { group: 'Claude and GPT models', window: 'weekly', remaining: 1 - 0.35 * t },
+          {
+            group: 'Claude and GPT models',
+            window: '5h',
+            remaining: 0.5 + 0.45 * Math.cos((h / 5) * Math.PI)
+          }
+        ]
+      })
+    }
+    return out
   },
   async usageLog(days) {
     const day = 86_400_000
@@ -411,7 +431,24 @@ const api: AgyApi = {
 
 createRoot(document.getElementById('root')!).render(<App api={api} />)
 
-if (view !== 'welcome') {
+if (params.get('page') === 'settings') {
+  // ?page=settings[&section=usage]: open the settings page the way a user would (sidebar gear,
+  // then the section tab). Preview-only; App's own state is untouched.
+  const section = params.get('section')
+  const openSettings = (): void => {
+    const gear = document.querySelector<HTMLButtonElement>('.sidebar-settings')
+    if (!gear) return void setTimeout(openSettings, 50)
+    gear.click()
+    if (!section) return
+    const pickTab = (): void => {
+      const tab = document.getElementById(`settings-tab-${section}`)
+      if (tab) tab.click()
+      else setTimeout(pickTab, 50)
+    }
+    pickTab()
+  }
+  openSettings()
+} else if (view !== 'welcome') {
   // Open the first session the way a user would.
   const tryOpen = (): void => {
     const item = document.querySelector<HTMLButtonElement>('.sidebar-item')

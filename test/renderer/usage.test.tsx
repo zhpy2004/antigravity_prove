@@ -4,6 +4,8 @@ import { UsageSection } from '../../src/renderer/src/settings/UsageSection'
 import type { HostState } from '../../src/renderer/src/host-store'
 import type { AgyCliResult } from '../../src/shared/agy-cli-data'
 import { DEFAULT_SETTINGS } from '../../src/shared/app-settings'
+import { DailyBars, TrendChart } from '../../src/renderer/src/components/charts'
+import type { UsageEntry } from '../../src/shared/usage-summary'
 import { fakeApi, fx } from './helpers'
 
 const USAGE = fx('agy-cli/usage.json')
@@ -25,23 +27,27 @@ const hostWith = (cli: HostState['cli'] = {}): HostState => ({
 
 afterEach(() => vi.useRealTimers())
 
-test('one card per group, one bar per bucket, with reset times from agy', () => {
+test('one block per group, one card per window; a single window spans the row', () => {
   vi.useFakeTimers({ now: Date.parse('2026-11-27T08:00:00Z'), toFake: ['Date'] })
   render(<UsageSection api={fakeApi()} host={hostWith({ usage: okUsage })} />)
   expect(screen.getByText(/share a weekly limit and a 5-hour limit/)).toBeInTheDocument()
   const gemini = screen.getByRole('region', { name: 'Gemini Models' })
-  const bar = within(gemini).getByRole('progressbar', { name: 'Weekly Limit Remaining' })
-  expect(bar).toHaveAttribute('aria-valuenow', '0')
-  expect(gemini).toHaveTextContent('0%')
+  const cards = gemini.querySelectorAll('.quota-card')
+  expect(cards).toHaveLength(1)
+  expect(cards[0]).toHaveClass('single', 'used-up')
+  expect(cards[0]).not.toHaveClass('empty')
+  expect(within(gemini).getByRole('progressbar', { name: 'Weekly' })).toHaveAttribute(
+    'aria-valuenow',
+    '100'
+  )
+  expect(gemini).toHaveTextContent('0% left')
   expect(gemini).toHaveTextContent('Resets in 6d 2h')
   expect(within(gemini).getByText(/hit your weekly limit/)).toBeInTheDocument()
   const other = screen.getByRole('region', { name: 'Claude and GPT models' })
-  expect(
-    within(other)
-      .getAllByRole('progressbar')
-      .map((b) => b.getAttribute('aria-valuenow'))
-  ).toEqual(['100', '100'])
+  expect(other.querySelectorAll('.quota-card')).toHaveLength(2)
+  expect(other.querySelector('.quota-card.single')).toBeNull()
   expect(within(other).getAllByText('Not started yet')).toHaveLength(2)
+  expect(within(other).getByText('5 hours')).toBeInTheDocument()
   expect(other).toHaveTextContent('Claude Sonnet 4.6, Claude Opus 4.6, GPT-OSS 120B')
 })
 
@@ -83,39 +89,134 @@ test('API-key logins and unreadable output get a plain explanation', () => {
   expect(screen.getByText('odd output')).toBeInTheDocument()
 })
 
-test("the app's own stats: turns and time per day and per model", async () => {
+const DAY = 86_400_000
+const NOW = new Date(2026, 10, 27, 12).getTime()
+const entry = (daysAgo: number, extra: Partial<UsageEntry> = {}): UsageEntry => ({
+  at: NOW - daysAgo * DAY,
+  sessionId: 's',
+  model: 'Gemini 3.8 Flash',
+  durationMs: 1000,
+  stopReason: 'end_turn',
+  toolCalls: 0,
+  quotaError: false,
+  ...extra
+})
+const snap = (at: number, g: string, w: string, remaining: number) => ({
+  at,
+  buckets: [{ group: g, window: w, remaining }]
+})
+
+test('opening loads the whole log once and the 7-day snapshots', async () => {
   const api = fakeApi()
-  const day = new Date(2026, 10, 26, 10).getTime()
-  api.usageLog.mockResolvedValue([
-    {
-      at: day,
-      sessionId: 's',
-      model: 'Claude Sonnet 4.6 (Thinking)',
-      durationMs: 60_000,
-      stopReason: 'end_turn',
-      toolCalls: 1,
-      quotaError: false
-    },
-    {
-      at: day + 1000,
-      sessionId: 's',
-      model: 'Gemini 3.8 Flash',
-      durationMs: 30_000,
-      stopReason: 'error',
-      toolCalls: 0,
-      quotaError: true
-    }
-  ])
   render(<UsageSection api={api} host={hostWith({ usage: okUsage })} />)
-  expect(api.usageLog).toHaveBeenCalledWith(7)
-  const days = await screen.findByRole('table', { name: 'By day' })
-  expect(within(days).getByText('2026-11-26')).toBeInTheDocument()
-  expect(within(days).getAllByRole('row')[1]).toHaveTextContent(/2026-11-26\s*2\s*1m 30s\s*1/)
-  const models = screen.getByRole('table', { name: 'By model' })
-  expect(within(models).getByText('Claude Sonnet 4.6 (Thinking)')).toBeInTheDocument()
+  await screen.findByText('No turns recorded yet')
+  expect(api.usageLog).toHaveBeenCalledWith(365)
+  expect(api.usageSnapshots).toHaveBeenCalledWith(7)
+  await userEvent.click(screen.getByRole('button', { name: 'Refresh' }))
+  expect(api.usageLog).toHaveBeenCalledTimes(2)
+  expect(api.usageSnapshots).toHaveBeenCalledTimes(2)
+})
+
+test('daily bars mark quota-error days in red', async () => {
+  vi.useFakeTimers({ now: NOW, toFake: ['Date'] })
+  const api = fakeApi()
+  api.usageLog.mockResolvedValue([entry(1), entry(1), entry(0, { quotaError: true })])
+  render(<UsageSection api={api} host={hostWith({ usage: okUsage })} />)
+  const bars = await screen.findByRole('img', { name: 'Daily turns, last 28 days' })
+  expect(bars.querySelectorAll('rect')).toHaveLength(28)
+  expect(bars.querySelectorAll('rect.error')).toHaveLength(1)
+  expect(within(bars).getByText('2026-11-26 · 2 turns')).toBeInTheDocument()
+  expect(within(bars).getByText('2026-11-27 · 1 turns')).toBeInTheDocument()
 })
 
 test('no turns recorded yet', async () => {
   render(<UsageSection api={fakeApi()} host={hostWith({ usage: okUsage })} />)
   expect(await screen.findByText('No turns recorded yet')).toBeInTheDocument()
+})
+
+test('trend shows "collecting" with fewer than 2 snapshots, a chart otherwise', async () => {
+  vi.useFakeTimers({ now: NOW, toFake: ['Date'] })
+  const api = fakeApi()
+  api.usageSnapshots.mockResolvedValue([
+    snap(NOW - 2 * DAY, 'Gemini Models', 'weekly', 0.9),
+    snap(NOW - DAY, 'Gemini Models', 'weekly', 0.5),
+    snap(NOW - DAY, 'Claude and GPT models', 'weekly', 1)
+  ])
+  render(<UsageSection api={api} host={hostWith({ usage: okUsage })} />)
+  const chart = await screen.findByRole('img', { name: 'Gemini Models' })
+  expect(chart.querySelectorAll('path.trend-line')).toHaveLength(1)
+  const other = screen.getByRole('region', { name: 'Trend: Claude and GPT models' })
+  expect(within(other).getByText('Collecting data')).toBeInTheDocument()
+  expect(within(other).queryByRole('img')).toBeNull()
+})
+
+test('by-model shares cover the last 7 days', async () => {
+  vi.useFakeTimers({ now: NOW, toFake: ['Date'] })
+  const api = fakeApi()
+  api.usageLog.mockResolvedValue([
+    entry(1, { model: 'Claude Sonnet 4.6 (Thinking)' }),
+    entry(2, { model: 'Claude Sonnet 4.6 (Thinking)' }),
+    entry(3),
+    entry(20, { model: 'Old Model' }),
+    entry(21, { model: 'Old Model' })
+  ])
+  render(<UsageSection api={api} host={hostWith({ usage: okUsage })} />)
+  const models = await screen.findByRole('region', { name: 'By model' })
+  expect(within(models).getByText('Claude Sonnet 4.6 (Thinking)')).toBeInTheDocument()
+  expect(models).toHaveTextContent('67%')
+  expect(models).toHaveTextContent('33%')
+  expect(within(models).queryByText('Old Model')).toBeNull()
+})
+
+test('stats still render when /usage fails', async () => {
+  vi.useFakeTimers({ now: NOW, toFake: ['Date'] })
+  const api = fakeApi()
+  api.usageLog.mockResolvedValue([entry(1)])
+  const cli: HostState['cli'] = {
+    usage: { ok: false, command: 'usage', reason: 'logged-out', text: '', fetchedAt: 1 }
+  }
+  render(<UsageSection api={api} host={hostWith(cli)} />)
+  expect(screen.getByText(/not logged in/i)).toBeInTheDocument()
+  expect(await screen.findByRole('img', { name: 'Daily turns, last 28 days' })).toBeInTheDocument()
+  expect(screen.getByRole('region', { name: 'By model' })).toBeInTheDocument()
+})
+
+test('DailyBars scales heights to the busiest day', () => {
+  const days = [
+    { day: '2026-11-25', turns: 4, quotaError: false },
+    { day: '2026-11-26', turns: 2, quotaError: true },
+    { day: '2026-11-27', turns: 0, quotaError: false }
+  ]
+  const { container } = render(<DailyBars days={days} />)
+  const h = [...container.querySelectorAll('rect')].map((r) => Number(r.getAttribute('height')))
+  expect(h[1]).toBeCloseTo(h[0] / 2)
+  expect(h[2]).toBe(0)
+  expect(container.querySelector('rect.error')).not.toBeNull()
+})
+
+test('TrendChart draws a line and a gradient fill per series, with a legend', () => {
+  const series = [
+    {
+      label: 'Weekly',
+      points: [
+        { at: 0, remaining: 1 },
+        { at: 50, remaining: 0.5 },
+        { at: 100, remaining: 0.25 }
+      ]
+    },
+    {
+      label: '5 hours',
+      points: [
+        { at: 0, remaining: 1 },
+        { at: 100, remaining: 0 }
+      ]
+    }
+  ]
+  const { container } = render(<TrendChart series={series} from={0} to={100} />)
+  expect(container.querySelectorAll('path.trend-line')).toHaveLength(2)
+  expect(container.querySelectorAll('path.trend-fill')).toHaveLength(2)
+  expect(container.querySelectorAll('linearGradient')).toHaveLength(2)
+  const legend = container.querySelector('.trend-legend')!
+  expect(legend).toHaveTextContent('Weekly')
+  expect(legend).toHaveTextContent('5 hours')
 })
