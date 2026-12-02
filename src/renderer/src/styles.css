@@ -2068,20 +2068,6 @@ body.resizing .sidebar-resize {
   margin: 0 0 2px;
   color: var(--text);
 }
-.quota-bucket {
-  margin-top: 12px;
-}
-.quota-line {
-  display: flex;
-  justify-content: space-between;
-  font-size: 13px;
-}
-.quota-pct {
-  font-weight: 600;
-}
-.quota-pct.empty {
-  color: var(--danger);
-}
 .quota-bar {
   height: 6px;
   margin: 5px 0 4px;
@@ -2094,10 +2080,6 @@ body.resizing .sidebar-resize {
   height: 100%;
   background: linear-gradient(90deg, var(--accent-strong), var(--accent));
   box-shadow: 0 0 8px var(--glow);
-}
-.quota-bar.low > span {
-  background: var(--warn);
-  box-shadow: none;
 }
 .raw-output {
   padding: 8px 10px;

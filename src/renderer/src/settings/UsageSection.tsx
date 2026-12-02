@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { parseUsage, type UsageBucket } from '../../../shared/agy-cli-data'
 import type { AgyApi } from '../../../shared/ipc-contract'
 import { computeUsageStats, dailyTurns, type RangeDays } from '../../../shared/usage-stats'
@@ -34,12 +34,17 @@ export function UsageSection({ api, host }: { api: AgyApi; host: HostState }): R
   const [data, setData] = useState<Loaded | null>(null)
   const [range, setRange] = useState<RangeDays>(30)
 
+  // Only the latest load may apply its result: an older one resolving late must not overwrite it.
+  const loadSeq = useRef(0)
   const loadStats = useCallback(() => {
+    const seq = ++loadSeq.current
     // Either source failing leaves its part empty; the other still renders.
     Promise.all([
       api.usageLog(365).catch((): UsageEntry[] => []),
       api.usageSnapshots(TREND_DAYS).catch((): UsageSnapshot[] => [])
-    ]).then(([entries, snaps]) => setData({ entries, snaps, now: Date.now() }))
+    ]).then(([entries, snaps]) => {
+      if (seq === loadSeq.current) setData({ entries, snaps, now: Date.now() })
+    })
   }, [api])
 
   useEffect(() => {

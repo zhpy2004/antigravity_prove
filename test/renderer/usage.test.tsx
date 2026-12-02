@@ -220,3 +220,19 @@ test('TrendChart draws a line and a gradient fill per series, with a legend', ()
   expect(legend).toHaveTextContent('Weekly')
   expect(legend).toHaveTextContent('5 hours')
 })
+
+test('a slow earlier load cannot overwrite a newer one', async () => {
+  vi.useFakeTimers({ now: NOW, toFake: ['Date'] })
+  const api = fakeApi()
+  let resolveFirst!: (e: UsageEntry[]) => void
+  api.usageLog
+    .mockImplementationOnce(() => new Promise<UsageEntry[]>((r) => (resolveFirst = r)))
+    .mockResolvedValueOnce([entry(1, { model: 'Newer Model' })])
+  render(<UsageSection api={api} host={hostWith({ usage: okUsage })} />)
+  await userEvent.click(screen.getByRole('button', { name: 'Refresh' }))
+  const models = await screen.findByRole('region', { name: 'By model' })
+  expect(within(models).getByText('Newer Model')).toBeInTheDocument()
+  await act(async () => resolveFirst([entry(1, { model: 'Older Model' })]))
+  expect(screen.getByRole('region', { name: 'By model' })).toHaveTextContent('Newer Model')
+  expect(screen.queryByText('Older Model')).toBeNull()
+})
