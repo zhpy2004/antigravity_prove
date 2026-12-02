@@ -15,6 +15,7 @@ import { useI18n } from './i18n'
 import { I18nProvider } from './I18nProvider'
 import { useGitChanges, usePr } from './git-store'
 import { useHost, type HostState } from './host-store'
+import { NARROW_RAIL_MAX, useNarrow } from './use-narrow'
 import { Starfield } from './components/Starfield'
 import { SettingsPage, type SettingsSection } from './settings/SettingsPage'
 
@@ -70,6 +71,17 @@ function Shell({ api, host }: { api: AgyApi; host: HostState }): React.JSX.Eleme
   }
   const [sidebarOpen, setSidebarOpen] = usePersistentFlag('layout.sidebar', true)
   const [railOpen, setRailOpen] = usePersistentFlag('layout.rail', true)
+  // Narrow windows hide the rail whatever was saved; the title-bar button only shows it for now.
+  const narrow = useNarrow(NARROW_RAIL_MAX)
+  const [narrowRailOpen, setNarrowRailOpen] = useState(false)
+  const [narrowSeen, setNarrowSeen] = useState(narrow)
+  if (narrowSeen !== narrow) {
+    setNarrowSeen(narrow)
+    setNarrowRailOpen(false)
+  }
+  const railShown = narrow ? narrowRailOpen : railOpen
+  const toggleRail = (): void =>
+    narrow ? setNarrowRailOpen(!narrowRailOpen) : setRailOpen(!railOpen)
   const [sidebarWidth, setSidebarWidth] = useState<number>(() => {
     try {
       const w = Number(localStorage.getItem('layout.sidebarWidth'))
@@ -201,8 +213,8 @@ function Shell({ api, host }: { api: AgyApi; host: HostState }): React.JSX.Eleme
         project={!inSettings && view?.cwd ? folderName(view.cwd) : undefined}
         sidebarOpen={sidebarOpen}
         onToggleSidebar={() => setSidebarOpen(!sidebarOpen)}
-        railOpen={railOpen}
-        onToggleRail={view && !inSettings ? () => setRailOpen(!railOpen) : undefined}
+        railOpen={railShown}
+        onToggleRail={view && !inSettings ? toggleRail : undefined}
         mode={view && !inSettings ? mode : undefined}
         running={!inSettings && view?.running}
         onModeChange={setMode}
@@ -331,7 +343,7 @@ function Shell({ api, host }: { api: AgyApi; host: HostState }): React.JSX.Eleme
             branchPrefix={host.settings.git.branchPrefix}
           />
         )}
-        {view && railOpen && !inSettings && (
+        {view && railShown && !inSettings && (
           <SessionRail
             view={view}
             api={api}
