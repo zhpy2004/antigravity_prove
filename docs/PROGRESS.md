@@ -131,7 +131,8 @@
 4. **视觉改版执行中（分支 `redesign`，subagent-driven，用户 12-01 选定）。** 执行记录（含全部 Ruling、每个任务的提交范围和审查结论）在 git 忽略的 `.superpowers/sdd/2026-12-01-visual-redesign/progress.md`，**恢复时先读它**。
    - 第 1 段（Task 1–5）12-02 用户通过：配色变量和对比度测试、静态星空和开关、玻璃样式、图标统一；按截图反馈加了左右栏渐变、整体加深（新值记在设计文档 §3"12-02 第 1 段截图反馈"）。截图在 `docs/redesign-shots/stage1-*.png`。853 个测试通过，typecheck、lint 干净。
    - 用户 12-02 定：窗口宽度 < 1100px 时自动收起右栏（Task 5b，已完成并审查，900px 截图确认对话区不再被挤；857 个测试通过）。
-   - 接着做第 2 段（Task 6–13），Task 13 截图给用户确认。截图办法：Terminal 面板里跑 `& .\.superpowers\dev-cdp.ps1`（设 `AGY_DEV_CDP_PORT=9333` 后 `npm run dev`），再用 `scripts/dev-shot.mjs` 拍预览页。 排期已定：第 1–3 段（皮肤 → 用量与上下文 → 小宠物）在第 3 块（面板）之前做；第 4 段（后台任务与子代理，要先做探针、探针耗额度须先问用户）排到第 3、4 块之后。
+   - 第 2 段（Task 6–12）12-02 做完，每个任务都过了独立审查（Task 9、11、12 各有 1–2 轮修复）：回合日志记 token 和 `cwd`、统计函数、输入框用量圆环和限额浮层、欢迎页用量概览、额度快照（`usage-snapshots.jsonl`、IPC `usageSnapshots`）、设置·用量重做（趋势、热力图、每日柱条、按模型）、上下文构成卡片（估算按条目缓存、卡片收起时不算）和右栏新顺序。实跑：`npx vitest run` 909 个测试通过，typecheck 通过，lint 0 错误。截图 `docs/redesign-shots/stage2-*.png`，**等用户确认（Task 13）**。`scripts/dev-shot.mjs` 加了 `--eval`（截图前在页面里执行一段 JS，比如点开浮层）。
+   - 第 2 段延后的次要问题记在执行记录里（`minor (deferred)` 行），最后整分支审查时统一分拣。截图办法：Terminal 面板里跑 `& .\.superpowers\dev-cdp.ps1`（设 `AGY_DEV_CDP_PORT=9333` 后 `npm run dev`），再用 `scripts/dev-shot.mjs` 拍预览页。 排期已定：第 1–3 段（皮肤 → 用量与上下文 → 小宠物）在第 3 块（面板）之前做；第 4 段（后台任务与子代理，要先做探针、探针耗额度须先问用户）排到第 3、4 块之后。
    **规划第 3 块及之后的功能前（用户 12-01 要求）**：先读 `docs/spec/ecosystem-survey.md`（GitHub 上其他 agy 前端和 Antigravity 插件的调研，10 条借鉴候选，都未排期）。用户对当前 UI 不太满意，且还没系统用过各功能，所以：**凡是涉及 UI 前端的设计，先出可视化设计稿（预览页截图或 HTML 稿）和用户对齐，通过后再写实现**；功能的"是否合理"也要和用户一起走查，不能只按自己的判断推进。
 
 ## Key files & references

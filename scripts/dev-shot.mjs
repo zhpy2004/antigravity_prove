@@ -2,10 +2,11 @@
 // window is behind other windows. Start the app with:  AGY_DEV_CDP_PORT=9333 npm run dev
 //
 //   node scripts/dev-shot.mjs <out.png> [--url <url>] [--port 9333] [--width 1440 --height 900]
-//                             [--scheme dark|light] [--restore]
+//                             [--scheme dark|light] [--eval <js>] [--restore]
 //
 // --url       navigate the app's page there first (e.g. the preview page)
 // --width/-h  emulate a window size for the shot (cleared afterwards)
+// --eval      run this JavaScript in the page before the shot (e.g. click a button)
 // --restore   navigate back to the original page after the shot
 import { writeFileSync } from 'node:fs'
 
@@ -71,6 +72,11 @@ if (w && h)
     mobile: false
   })
 await sleep(400)
+const evalJs = opt('eval')
+if (evalJs) {
+  await send('Runtime.evaluate', { expression: evalJs })
+  await sleep(400)
+}
 const { data } = await send('Page.captureScreenshot', { format: 'png' })
 writeFileSync(out, Buffer.from(data, 'base64'))
 console.log(`wrote ${out}`)
