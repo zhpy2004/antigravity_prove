@@ -1,6 +1,6 @@
 # 进度记录：Antigravity Desktop
 
-> 最后更新：2026-12-02（12-01 补充：Claude Code 做了生态调研和视觉改版设计，见 Done so far 第 7 条，设计文档待用户批准、没动产品代码；此前：Claude Code，第 2 块 19 个任务在分支 `block2` 上全部完成，2 个 Important 已修，真机验收 16 项全部通过，结果见 `docs/block2-acceptance.md`；12-02 已快进合并进 `main`（`block2` 分支已删除），下一步是第 3 块（面板）。验收时发现 3 个不阻塞合并的小问题：欢迎页"最近文件夹"混进 worktree 目录、Diff 面板打开时输入框模型按钮被裁、agy 1.5.18 拒绝加载反重力桌面端旧会话时没有友好提示。账号现在只有 Gemini 组，没有 Claude 组）。状态：M1 Task 1–11 完成，界面已按 CCD 改版、打磨并汉化；Task 12 真机验收 8 项全部通过（第 2 项的带 diff 审批卡片未在真机出现过，见验收记录）；第 1 块（设置 / 账户 / 用量 / 输入框，加应用内 Google 登录）已实现、真机验收、最终审查的 Critical/Important 已修完，用户在场的确认（系统通知、退出登录、应用内登录）也都通过。M1 和第 1 块已于 11-27 快进合并进 `main`（`m1`、`block1` 分支已删除），下一步是第 2 块（Git）。
+> 最后更新：2026-12-01（视觉改版设计文档已批准，第 1–3 段的实施计划已写好、待用户审阅并选执行方式，见 Done so far 第 8 条；没动产品代码。此前：Claude Code 做了生态调研和视觉改版设计；第 2 块 19 个任务在分支 `block2` 上全部完成，2 个 Important 已修，真机验收 16 项全部通过，结果见 `docs/block2-acceptance.md`；12-01 已快进合并进 `main`（`block2` 分支已删除），下一步是第 3 块（面板）。验收时发现 3 个不阻塞合并的小问题：欢迎页"最近文件夹"混进 worktree 目录、Diff 面板打开时输入框模型按钮被裁、agy 1.5.18 拒绝加载反重力桌面端旧会话时没有友好提示。账号现在只有 Gemini 组，没有 Claude 组）。状态：M1 Task 1–11 完成，界面已按 CCD 改版、打磨并汉化；Task 12 真机验收 8 项全部通过（第 2 项的带 diff 审批卡片未在真机出现过，见验收记录）；第 1 块（设置 / 账户 / 用量 / 输入框，加应用内 Google 登录）已实现、真机验收、最终审查的 Critical/Important 已修完，用户在场的确认（系统通知、退出登录、应用内登录）也都通过。M1 和第 1 块已于 11-27 快进合并进 `main`（`m1`、`block1` 分支已删除），下一步是第 2 块（Git）。
 > 每完成一个任务或会话结束前，更新本文件的 “Done so far / Current state / Next steps” 三节。
 
 ## Goal
@@ -88,10 +88,12 @@
    - 队列持久化用原子写 JSON 文件，不用 SQLite，避免在 Windows 上给 Electron 重编译原生模块。
    - 注入的 MCP 服务器名为 `agyhost`。agy 侧看到的工具名是 `mcp_agyhost_update_plan`、`mcp_agyhost_wrap_up`、`mcp_agyhost_ask_choices`，这三个由宿主自动放行。
    - "本会话放行"由宿主维护白名单；对命令类工具，按"工具名 + 命令首词"区分。
-7. **调研 + 视觉改版设计（2026-12-01，Claude Code，只改文档，没动产品代码）**：
+8. **调研 + 视觉改版设计（2026-12-01，Claude Code，只改文档，没动产品代码）**：
    - 调研 GitHub 上其他 agy 前端和 Antigravity 插件，写成 `docs/spec/ecosystem-survey.md`（只读了 README，没读源码）。
    - 用户对现在的 UI 不满意，选了 Obsidian Prism 和 Antigravity Enhanced 的整体风格、AG Usage 的图表；决定**整体换风格，能力不变，尽量对齐 Claude Code**。做了静态设计稿，用户逐项确认：方向 A（黑曜石光晕）、主色偏紫、深色星空背景、欢迎页居中的大用量卡片、输入框右下角的用量圆环、上下文卡片含未使用空间、右栏加后台任务和子代理卡片、套餐可能没有 5 小时限额要自适应、小宠物（形象暂定）。设计稿：`docs/spec/ui-mockup-direction-a.html`。
-   - 写了设计文档 `docs/superpowers/specs/2026-12-01-visual-redesign-design.md`（**待用户批准**，批准后才写实施计划）。
+   - 写了设计文档 `docs/superpowers/specs/2026-12-01-visual-redesign-design.md`（批准后才写实施计划）。
+   - 用户 12-01 审阅后已修改（文档 §3 末尾"12-01 审阅修改"）：星空改为静态、星星加多（用户定）；以下由我定：`UsageEntry` 加可选 `cwd`，给"项目文件夹数"提供来源；上下文估算去掉"思考"类，残差改名"系统提示、工具定义及其他"，没有对话内容时不显示明细；浅色强调色加深到 `#5a44f0`；第 1–3 段排在第 3 块之前，第 4 段（后台任务与子代理）排到第 3、4 块之后。用户 12-01 批准。
+   - 写了实施计划 `docs/superpowers/plans/2026-12-01-visual-redesign.md`：16 个任务，第 1 段皮肤（Task 1–5）、第 2 段用量与上下文（Task 6–13）、第 3 段小宠物（Task 14–16）；Task 5、13、14 是和用户对齐截图 / 形象稿的检查点。写计划时查代码发现：深色 `--accent #9a86ff` 当按钮底色配白字对比度不够，所以新增 `--accent-strong`（`#7357ff`）给按钮用；浅色 `--muted #6c6890` 在 `#eeebfb` 上约 4.45:1，不达标，计划里由对比度测试逼它加深。
    - 查代码时发现：`/usage` 的真实样本里 Gemini 组只有每周限额、没有 5 小时；`PromptResponse.usage` 有 token 明细但回合日志还没记；上下文明细和后台任务、子代理在协议里没有现成数据（设计文档 §6 写了做法和探针）。
    - 临时文件在 `.superpowers/gallery/`（图集页、设计稿的生成脚本 `build-a2.mjs`，已被 git 忽略；设计稿的成品已存进 `docs/spec/`，生成脚本不必保留）。我起的三个预览服务（5199、5301、5302）已全部停掉。
    - 已知问题：用户那边 5173 端口上跑着的 `npm run dev` 缓存过期，`preview.html` 打不开（`App.tsx` 被当成空模块），重启 `npm run dev` 即可。
@@ -126,7 +128,7 @@
    - **踩过的坑（11-28）**：一个子代理为了对比，手动给本仓库建了临时 git worktree 并在里面放了 `node_modules` 的 junction，然后用普通 `git worktree remove --force` 删除，结果 git 顺着 junction 把项目的 `node_modules` 清空了（正是 CCD 出过的那个 bug，我们的 `safe-remove.ts` 就是为防它写的）。已用 `npm ci` 恢复，`package.json` / lockfile 没变。以后测试只在 `os.tmpdir()` 下建仓库，**绝不给本仓库建 worktree**。
 2. 第 1 块延后的次要问题见实施记录 `docs/block1-ledger.md` 的 `minor (deferred)` 行（如发送失败时附件丢失、额度百分比取整、设置写入没有重试等），按需再修。
 3. 之后按用户确认的顺序做第 3 块（面板，原 M3）、第 4 块（agy 高级功能）。
-4. **下一步（12-01）：请用户批准 `docs/superpowers/specs/2026-12-01-visual-redesign-design.md`，批准后用 superpowers:writing-plans 写实施计划（分四段：皮肤 → 用量与上下文 → 小宠物 → 后台任务与子代理，后者要先做探针、探针耗额度须先问用户）。** 这个视觉改版排在第 3 块（面板）之前还是之后，等用户定。
+4. **下一步（12-01）：用户审阅实施计划 `docs/superpowers/plans/2026-12-01-visual-redesign.md` 并选执行方式（subagent-driven 或 native），然后从 Task 1 开始。** 设计文档已批准。 排期已定：第 1–3 段（皮肤 → 用量与上下文 → 小宠物）在第 3 块（面板）之前做；第 4 段（后台任务与子代理，要先做探针、探针耗额度须先问用户）排到第 3、4 块之后。
    **规划第 3 块及之后的功能前（用户 12-01 要求）**：先读 `docs/spec/ecosystem-survey.md`（GitHub 上其他 agy 前端和 Antigravity 插件的调研，10 条借鉴候选，都未排期）。用户对当前 UI 不太满意，且还没系统用过各功能，所以：**凡是涉及 UI 前端的设计，先出可视化设计稿（预览页截图或 HTML 稿）和用户对齐，通过后再写实现**；功能的"是否合理"也要和用户一起走查，不能只按自己的判断推进。
 
 ## Key files & references
