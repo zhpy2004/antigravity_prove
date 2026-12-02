@@ -42,3 +42,32 @@ git init .superpowers\sample-pr-repo; cd .superpowers\sample-pr-repo; "hello" > 
 | 14 | Create PR / Create draft PR | 在一个可以随意建 PR 的测试 GitHub 仓库里点 | 显示 `/create-pr`（或 `--draft`）；agent 按顺序提交、推送、查已有 PR、`gh pr create`；回复里的 `<pr-created>` 显示成 PR 卡片；按钮变成 View PR；Changes 卡片显示 `PR #N · Open` | |
 | 15 | 没有 GitHub 远程 | 在没有远程的测试仓库里点 Create PR | agent 先查 `gh auth status`，用选择题问用户关联已有 / 新建私有 / 新建公开仓库 | |
 | 16 | 重复点击 | Create PR 点两下 | 只发出一条消息 | |
+
+## 验收记录（2026-12-02，Claude Code 在用户终端里启动应用、通过 CDP 驱动）
+
+**环境**：agy 1.5.18；账号现在只有 Gemini 组（Gemini 4 Hydrogen，周额度 100%），**没有 Claude 组**，选 Claude 模型会被 agy 拒绝（`Unknown model ID`）。用户同意耗额度项改用 Gemini 4 Hydrogen（11–16 项，每项只发很短的消息）。测试仓库：`.superpowers/sample-pr-repo`（git 忽略）。
+
+| # | 结果 | 说明 |
+|---|---|---|
+| 1 | 通过 | Changes 卡片 `+4 -1`、`M a.txt` / `A c.txt`；窗口焦点事件后刷新；提交后卡片仍按基准显示 |
+| 2 | 通过（拖宽未测） | `Ctrl+Shift+D` 打开；All / Uncommitted / Commits 都对；`vs main · 1 ahead` 正确；提交后 Uncommitted 范围只剩未提交文件（O1 修复在真实窗口里生效）；拖左边缘调宽没测 |
+| 3 | 通过 | Split 分栏；隐藏空白后只有空白改动的 b.txt 从列表消失；按词高亮（"there"） |
+| 4 | 通过（向上弹出未测） | Copy path / Show in file manager / Open with default app / Attach to chat 都在；Attach 往输入框插入 `@zz-last.txt`；对 `evil.bat` 点打开，脚本没有运行（标记文件没生成）；底部菜单是否向上弹出没测到（菜单下方有空间，向下展开且没被遮挡） |
+| 5 | 通过（拖选未测） | 行号旁 `+` 写了两条；提示条"2 comments will be sent with your next message"；切会话再切回还在；拖选多行没测 |
+| 6 | 通过 | 无 GitHub 远程：提示"This repository has no GitHub remote."；加上 GitHub 远程但没推送：Manually create PR 提示"Push the branch first, then try again."；菜单里有 Create draft PR / Manually create PR，旁边有"会消耗额度"说明（`gh` 未装 / 未登录的提示没测，本机 gh 已登录） |
+| 7 | 通过 | Archive → 出现在 Archived (N)；Unarchive 回到原组；运行中的会话菜单里 Archive 置灰，提示"A running session can't be archived" |
+| 8 | 通过（自定义位置未测） | 非法前缀 `bad prefix~^` 显示错误、没保存；`qa` 保存成功，已改回 `agy`；"自定义文件夹"会弹系统选择框，没测 |
+| 9 | 通过（取消点是人为的） | 真机上创建太快，没法在界面里点 Stop；改用 IPC 在创建后立刻 `cancelWorktree`：被拒绝为 "worktree creation was cancelled"，`.agy/worktrees/` 没留目录、没留分支；`.git/info/exclude` 里有 `.agy/`（正常创建后确认） |
+| 10 | 通过 | 先归档 worktree 会话（归档不会立即删 worktree，等 30 天清理）；手动把 `worktrees.json` 里该记录的 status 改成 `removed`，重启应用，取消归档后打开：顶部提示 "This session's worktree has been cleaned up"，侧栏标"worktree cleaned up"，输入框禁用，Session 卡片显示 "worktree cleaned up" |
+| 11 | 通过 | Worktree 开关 → 会话在 `.agy/worktrees/reply-with-just-the-word-ok-do-cf96` 里跑；侧栏和 sample-pr-repo 同组、显示分支 `agy/reply-with-…`；Session 卡片有 Worktree 标记和 Source branch main |
+| 12 | 通过 | agy 回显后对话里是评论卡片（`a.txt:1` / `c.txt:1` + Show code），没有 `<review-comments>` 字样；agy 逐条回应了评论 |
+| 13 | 通过 | 对话里显示 `/commit` 小标签；agent 查 status/diff、提交，没有推送（本仓库也没有远程）；Commit changes 按钮在没有未提交改动时变灰并提示 |
+| 14 | **未测** | 需要一个可以随意建 PR 的 GitHub 测试仓库（要在用户 GitHub 账号上建仓库、推送、开 PR），等用户确认 |
+| 15 | 通过 | 没有远程时点 Create PR：agent 先 `gh auth status`、`gh repo view sample-pr-repo`，然后用选择题问"Create a private repository (Recommended) / Create a public repository / Link an existing repository"；**没有选，按 Esc 停止**，没有建任何仓库 |
+| 16 | 通过 | 对 Create PR 连点两下，对话里只有一条 `/create-pr` |
+
+**验收中发现的问题（都不阻塞合并，待用户决定是否修）**
+1. 欢迎页"最近文件夹"里出现了 worktree 目录（`reply-with-just-the-word-ok-do-c…`）：创建 worktree 会话后，worktree 路径被记成了"上次使用的文件夹"。预期应该只记原项目文件夹。
+2. Diff 面板打开时，输入框里的模型按钮被右边裁掉一截（"Gemini 4 Hydroger"），窗口约 1440 宽时就能看到。
+3. agy 1.5.18：点开反重力桌面端的旧会话（如 "Greeting And Hello"）会报 `Session not found: … belongs to another app (app data dir "antigravity") and cannot be loaded or resumed here`。和第 2 块无关，是 agy 对其他应用会话的限制；应用侧没有友好提示（只在日志里看到错误）。
+4. 工具提示：CDP 的真鼠标点击对弹出菜单项有时不生效（用 `element.click()` 才行），更像自动化问题，不是界面问题。
