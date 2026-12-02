@@ -21,6 +21,7 @@ test('whitelisted methods pass', () => {
     'agyCli',
     'agyChangelog',
     'usageLog',
+    'usageSnapshots',
     'logout',
     'authenticate',
     'openExternal',

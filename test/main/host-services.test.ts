@@ -84,6 +84,79 @@ test('usageLog returns the entries of the last N days', () => {
   expect(since).toBeLessThan(before - 7 * 86_400_000 + 5_000)
 })
 
+describe('usage snapshots', () => {
+  const usageData = {
+    groups: [
+      { name: 'G', buckets: [{ id: 'a', name: 'A', window: 'weekly', remaining_fraction: 0.4 }] }
+    ]
+  }
+  function withSnaps(run: () => Promise<AgyCliResult>, record: (s: unknown) => boolean) {
+    return new HostServices({
+      settings: new AppSettingsStore(join(mkdtempSync(join(tmpdir(), 'host-')), 's.json')),
+      cli: { run: vi.fn(run), changelog: vi.fn() } as never,
+      broadcast: () => {},
+      applyTheme: () => {},
+      usageSnapshots: { record, read: () => [] } as never
+    })
+  }
+
+  test('a successful /usage answer is snapshotted; a failed one is not', async () => {
+    const record = vi.fn(() => true)
+    const okRun = async (): Promise<AgyCliResult> => ({
+      ok: true,
+      command: 'usage',
+      data: usageData,
+      text: '',
+      fetchedAt: 5
+    })
+    await withSnaps(okRun, record).agyCli('usage')
+    expect(record).toHaveBeenCalledTimes(1)
+    expect(record.mock.calls[0][0]).toMatchObject({
+      buckets: [{ group: 'G', window: 'weekly', remaining: 0.4 }]
+    })
+
+    record.mockClear()
+    const failRun = async (): Promise<AgyCliResult> => ({
+      ok: false,
+      command: 'usage',
+      reason: 'failed',
+      text: '',
+      fetchedAt: 5
+    })
+    await withSnaps(failRun, record).agyCli('usage')
+    // other commands and unparseable data are not snapshotted either
+    await withSnaps(async () => ({ ...(await okRun()), command: 'credits' }), record).agyCli(
+      'credits'
+    )
+    await withSnaps(async () => ({ ...(await okRun()), data: {} }), record).agyCli('usage')
+    expect(record).not.toHaveBeenCalled()
+  })
+
+  test('a failing snapshot write does not break the /usage result', async () => {
+    const host = withSnaps(
+      async () => ({ ok: true, command: 'usage', data: usageData, text: '', fetchedAt: 5 }),
+      () => {
+        throw new Error('disk full')
+      }
+    )
+    await expect(host.agyCli('usage')).resolves.toMatchObject({ ok: true })
+  })
+
+  test('usageSnapshots reads the last N days', () => {
+    const read = vi.fn(() => [])
+    const host = new HostServices({
+      settings: new AppSettingsStore(join(mkdtempSync(join(tmpdir(), 'host-')), 's.json')),
+      cli: { run: vi.fn(), changelog: vi.fn() } as never,
+      broadcast: () => {},
+      applyTheme: () => {},
+      usageSnapshots: { record: () => true, read } as never
+    })
+    const before = Date.now()
+    host.usageSnapshots(7)
+    expect(read.mock.calls[0][0]).toBeGreaterThanOrEqual(before - 7 * 86_400_000)
+  })
+})
+
 describe('account', () => {
   function withAcp() {
     const sent: HostBroadcast[] = []

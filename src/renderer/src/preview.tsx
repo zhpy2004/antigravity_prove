@@ -242,6 +242,9 @@ const api: AgyApi = {
   async agyChangelog() {
     return ''
   },
+  async usageSnapshots() {
+    return []
+  },
   async usageLog(days) {
     const day = 86_400_000
     const now = Date.now()

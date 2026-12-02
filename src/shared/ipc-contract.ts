@@ -1,5 +1,6 @@
 import type { AgyCliCommand, AgyCliResult } from './agy-cli-data'
 import type { AppSettings, SettingsPatch } from './app-settings'
+import type { UsageSnapshot } from './usage-snapshot'
 import type { UsageEntry } from './usage-summary'
 import type {
   BranchList,
@@ -68,6 +69,7 @@ export type AgyMethod =
   | 'agyCli'
   | 'agyChangelog'
   | 'usageLog'
+  | 'usageSnapshots'
   | 'logout'
   | 'authenticate'
   | 'openExternal'
@@ -112,6 +114,7 @@ const METHODS: ReadonlySet<string> = new Set<AgyMethod>([
   'agyCli',
   'agyChangelog',
   'usageLog',
+  'usageSnapshots',
   'logout',
   'authenticate',
   'openExternal',
@@ -171,6 +174,8 @@ export interface AgyApi {
   agyChangelog(): Promise<string>
   /** The app's own turn log for the last `days` days. */
   usageLog(days: number): Promise<UsageEntry[]>
+  /** Local /usage snapshots of the last `days` days, oldest first (quota trend). */
+  usageSnapshots(days: number): Promise<UsageSnapshot[]>
   /** Logs agy out on this machine — call only after the user confirmed. */
   logout(): Promise<void>
   authenticate(methodId: string): Promise<void>

@@ -7,6 +7,7 @@ import type { AgyCliCommand, AgyCliResult } from '../shared/agy-cli-data'
 import type { AppSettings, SettingsPatch } from '../shared/app-settings'
 import type { HostBroadcast } from '../shared/ipc-contract'
 import type { AgentInfo, Attachment, ManagerEvent, Tier } from '../shared/types'
+import { snapshotFromUsage, type UsageSnapshot } from '../shared/usage-snapshot'
 import type { UsageEntry } from '../shared/usage-summary'
 
 const LOGIN_POLL_MS = 15_000
@@ -20,6 +21,7 @@ export const HOST_METHODS = [
   'agyCli',
   'agyChangelog',
   'usageLog',
+  'usageSnapshots',
   'logout',
   'authenticate',
   'openExternal',
@@ -48,6 +50,10 @@ export class HostServices {
       broadcast: (e: HostBroadcast) => void
       applyTheme: (theme: AppSettings['theme']) => void
       usageLog?: { read(sinceMs: number): UsageEntry[] }
+      usageSnapshots?: {
+        record(s: UsageSnapshot): boolean
+        read(sinceMs: number): UsageSnapshot[]
+      }
       /** The live ACP client (null while agy is restarting). */
       acp?: () => { logout(): Promise<void>; authenticate(methodId: string): Promise<void> } | null
       /** Opens a URL in the system browser (Electron shell.openExternal). */
@@ -111,6 +117,14 @@ export class HostServices {
     // A fresh answer means agy is logged in (e.g. after a login in a terminal). A cached one
     // from before a logout says nothing about now.
     if (result.ok && result.fetchedAt >= this.loggedOutAt) this.setLoggedOut(false)
+    if (result.ok && cmd === 'usage') {
+      try {
+        const snap = snapshotFromUsage(result.data, result.fetchedAt)
+        if (snap) this.d.usageSnapshots?.record(snap)
+      } catch {
+        /* a failed snapshot write must never break the /usage answer */
+      }
+    }
     return result
   }
 
@@ -247,6 +261,11 @@ export class HostServices {
   /** Session events the host reacts to: a finished turn changes the quota, so refresh it. */
   onManagerEvent(e: ManagerEvent): void {
     if (e.type === 'host' && e.event.kind === 'turn_end') void this.agyCli('usage', true)
+  }
+
+  /** Local /usage snapshots of the last `days` days (quota trend). */
+  usageSnapshots(days: number): UsageSnapshot[] {
+    return this.d.usageSnapshots?.read(Date.now() - days * 86_400_000) ?? []
   }
 
   /** The app's own turn log for the last `days` days (usage page). */

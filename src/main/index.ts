@@ -32,6 +32,7 @@ import { GitService, isGitMethod } from './git/git-service'
 import { WorktreeStore } from './git/worktree'
 import { WorktreeService, isWorktreeMethod } from './git/worktree-service'
 import { UsageLog } from './usage-log'
+import { UsageSnapshots } from './usage-snapshots'
 import { holdUntilDone, shouldNotify } from './notify'
 import { openLoginWindow } from './login-window'
 
@@ -184,6 +185,7 @@ async function boot(): Promise<void> {
   sessionConfig = new SessionConfigStore(join(app.getPath('userData'), 'session-config.json'))
   const settings = new AppSettingsStore(join(app.getPath('userData'), 'app-settings.json'))
   usageLog = new UsageLog(join(app.getPath('userData'), 'usage-log.jsonl'))
+  const usageSnapshots = new UsageSnapshots(join(app.getPath('userData'), 'usage-snapshots.jsonl'))
   nativeTheme.themeSource = settings.get().theme
   host = new HostServices({
     settings,
@@ -193,6 +195,7 @@ async function boot(): Promise<void> {
     },
     applyTheme: (theme) => (nativeTheme.themeSource = theme),
     usageLog,
+    usageSnapshots,
     acp: () => acp,
     openExternal: (url) => shell.openExternal(url),
     authSettingsFile: join(app.getPath('home'), '.gemini', 'settings.json'),

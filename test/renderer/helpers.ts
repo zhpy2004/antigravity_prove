@@ -51,6 +51,7 @@ export function fakeApi(): AgyApi & { [K in keyof AgyApi]: ReturnType<typeof vi.
     })),
     agyChangelog: vi.fn(async () => ''),
     usageLog: vi.fn(async () => []),
+    usageSnapshots: vi.fn(async () => []),
     logout: vi.fn(async () => {}),
     authenticate: vi.fn(async () => {}),
     openExternal: vi.fn(async () => {}),
