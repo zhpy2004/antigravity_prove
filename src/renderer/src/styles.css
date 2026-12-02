@@ -4,10 +4,10 @@
    these variables only; contrast is verified by test/renderer/theme-contrast.test.ts. */
 
 :root {
-  --bg: #0a0818;
-  --bg-2: #1a1245;
-  --sidebar: rgba(10, 8, 26, 0.55);
-  --surface: rgba(255, 255, 255, 0.035);
+  --bg: #06050e;
+  --bg-2: #0f0a2a;
+  --sidebar: rgba(8, 6, 20, 0.72);
+  --surface: rgba(255, 255, 255, 0.03);
   --surface-2: rgba(255, 255, 255, 0.06);
   --hover: rgba(255, 255, 255, 0.06);
   --border: rgba(165, 150, 255, 0.14);
@@ -25,10 +25,10 @@
   --plan: #7aa7e0;
   --diff-add: rgba(62, 207, 142, 0.14);
   --diff-del: rgba(255, 107, 107, 0.14);
-  --sidebar-grad: linear-gradient(180deg, rgba(124, 96, 255, 0.2) 0%, rgba(14, 10, 34, 0.58) 34%, rgba(10, 8, 26, 0.62) 66%, rgba(96, 60, 210, 0.24) 100%);
-  --rail-grad: linear-gradient(180deg, rgba(90, 130, 255, 0.16) 0%, rgba(14, 10, 34, 0.58) 34%, rgba(10, 8, 26, 0.62) 66%, rgba(124, 96, 255, 0.22) 100%);
-  --edge-glow: linear-gradient(180deg, transparent 0%, rgba(154, 134, 255, 0.55) 30%, rgba(154, 134, 255, 0.15) 70%, transparent 100%);
-  --glow: rgba(115, 87, 255, 0.48);
+  --sidebar-grad: linear-gradient(180deg, rgba(124, 96, 255, 0.12) 0%, rgba(8, 6, 20, 0.74) 34%, rgba(7, 5, 18, 0.78) 66%, rgba(96, 60, 210, 0.14) 100%);
+  --rail-grad: linear-gradient(180deg, rgba(90, 130, 255, 0.1) 0%, rgba(8, 6, 20, 0.74) 34%, rgba(7, 5, 18, 0.78) 66%, rgba(124, 96, 255, 0.13) 100%);
+  --edge-glow: linear-gradient(180deg, transparent 0%, rgba(154, 134, 255, 0.38) 30%, rgba(154, 134, 255, 0.15) 70%, transparent 100%);
+  --glow: rgba(115, 87, 255, 0.26);
   --blur: 14px;
   --radius: 12px;
   --radius-lg: 16px;
@@ -41,10 +41,10 @@
 }
 @media (prefers-color-scheme: light) {
   :root {
-    --bg: #f9f8fe;
-    --bg-2: #eeebfb;
-    --sidebar: rgba(255, 255, 255, 0.6);
-    --surface: rgba(255, 255, 255, 0.7);
+    --bg: #f1effa;
+    --bg-2: #e4e0f6;
+    --sidebar: rgba(255, 255, 255, 0.5);
+    --surface: rgba(255, 255, 255, 0.6);
     --surface-2: rgba(90, 68, 240, 0.06);
     --hover: rgba(90, 68, 240, 0.07);
     --border: rgba(80, 60, 160, 0.15);
@@ -61,8 +61,8 @@
     --plan: #3b6fb6;
     --diff-add: rgba(31, 138, 92, 0.14);
     --diff-del: rgba(201, 58, 58, 0.14);
-    --sidebar-grad: linear-gradient(180deg, rgba(106, 85, 255, 0.12) 0%, rgba(255, 255, 255, 0.55) 35%, rgba(255, 255, 255, 0.6) 65%, rgba(140, 110, 255, 0.14) 100%);
-    --rail-grad: linear-gradient(180deg, rgba(90, 130, 255, 0.1) 0%, rgba(255, 255, 255, 0.55) 35%, rgba(255, 255, 255, 0.6) 65%, rgba(106, 85, 255, 0.12) 100%);
+    --sidebar-grad: linear-gradient(180deg, rgba(106, 85, 255, 0.14) 0%, rgba(255, 255, 255, 0.42) 35%, rgba(255, 255, 255, 0.48) 65%, rgba(140, 110, 255, 0.16) 100%);
+    --rail-grad: linear-gradient(180deg, rgba(90, 130, 255, 0.12) 0%, rgba(255, 255, 255, 0.42) 35%, rgba(255, 255, 255, 0.48) 65%, rgba(106, 85, 255, 0.14) 100%);
     --edge-glow: linear-gradient(180deg, transparent 0%, rgba(90, 68, 240, 0.4) 30%, rgba(90, 68, 240, 0.1) 70%, transparent 100%);
     --glow: rgba(90, 68, 240, 0.25);
     --shadow: 0 8px 28px rgba(60, 40, 140, 0.14);

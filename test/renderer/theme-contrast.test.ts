@@ -79,7 +79,7 @@ const LIGHT_PAIRS: [string, string, number][] = [
 
 describe('theme tokens', () => {
   test('dark tokens match the spec', () => {
-    expect(dark['--bg']).toBe('#0a0818')
+    expect(dark['--bg']).toBe('#06050e')
     expect(dark['--accent']).toBe('#9a86ff')
     expect(dark['--accent-strong']).toBe('#7357ff')
     expect(dark['--text']).toBe('#ebe8fa')
@@ -92,8 +92,8 @@ describe('theme tokens', () => {
   })
 
   test('light tokens match the spec', () => {
-    expect(light['--bg']).toBe('#f9f8fe')
-    expect(light['--bg-2']).toBe('#eeebfb')
+    expect(light['--bg']).toBe('#f1effa')
+    expect(light['--bg-2']).toBe('#e4e0f6')
     expect(light['--accent']).toBe('#5a44f0')
     expect(light['--accent-strong']).toBe('#5a44f0')
     expect(light['--text']).toBe('#1c1840')
