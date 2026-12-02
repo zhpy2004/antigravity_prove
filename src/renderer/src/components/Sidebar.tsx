@@ -540,7 +540,7 @@ export function Sidebar({
                           setMenu({ s, x: r.left, y: r.bottom + 4, opener: e.currentTarget })
                         }}
                       >
-                        ⋯
+                        <Icon name="more" size={14} />
                       </button>
                     </div>
                   )

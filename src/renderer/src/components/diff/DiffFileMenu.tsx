@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom'
 import type { AgyApi } from '../../../../shared/ipc-contract'
 import { absolute } from '../../mention'
 import { useI18n, type MessageKey } from '../../i18n'
+import { Icon } from '../Icon'
 
 const MENU_HEIGHT = 190
 
@@ -144,7 +145,7 @@ export function DiffFileMenu({
         title={t('fileMenu')}
         onClick={toggle}
       >
-        ⋯
+        <Icon name="more" size={14} />
       </button>
       {open &&
         createPortal(

@@ -1679,6 +1679,9 @@ body.resizing .sidebar-resize {
   gap: 2px;
 }
 .settings-nav button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   height: 32px;
   padding: 0 12px;
   border-radius: 8px;

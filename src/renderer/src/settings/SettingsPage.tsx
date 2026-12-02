@@ -2,7 +2,7 @@ import type { AgyApi } from '../../../shared/ipc-contract'
 import type { ConfigOption } from '../../../shared/types'
 import type { HostState } from '../host-store'
 import { useI18n, type MessageKey } from '../i18n'
-import { Icon } from '../components/Icon'
+import { Icon, type IconName } from '../components/Icon'
 import { GeneralSection } from './GeneralSection'
 import { AccountSection } from './AccountSection'
 import { UsageSection } from './UsageSection'
@@ -11,12 +11,12 @@ import { AboutSection } from './AboutSection'
 
 export type SettingsSection = 'general' | 'account' | 'usage' | 'agy' | 'about'
 
-const SECTIONS: { id: SettingsSection; label: MessageKey }[] = [
-  { id: 'general', label: 'secGeneral' },
-  { id: 'account', label: 'secAccount' },
-  { id: 'usage', label: 'secUsage' },
-  { id: 'agy', label: 'secAgy' },
-  { id: 'about', label: 'secAbout' }
+const SECTIONS: { id: SettingsSection; label: MessageKey; icon: IconName }[] = [
+  { id: 'general', label: 'secGeneral', icon: 'gear' },
+  { id: 'account', label: 'secAccount', icon: 'user' },
+  { id: 'usage', label: 'secUsage', icon: 'gauge' },
+  { id: 'agy', label: 'secAgy', icon: 'lock' },
+  { id: 'about', label: 'secAbout', icon: 'info' }
 ]
 
 /** Settings in place of the chat area (the sidebar stays). Esc / Back return to the chat. */
@@ -77,6 +77,7 @@ export function SettingsPage({
               className={section === s.id ? 'on' : undefined}
               onClick={() => onSection(s.id)}
             >
+              <Icon name={s.icon} size={15} />
               {t(s.label)}
             </button>
           ))}
