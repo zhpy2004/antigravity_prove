@@ -3,6 +3,7 @@ import type { AgyApi } from '../../../shared/ipc-contract'
 import type { SessionView } from '../../../shared/types'
 import { useI18n } from '../i18n'
 import { prLabel } from '../pr-label'
+import { Icon } from './Icon'
 import { RailCard } from './RailCards'
 
 const MAX_ROWS = 20
@@ -74,7 +75,7 @@ export function ChangesCard({
             title={pr.url}
             onClick={() => void api?.openExternal(pr.url)}
           >
-            <span aria-hidden="true">↗</span>
+            <Icon name="external" size={12} />
           </button>
         </div>
       )}

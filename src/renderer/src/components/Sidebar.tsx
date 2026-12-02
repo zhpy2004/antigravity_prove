@@ -53,7 +53,7 @@ function buildSections(sessions: SessionSummary[], t: Translate): Section[] {
   return sections
 }
 
-/** The per-session menu: opened by right-click or by the hover ⋯ button. */
+/** The per-session menu: opened by right-click or by the hover "more" button. */
 function SessionMenu({
   x,
   y,

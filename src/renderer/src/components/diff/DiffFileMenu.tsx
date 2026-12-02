@@ -7,7 +7,7 @@ import { Icon } from '../Icon'
 
 const MENU_HEIGHT = 190
 
-/** "⋯" menu of one file: copy its path, show it in the file manager, open it, attach it to the chat. */
+/** The more menu of one file: copy its path, show it in the file manager, open it, attach it to the chat. */
 export function DiffFileMenu({
   api,
   sessionId,

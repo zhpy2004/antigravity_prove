@@ -6,7 +6,7 @@ import { DiffFileMenu } from './DiffFileMenu'
 import { CommentCard } from './CommentBox'
 import { DiffLines, type LineActions } from './DiffLines'
 
-/** One file in the pane: a header button (expand / collapse), a ⋯ menu and, when open, its lines. */
+/** One file in the pane: a header button (expand / collapse), a more menu and, when open, its lines. */
 export function DiffFileBlock({
   api,
   sessionId,

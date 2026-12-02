@@ -165,7 +165,7 @@ export function PrButton({
             onClick={() => void api.openExternal(bound.url)}
           >
             {t('prViewPr')}
-            <span aria-hidden="true"> ↗</span>
+            <Icon name="external" size={12} />
           </button>
         ) : (
           <span className="menu-anchor pr-split" ref={anchor} onKeyDown={onKeyDown}>
