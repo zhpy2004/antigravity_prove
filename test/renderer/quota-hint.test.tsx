@@ -15,13 +15,67 @@ const usage: AgyCliResult = {
   text: USAGE.response,
   fetchedAt: Date.parse('2026-11-27T08:00:00Z')
 }
+/** The Claude group with its 5h window at 30% left and its weekly window at 80% left. */
+const partial: AgyCliResult = {
+  ...usage,
+  data: {
+    ...USAGE.command.data,
+    groups: USAGE.command.data.groups.map(
+      (g: { name: string; buckets: { window: string; remaining_fraction: number }[] }) =>
+        g.name.startsWith('Claude')
+          ? {
+              ...g,
+              buckets: g.buckets.map((b) => ({
+                ...b,
+                remaining_fraction: b.window === '5h' ? 0.3 : 0.8
+              }))
+            }
+          : g
+    )
+  }
+}
 const OPTIONS = fx('session-new.json').configOptions
 const withModel = (v: SessionView, model: string): SessionView => ({
   ...v,
   configOptions: v.configOptions.map((o) => (o.id === 'model' ? { ...o, currentValue: model } : o))
 })
+const ring = (): HTMLElement =>
+  within(screen.getByTestId('composer-controls')).getByRole('button', { name: /used \d+%/ })
 
-test('a model with quota left shows its remaining share in the composer bar', () => {
+test("the ring shows the used share of the current model's tightest window", () => {
+  const view = withModel(turn1View(), 'claude-sonnet-4-6')
+  const { rerender } = render(
+    <Composer view={view} sessionId="s1" api={fakeApi()} queue={[]} usage={usage} />
+  )
+  expect(ring()).toHaveAccessibleName('Claude and GPT models used 0%')
+  expect(ring()).toHaveAttribute('aria-haspopup', 'dialog')
+  expect(ring()).toHaveAttribute('aria-expanded', 'false')
+  expect(screen.queryByRole('status', { name: 'Quota used up' })).toBeNull()
+  rerender(<Composer view={view} sessionId="s1" api={fakeApi()} queue={[]} usage={partial} />)
+  expect(ring()).toHaveAccessibleName('Claude and GPT models used 70%')
+})
+
+test('weekly-only group lists one window and no reset time when not started', async () => {
+  const user = userEvent.setup()
+  const { unmount } = render(
+    <Composer
+      view={withModel(turn1View(), 'gemini-3.8-flash')}
+      sessionId="s1"
+      api={fakeApi()}
+      queue={[]}
+      usage={usage}
+      onOpenUsage={vi.fn()}
+    />
+  )
+  await user.click(ring())
+  const dialog = screen.getByRole('dialog', { name: 'Plan usage limits · Gemini Models' })
+  expect(within(dialog).getAllByRole('listitem')).toHaveLength(1)
+  expect(within(dialog).getByText('Weekly')).toBeInTheDocument()
+  expect(within(dialog).queryByText('5 hours')).toBeNull()
+  expect(within(dialog).getByText('Used 100%')).toBeInTheDocument()
+  expect(within(dialog).getByText('Resets in 6d 2h')).toBeInTheDocument()
+  unmount()
+
   render(
     <Composer
       view={withModel(turn1View(), 'claude-sonnet-4-6')}
@@ -31,17 +85,19 @@ test('a model with quota left shows its remaining share in the composer bar', ()
       usage={usage}
     />
   )
-  const bar = screen.getByTestId('composer-controls')
-  expect(within(bar).getByLabelText(/Quota left/)).toHaveTextContent('100%')
-  expect(screen.queryByRole('status', { name: 'Quota used up' })).toBeNull()
+  await user.click(ring())
+  const claude = screen.getByRole('dialog')
+  expect(within(claude).getAllByRole('listitem')).toHaveLength(2)
+  expect(within(claude).getByText('Weekly')).toBeInTheDocument()
+  expect(within(claude).getByText('5 hours')).toBeInTheDocument()
+  expect(claude.textContent).not.toMatch(/reset/i)
 })
 
-test('at 0% the hint turns red and a banner offers the models that still have quota', async () => {
+test('at 0% the ring is fully red and the banner stays', async () => {
   const api = fakeApi()
   render(<Composer view={turn1View()} sessionId="s1" api={api} queue={[]} usage={usage} />)
-  const hint = within(screen.getByTestId('composer-controls')).getByLabelText(/Quota left/)
-  expect(hint).toHaveTextContent('0%')
-  expect(hint).toHaveClass('empty')
+  expect(ring()).toHaveAccessibleName('Gemini Models used 100%')
+  expect(ring()).toHaveClass('empty')
   const banner = screen.getByRole('status', { name: 'Quota used up' })
   expect(banner).toHaveTextContent("This model's quota is used up; it resets in 6d 2h.")
   expect(
@@ -58,18 +114,20 @@ test('at 0% the hint turns red and a banner offers the models that still have qu
   expect(screen.getByRole('button', { name: 'Send' })).toBeEnabled()
 })
 
-test('in Chinese', () => {
+test('the ring is not red while quota is left', () => {
   render(
-    <I18nProvider initial="zh">
-      <Composer view={turn1View()} sessionId="s1" api={fakeApi()} queue={[]} usage={usage} />
-    </I18nProvider>
+    <Composer
+      view={withModel(turn1View(), 'claude-sonnet-4-6')}
+      sessionId="s1"
+      api={fakeApi()}
+      queue={[]}
+      usage={partial}
+    />
   )
-  expect(screen.getByRole('status', { name: '额度已用完' })).toHaveTextContent(
-    '这个模型的额度已用完，6 天 2 小时后重置。'
-  )
+  expect(ring()).not.toHaveClass('empty')
 })
 
-test('unknown model shows no quota hint', () => {
+test('unknown model or no /usage yet falls back to the plan name', () => {
   const v = turn1View()
   const odd: SessionView = {
     ...v,
@@ -79,16 +137,63 @@ test('unknown model shows no quota hint', () => {
         : o
     )
   }
-  render(<Composer view={odd} sessionId="s1" api={fakeApi()} queue={[]} usage={usage} />)
-  expect(screen.queryByLabelText(/Quota left/)).toBeNull()
+  const { unmount } = render(
+    <Composer view={odd} sessionId="s1" api={fakeApi()} queue={[]} usage={usage} />
+  )
+  expect(screen.queryByRole('button', { name: /used \d+%/ })).toBeNull()
+  expect(screen.queryByRole('status', { name: 'Quota used up' })).toBeNull()
+  expect(screen.getByText('Antigravity Starter Quota')).toBeInTheDocument()
+  unmount()
+
+  render(<Composer view={turn1View()} sessionId="s1" api={fakeApi()} queue={[]} />)
+  expect(screen.queryByRole('button', { name: /used \d+%/ })).toBeNull()
   expect(screen.queryByRole('status', { name: 'Quota used up' })).toBeNull()
   expect(screen.getByText('Antigravity Starter Quota')).toBeInTheDocument()
 })
 
-test('no /usage result yet: the plan name stays, no banner', () => {
-  render(<Composer view={turn1View()} sessionId="s1" api={fakeApi()} queue={[]} />)
-  expect(screen.queryByLabelText(/Quota left/)).toBeNull()
-  expect(screen.getByText('Antigravity Starter Quota')).toBeInTheDocument()
+test('the popover opens with Enter, closes with Esc and returns focus; "View all" calls onOpenUsage', async () => {
+  const user = userEvent.setup()
+  const onOpenUsage = vi.fn()
+  render(
+    <Composer
+      view={turn1View()}
+      sessionId="s1"
+      api={fakeApi()}
+      queue={[]}
+      usage={usage}
+      onOpenUsage={onOpenUsage}
+    />
+  )
+  ring().focus()
+  await user.keyboard('{Enter}')
+  expect(screen.getByRole('dialog')).toBeInTheDocument()
+  expect(ring()).toHaveAttribute('aria-expanded', 'true')
+  await user.keyboard('{Escape}')
+  expect(screen.queryByRole('dialog')).toBeNull()
+  expect(ring()).toHaveFocus()
+
+  await user.click(ring())
+  expect(screen.getByRole('dialog')).toBeInTheDocument()
+  await user.click(document.body)
+  expect(screen.queryByRole('dialog')).toBeNull()
+
+  await user.click(ring())
+  await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'View all' }))
+  expect(onOpenUsage).toHaveBeenCalledTimes(1)
+  expect(screen.queryByRole('dialog')).toBeNull()
+})
+
+test('in Chinese', async () => {
+  render(
+    <I18nProvider initial="zh">
+      <Composer view={turn1View()} sessionId="s1" api={fakeApi()} queue={[]} usage={usage} />
+    </I18nProvider>
+  )
+  expect(screen.getByRole('status', { name: '额度已用完' })).toHaveTextContent(
+    '这个模型的额度已用完，6 天 2 小时后重置。'
+  )
+  await userEvent.click(screen.getByRole('button', { name: 'Gemini Models 已用 100%' }))
+  expect(screen.getByRole('dialog', { name: '套餐使用限额 · Gemini Models' })).toBeInTheDocument()
 })
 
 test('the welcome screen warns too, and a pick there changes the new-session default', async () => {

@@ -5,7 +5,7 @@ import type { QueuedPrompt, SessionView } from '../../../shared/types'
 import { Icon } from './Icon'
 import { PillMenu } from './PillMenu'
 import { QueueList } from './QueueList'
-import { QuotaBadge, QuotaBanner } from './QuotaHint'
+import { QuotaRing, QuotaBanner } from './QuotaHint'
 import { SlashMenu } from './SlashMenu'
 import { useSlash } from '../slash'
 import { useAttachments } from '../attachments'
@@ -54,7 +54,8 @@ export function Composer({
   blockedReason,
   worktreeCleaned = false,
   usage,
-  imagesAllowed = true
+  imagesAllowed = true,
+  onOpenUsage
 }: {
   view: SessionView
   sessionId: string
@@ -68,6 +69,8 @@ export function Composer({
   usage?: AgyCliResult
   /** agy's promptCapabilities.image: false refuses pasted / dropped images. */
   imagesAllowed?: boolean
+  /** The quota popover's "View all": open the usage page in settings. */
+  onOpenUsage?: () => void
 }): React.JSX.Element {
   // Unsent text is kept per session, so switching sessions (or restarting) doesn't lose it.
   const [text, setText] = useState(() => readDraft(sessionId))
@@ -418,7 +421,12 @@ export function Composer({
           <Icon name="paperclip" size={15} />
         </button>
         <span className="spacer" />
-        <QuotaBadge usage={usage} modelName={modelName} fallback={view.tierName} />
+        <QuotaRing
+          usage={usage}
+          modelName={modelName}
+          fallback={view.tierName}
+          onOpenUsage={onOpenUsage}
+        />
         {showStop ? (
           <button
             type="button"

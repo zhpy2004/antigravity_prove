@@ -158,6 +158,10 @@ function Shell({ api, host }: { api: AgyApi; host: HostState }): React.JSX.Eleme
     .join(',')
 
   const { open, activeId, setActive } = s
+  const onOpenUsage = (): void => {
+    setSection('usage')
+    setPage('settings')
+  }
   // A clicked system notification (main process) brings its session to front.
   useEffect(
     () =>
@@ -303,6 +307,7 @@ function Shell({ api, host }: { api: AgyApi; host: HostState }): React.JSX.Eleme
                     blockedReason={host.agent.loggedOut ? t('loggedOutBody') : undefined}
                     worktreeCleaned={worktreeCleaned}
                     usage={host.cli.usage}
+                    onOpenUsage={onOpenUsage}
                     imagesAllowed={host.agent.info?.promptCapabilities.image ?? true}
                   />
                 </div>
