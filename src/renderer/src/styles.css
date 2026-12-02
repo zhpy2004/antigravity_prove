@@ -1,27 +1,35 @@
-/* Antigravity Desktop — visual language taken from Claude Code Desktop (the brief is to
-   replicate it): warm neutral greys, one orange accent, a centred reading column. */
+/* Antigravity Desktop — "obsidian violet": a deep violet-black stage with a static starfield,
+   frosted-glass panels, one violet accent. Light theme is a pale lavender wash. Theme switching
+   is done by Electron nativeTheme, so only prefers-color-scheme is used here. Components use
+   these variables only; contrast is verified by test/renderer/theme-contrast.test.ts. */
 
 :root {
-  --bg: #262624;
-  --sidebar: #1f1e1d;
-  --surface: #30302e;
-  --surface-2: #383835;
-  --hover: rgba(255, 255, 255, 0.05);
-  --border: rgba(255, 255, 255, 0.09);
-  --border-strong: rgba(255, 255, 255, 0.16);
-  --text: #ececea;
-  --muted: #a3a19a;
-  --faint: #75736d;
-  --accent: #d97757;
+  --bg: #0a0818;
+  --bg-2: #1a1245;
+  --sidebar: rgba(10, 8, 26, 0.55);
+  --surface: rgba(255, 255, 255, 0.035);
+  --surface-2: rgba(255, 255, 255, 0.06);
+  --hover: rgba(255, 255, 255, 0.06);
+  --border: rgba(165, 150, 255, 0.14);
+  --border-strong: rgba(165, 150, 255, 0.28);
+  --text: #ebe8fa;
+  --muted: #9490b3;
+  --faint: #757095;
+  --accent: #9a86ff;
+  --accent-strong: #7357ff;
   --accent-text: #ffffff;
-  --accent-soft: rgba(217, 119, 87, 0.14);
-  --danger: #e5675b;
-  --ok: #73b57d;
-  --warn: #d9a84e;
+  --accent-soft: rgba(154, 134, 255, 0.14);
+  --danger: #ff6b6b;
+  --ok: #3ecf8e;
+  --warn: #f5b94b;
   --plan: #7aa7e0;
-  --diff-add: rgba(115, 181, 125, 0.14);
-  --diff-del: rgba(229, 103, 91, 0.14);
-  --shadow: 0 8px 28px rgba(0, 0, 0, 0.35);
+  --diff-add: rgba(62, 207, 142, 0.14);
+  --diff-del: rgba(255, 107, 107, 0.14);
+  --glow: rgba(115, 87, 255, 0.48);
+  --blur: 14px;
+  --radius: 12px;
+  --radius-lg: 16px;
+  --shadow: 0 8px 28px rgba(0, 0, 0, 0.45);
   --font: 'Segoe UI Variable Text', 'Segoe UI', 'Microsoft YaHei UI', system-ui, sans-serif;
   --mono: 'Cascadia Code', 'Cascadia Mono', Consolas, 'Microsoft YaHei UI', monospace;
   --titlebar-h: 40px;
@@ -30,22 +38,28 @@
 }
 @media (prefers-color-scheme: light) {
   :root {
-    --bg: #faf9f5;
-    --sidebar: #f0eee6;
-    --surface: #ffffff;
-    --surface-2: #f3f1ea;
-    --hover: rgba(0, 0, 0, 0.045);
-    --border: rgba(0, 0, 0, 0.09);
-    --border-strong: rgba(0, 0, 0, 0.16);
-    --text: #1f1e1d;
-    --muted: #6b6a65;
-    --faint: #9a9891;
-    --accent-soft: rgba(217, 119, 87, 0.12);
-    --danger: #c4453a;
-    --ok: #3f8a4b;
+    --bg: #f9f8fe;
+    --bg-2: #eeebfb;
+    --sidebar: rgba(255, 255, 255, 0.6);
+    --surface: rgba(255, 255, 255, 0.7);
+    --surface-2: rgba(90, 68, 240, 0.06);
+    --hover: rgba(90, 68, 240, 0.07);
+    --border: rgba(80, 60, 160, 0.15);
+    --border-strong: rgba(80, 60, 160, 0.3);
+    --text: #1c1840;
+    --muted: #635f87;
+    --faint: #7a76a0;
+    --accent: #5a44f0;
+    --accent-strong: #5a44f0;
+    --accent-soft: rgba(90, 68, 240, 0.12);
+    --danger: #c93a3a;
+    --ok: #1f8a5c;
     --warn: #a8741a;
     --plan: #3b6fb6;
-    --shadow: 0 8px 28px rgba(0, 0, 0, 0.1);
+    --diff-add: rgba(31, 138, 92, 0.14);
+    --diff-del: rgba(201, 58, 58, 0.14);
+    --glow: rgba(90, 68, 240, 0.25);
+    --shadow: 0 8px 28px rgba(60, 40, 140, 0.14);
     color-scheme: light;
   }
 }
