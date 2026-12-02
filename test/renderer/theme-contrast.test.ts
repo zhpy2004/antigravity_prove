@@ -139,3 +139,12 @@ describe('theme tokens', () => {
     expect(contrast(f, b, light)).toBeGreaterThanOrEqual(min)
   })
 })
+
+describe('no stale styling', () => {
+  test('no leftover warm palette or stray fallbacks', () => {
+    for (const s of ['#d97757', '217, 119, 87', '#262624', '#30302e', '#1f1e1d', '#3b82f6'])
+      expect(css).not.toContain(s)
+    // accent as a background must use --accent-strong (white text on --accent fails contrast)
+    expect(css).not.toMatch(/background:\s*var\(--accent\)\s*;/)
+  })
+})
