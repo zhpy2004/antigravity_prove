@@ -1,7 +1,7 @@
 import type { HeatCell, RangeDays, UsageStats } from '../../../shared/usage-stats'
 import { useI18n } from '../i18n'
 
-const CELL = 11
+const CELL = 15
 const GAP = 3
 const STEP = CELL + GAP
 

@@ -153,3 +153,15 @@ test('heatmap cells carry their day and turn count', () => {
   )
   expect(rect).toHaveAttribute('data-level', '4')
 })
+
+test('the previous figures stay until the new range has loaded', async () => {
+  const api = apiWith([entry(1), entry(2)])
+  render(<UsageOverview api={api} usage={undefined} modelName={undefined} />)
+  await screen.findByText('turns in the last 30 days')
+  let release: (e: UsageEntry[]) => void = () => {}
+  api.usageLog.mockReturnValueOnce(new Promise<UsageEntry[]>((r) => (release = r)))
+  await userEvent.click(screen.getByRole('button', { name: '7 days' }))
+  expect(screen.getByText('turns in the last 30 days')).toBeInTheDocument()
+  release([entry(1)])
+  expect(await screen.findByText('turns in the last 7 days')).toBeInTheDocument()
+})

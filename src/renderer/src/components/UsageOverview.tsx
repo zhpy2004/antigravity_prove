@@ -51,12 +51,11 @@ export function UsageOverview({
     }
   }, [api, range])
 
+  // The previous range's figures stay on screen until the new log arrives (no height jump).
+  const shown = loaded?.range ?? range
   const stats = useMemo(
-    () =>
-      loaded && loaded.range === range
-        ? computeUsageStats(loaded.entries, loaded.now, range)
-        : null,
-    [loaded, range]
+    () => (loaded ? computeUsageStats(loaded.entries, loaded.now, loaded.range) : null),
+    [loaded]
   )
   const limits = ringStatus(usage, modelName)
   const dash = '—'
@@ -85,7 +84,7 @@ export function UsageOverview({
                   {stats.tokens !== null ? formatTokens(stats.tokens) : stats.turns}
                 </span>
                 <span className="ov-big-label">
-                  {t(stats.tokens !== null ? 'tokensInDays' : 'turnsInDays', { n: range })}
+                  {t(stats.tokens !== null ? 'tokensInDays' : 'turnsInDays', { n: shown })}
                 </span>
               </div>
               <p className="ov-line">

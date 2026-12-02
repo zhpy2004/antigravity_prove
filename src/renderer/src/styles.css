@@ -1365,7 +1365,9 @@ body.resizing .sidebar-resize {
   overflow-y: auto;
   display: flex;
   flex-direction: column;
-  justify-content: center;
+  /* safe: when the content is taller than the window, start at the top (and scroll) instead of
+     clipping the title and card top. */
+  justify-content: safe center;
   gap: 16px;
   padding-top: 16px;
   padding-bottom: 16px;
@@ -1449,9 +1451,13 @@ body.resizing .sidebar-resize {
 }
 .heatmap {
   display: block;
-  width: 100%;
+  /* natural size (width attr) when it fits, shrinking with the column for long ranges */
+  max-width: 100%;
   height: auto;
-  max-height: 120px;
+}
+.ov-block .quota-windows li {
+  margin: 0;
+  text-align: left;
 }
 .heatmap rect {
   fill: var(--surface-2);
