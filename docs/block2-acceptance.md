@@ -62,7 +62,7 @@ git init .superpowers\sample-pr-repo; cd .superpowers\sample-pr-repo; "hello" > 
 | 11 | 通过 | Worktree 开关 → 会话在 `.agy/worktrees/reply-with-just-the-word-ok-do-cf96` 里跑；侧栏和 sample-pr-repo 同组、显示分支 `agy/reply-with-…`；Session 卡片有 Worktree 标记和 Source branch main |
 | 12 | 通过 | agy 回显后对话里是评论卡片（`a.txt:1` / `c.txt:1` + Show code），没有 `<review-comments>` 字样；agy 逐条回应了评论 |
 | 13 | 通过 | 对话里显示 `/commit` 小标签；agent 查 status/diff、提交，没有推送（本仓库也没有远程）；Commit changes 按钮在没有未提交改动时变灰并提示 |
-| 14 | **未测** | 需要一个可以随意建 PR 的 GitHub 测试仓库（要在用户 GitHub 账号上建仓库、推送、开 PR），等用户确认 |
+| 14 | 通过 | 经用户同意建了私有测试仓库 `example-owner/sample-pr-repo`（agent 走第 15 项的选择题，选私有）；对话里显示 `/create-pr`；agent 按顺序 `gh auth status` → `gh repo create --private` → 推送 main 和 feat/diff-test → `gh pr create`；回复里的 PR 显示成 PR 卡片（PR #1），顶部按钮变成 View PR ↗，右栏 Changes 卡片显示 `PR #1 · Open`。推送第一次卡住：git 走 Git Credential Manager 等 GitHub 登录、没有窗口；我给测试仓库加了本地 `credential.helper = !gh auth git-credential`（只改这个仓库，没动全局）后继续。Create draft PR 没单独测 |
 | 15 | 通过 | 没有远程时点 Create PR：agent 先 `gh auth status`、`gh repo view sample-pr-repo`，然后用选择题问"Create a private repository (Recommended) / Create a public repository / Link an existing repository"；**没有选，按 Esc 停止**，没有建任何仓库 |
 | 16 | 通过 | 对 Create PR 连点两下，对话里只有一条 `/create-pr` |
 
