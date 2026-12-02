@@ -30,10 +30,10 @@ export function SessionRail({
   const { t } = useI18n()
   return (
     <aside className="rail" aria-label={t('sessionRail')}>
-      <ContextCard usage={view.usage} sessionId={view.sessionId} api={api} />
-      <SessionCard view={view} summary={summary} row={row} />
-      <FilesCard view={view} />
+      <ContextCard usage={view.usage} items={view.items} sessionId={view.sessionId} api={api} />
       <ChangesCard view={view} summary={summary} onOpenDiff={onOpenDiff} pr={pr} api={api} />
+      <FilesCard view={view} />
+      <SessionCard view={view} summary={summary} row={row} />
     </aside>
   )
 }

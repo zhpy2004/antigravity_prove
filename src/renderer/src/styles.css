@@ -1657,25 +1657,84 @@ body.resizing .sidebar-resize {
   font-size: 12.5px;
   color: var(--muted);
 }
+/* The bar is the whole window: used segments by kind, then the hatched unused space. */
 .context-bar {
-  height: 6px;
+  display: flex;
+  height: 8px;
   background: var(--surface-2);
-  border-radius: 3px;
+  border-radius: 4px;
   overflow: hidden;
 }
-.context-bar > span {
+.context-bar > .seg {
   display: block;
+  flex-basis: 0;
+  min-width: 2px;
   height: 100%;
-  background: linear-gradient(90deg, var(--accent-strong), var(--accent));
-  box-shadow: 0 0 8px var(--glow);
 }
-.context-bar.warn > span {
+.seg-user,
+.context-parts .dot-user,
+.seg-used,
+.context-parts .dot-used {
+  background: var(--accent-strong);
+}
+.seg-agent,
+.context-parts .dot-agent {
+  background: color-mix(in srgb, var(--accent) 55%, #fff);
+}
+.seg-tools,
+.context-parts .dot-tools {
+  background: var(--plan);
+}
+.seg-host,
+.context-parts .dot-host {
   background: var(--warn);
-  box-shadow: none;
 }
-.context-bar.danger > span {
+.seg-system,
+.context-parts .dot-system {
+  background: var(--faint);
+}
+.seg-unused,
+.context-parts .dot-unused {
+  background: repeating-linear-gradient(135deg, var(--border) 0 2px, transparent 2px 5px);
+}
+.context-bar.warn > .seg:not(.seg-unused) {
+  background: var(--warn);
+}
+.context-bar.danger > .seg:not(.seg-unused) {
   background: var(--danger);
-  box-shadow: none;
+}
+.context-parts {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.context-parts li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.context-parts .dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+.context-parts .part-name {
+  flex: 1;
+  min-width: 0;
+}
+.context-parts .part-num {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+  color: var(--faint);
+}
+.context-note {
+  margin: 0;
+  font-size: 11px;
+  color: var(--faint);
 }
 .context-numbers {
   display: flex;

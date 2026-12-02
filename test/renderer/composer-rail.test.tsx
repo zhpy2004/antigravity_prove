@@ -4,7 +4,7 @@ import { Composer } from '../../src/renderer/src/components/Composer'
 import { ContextCard } from '../../src/renderer/src/components/ContextCard'
 import { SessionRail } from '../../src/renderer/src/components/SessionRail'
 import { applyHostEvent } from '../../src/shared/transcript'
-import type { QueuedPrompt, SessionView } from '../../src/shared/types'
+import type { QueuedPrompt, SessionView, TranscriptItem } from '../../src/shared/types'
 import { fakeApi, turn1View } from './helpers'
 
 const withMode = (v: SessionView, mode: string): SessionView => ({
@@ -76,16 +76,54 @@ test('queued messages have a header saying when they go out', () => {
   expect(screen.getByText('2 queued, sent in order when this turn ends')).toBeInTheDocument()
 })
 
-test('context card warns as the window fills and says how much is left', () => {
+test('context card warns as the window fills', () => {
   const { container, rerender } = render(
     <ContextCard usage={{ used: 100, size: 1000 }} sessionId="s1" api={fakeApi()} />
   )
-  expect(screen.getByText('900 tokens left')).toBeInTheDocument()
+  expect(screen.getByText('100 / 1,000 tokens')).toBeInTheDocument()
   expect(container.querySelector('.context-bar')).not.toHaveClass('warn')
   rerender(<ContextCard usage={{ used: 750, size: 1000 }} sessionId="s1" api={fakeApi()} />)
   expect(container.querySelector('.context-bar')).toHaveClass('warn')
   rerender(<ContextCard usage={{ used: 950, size: 1000 }} sessionId="s1" api={fakeApi()} />)
   expect(container.querySelector('.context-bar')).toHaveClass('danger')
+})
+
+test('the context card lists each part with tokens and percent, plus unused space', () => {
+  const items: TranscriptItem[] = [
+    { type: 'user', id: 'u', text: 'a'.repeat(400) },
+    { type: 'agent', id: 'a', text: 'b'.repeat(800) }
+  ]
+  const { container, rerender } = render(
+    <ContextCard usage={{ used: 1000, size: 4000 }} items={items} sessionId="s1" api={fakeApi()} />
+  )
+  const rows = Array.from(container.querySelectorAll('.context-parts li')).map((r) => r.textContent)
+  expect(rows).toEqual([
+    'You100 · 3%',
+    'Antigravity200 · 5%',
+    'System prompt, tool definitions and other700 · 17%',
+    'Unused3,000 · 75%'
+  ])
+  expect(container.querySelector('.context-bar .seg-unused')).toBeInTheDocument()
+  expect(screen.getByText(/exact; the split is an estimate/)).toBeInTheDocument()
+  rerender(<ContextCard usage={{ used: 1000, size: 4000 }} sessionId="s1" api={fakeApi()} />)
+  expect(screen.queryByText(/exact; the split is an estimate/)).not.toBeInTheDocument()
+  expect(
+    Array.from(container.querySelectorAll('.context-parts li')).map((r) => r.textContent)
+  ).toEqual(['Used1,000 · 25%', 'Unused3,000 · 75%'])
+})
+
+test('usage not reported yet shows a dash', () => {
+  render(<ContextCard usage={null} sessionId="s1" api={fakeApi()} />)
+  expect(screen.getByText('—')).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: '/compact' })).toBeInTheDocument()
+})
+
+test('the rail order is context, changes, files, session', () => {
+  const { container } = render(<SessionRail view={turn1View()} api={fakeApi()} />)
+  const heads = Array.from(container.querySelectorAll('.rail > section')).map((s) =>
+    s.getAttribute('aria-label')
+  )
+  expect(heads.slice(0, 4)).toEqual(['Context', 'Changes', 'Files', 'Session'])
 })
 
 test('session card shows folder, model, mode and id, with copy buttons', async () => {

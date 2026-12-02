@@ -1,0 +1,130 @@
+import type { TranscriptItem } from './types'
+
+/**
+ * Context-window breakdown for the rail card. Exact values: `size` and `used` (agy's
+ * usage_update) and therefore `unused`. Estimated values: how `used` splits across the
+ * conversation, computed only from the transcript held in app memory (never agy's brain/).
+ */
+export type ContextPart = 'user' | 'agent' | 'tools' | 'host' | 'system' | 'used' | 'unused'
+export interface ContextBreakdown {
+  size: number
+  used: number
+  /** false = no conversation content, so only `used` + `unused` are known. */
+  estimated: boolean
+  parts: { part: ContextPart; tokens: number; pct: number }[]
+}
+
+const HOST_PREFIX = 'mcp_agyhost_'
+
+/** ceil(ASCII chars / 4 + non-ASCII chars / 1.5) */
+export function estimateTokens(text: string): number {
+  let ascii = 0
+  let other = 0
+  for (const ch of text) {
+    if (ch.charCodeAt(0) < 128) ascii++
+    else other++
+  }
+  return Math.ceil(ascii / 4 + other / 1.5)
+}
+
+/** Integers proportional to `weights` that sum exactly to `total` (largest remainder). */
+function apportion(weights: number[], total: number): number[] {
+  const sum = weights.reduce((a, b) => a + b, 0)
+  if (sum <= 0 || total <= 0) return weights.map(() => 0)
+  const exact = weights.map((w) => (w / sum) * total)
+  const out = exact.map(Math.floor)
+  let left = total - out.reduce((a, b) => a + b, 0)
+  const order = exact
+    .map((e, i) => ({ i, r: e - Math.floor(e) }))
+    .sort((a, b) => b.r - a.r || a.i - b.i)
+  for (let k = 0; left > 0 && k < order.length; k++, left--) out[order[k].i]++
+  return out
+}
+
+function toolTokens(item: Extract<TranscriptItem, { type: 'tool' }>): number {
+  let n = estimateTokens(item.title ?? '')
+  if (item.rawInput !== undefined) n += estimateTokens(JSON.stringify(item.rawInput) ?? '')
+  if (item.output) n += estimateTokens(item.output)
+  for (const d of item.diffs ?? []) n += estimateTokens(d.oldText ?? '') + estimateTokens(d.newText)
+  return n
+}
+
+function askTokens(item: Extract<TranscriptItem, { type: 'ask' }>): number {
+  let n = 0
+  for (const q of item.questions) {
+    n += estimateTokens(q.question) + estimateTokens(q.header ?? '')
+    for (const o of q.options ?? [])
+      n += estimateTokens(o.label) + estimateTokens(o.description ?? '')
+  }
+  if (item.answers && item.answers !== 'cancelled') {
+    for (const v of Object.values(item.answers)) {
+      n += estimateTokens(Array.isArray(v) ? v.join(' ') : v)
+    }
+  }
+  return n
+}
+
+export function contextBreakdown(
+  items: TranscriptItem[],
+  usage: { used: number; size: number }
+): ContextBreakdown {
+  const size = Math.max(0, usage.size)
+  const used = Math.max(0, usage.used)
+  let user = 0
+  let agent = 0
+  let tools = 0
+  let host = 0
+  for (const it of items) {
+    if (it.type === 'user') {
+      user += estimateTokens(it.text)
+      for (const a of it.attachments ?? []) user += estimateTokens(a.name)
+    } else if (it.type === 'agent') agent += estimateTokens(it.text)
+    else if (it.type === 'tool') {
+      if (it.name.startsWith(HOST_PREFIX)) host += toolTokens(it)
+      else tools += toolTokens(it)
+    } else if (it.type === 'ask') host += askTokens(it)
+  }
+  const unused = Math.max(0, size - used)
+  const withPct = (list: { part: ContextPart; tokens: number }[]): ContextBreakdown['parts'] => {
+    const pcts =
+      size > 0
+        ? apportion(
+            list.map((p) => p.tokens),
+            100
+          )
+        : list.map(() => 0)
+    return list.map((p, i) => ({ ...p, pct: pcts[i] }))
+  }
+
+  const estimate = user + agent + tools + host
+  if (estimate === 0) {
+    return {
+      size,
+      used,
+      estimated: false,
+      parts: withPct([
+        { part: 'used', tokens: used },
+        { part: 'unused', tokens: unused }
+      ])
+    }
+  }
+  let known = [user, agent, tools, host]
+  let system = used - estimate
+  if (estimate > used) {
+    known = apportion(known, used)
+    system = 0
+  }
+  return {
+    size,
+    used,
+    estimated: true,
+    parts: withPct([
+      { part: 'user', tokens: known[0] },
+      { part: 'agent', tokens: known[1] },
+      { part: 'tools', tokens: known[2] },
+      { part: 'host', tokens: known[3] },
+      { part: 'system', tokens: system },
+      { part: 'unused', tokens: unused }
+    ])
+  }
+}

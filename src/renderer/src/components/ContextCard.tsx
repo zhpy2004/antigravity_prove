@@ -1,23 +1,46 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import type { AgyApi } from '../../../shared/ipc-contract'
+import { contextBreakdown } from '../../../shared/context-estimate'
+import type { ContextPart } from '../../../shared/context-estimate'
+import type { TranscriptItem } from '../../../shared/types'
 import { Icon } from './Icon'
 import { useI18n } from '../i18n'
+import type { MessageKey } from '../i18n'
 
 const fmt = (n: number): string => n.toLocaleString('en-US')
 
-/** Only agy's usage_update used/size — no invented breakdown or auto-compact threshold. */
+const PART_LABEL: Record<ContextPart, MessageKey> = {
+  user: 'ctxUser',
+  agent: 'ctxAgent',
+  tools: 'ctxTools',
+  host: 'ctxHost',
+  system: 'ctxSystem',
+  used: 'ctxUsed',
+  unused: 'ctxUnused'
+}
+
+/**
+ * Exact values: agy's usage_update `used` / `size` (so the used share and the unused space).
+ * Estimated values: how `used` splits across you / agent / tools / host tools, computed from
+ * the transcript in memory (~4 ASCII chars or ~1.5 other chars per token); the remainder is
+ * the system prompt and tool definitions. There is no auto-compact threshold in the data.
+ */
 export function ContextCard({
   usage,
+  items = [],
   sessionId,
   api
 }: {
   usage: { used: number; size: number } | null
+  items?: TranscriptItem[]
   sessionId: string
   api: AgyApi
 }): React.JSX.Element {
   const { t } = useI18n()
   const [open, setOpen] = useState(true)
   const pct = usage && usage.size > 0 ? Math.round((usage.used / usage.size) * 100) : null
+  const breakdown = useMemo(() => (usage ? contextBreakdown(items, usage) : null), [items, usage])
+  const level = pct !== null && pct >= 90 ? ' danger' : pct !== null && pct >= 70 ? ' warn' : ''
   return (
     <section className="rail-card context-card" aria-label={t('context')}>
       <button
@@ -31,21 +54,34 @@ export function ContextCard({
       </button>
       {open && (
         <div className="rail-card-body">
-          {usage && pct !== null ? (
+          {usage && breakdown ? (
             <>
-              <div
-                className={`context-bar${pct >= 90 ? ' danger' : pct >= 70 ? ' warn' : ''}`}
-                aria-hidden="true"
-              >
-                <span
-                  style={{ width: `${Math.min(100, Math.max(pct, usage.used > 0 ? 1 : 0))}%` }}
-                />
+              <div className={`context-bar${level}`} aria-hidden="true">
+                {breakdown.parts
+                  .filter((p) => p.tokens > 0)
+                  .map((p) => (
+                    <span
+                      key={p.part}
+                      className={`seg seg-${p.part}`}
+                      style={{ flexGrow: p.tokens }}
+                    />
+                  ))}
               </div>
+              <ul className="context-parts">
+                {breakdown.parts
+                  .filter((p) => p.tokens > 0 || p.part === 'unused')
+                  .map((p) => (
+                    <li key={p.part}>
+                      <span className={`dot dot-${p.part}`} aria-hidden="true" />
+                      <span className="part-name">{t(PART_LABEL[p.part])}</span>
+                      <span className="part-num">
+                        {fmt(p.tokens)} · {p.pct}%
+                      </span>
+                    </li>
+                  ))}
+              </ul>
               <div className="context-numbers">
                 <span>{t('tokens', { used: fmt(usage.used), size: fmt(usage.size) })}</span>
-                <span className="context-left">
-                  {t('tokensLeft', { left: fmt(Math.max(0, usage.size - usage.used)) })}
-                </span>
               </div>
             </>
           ) : (
@@ -61,6 +97,7 @@ export function ContextCard({
               /compact
             </button>
           </div>
+          {breakdown?.estimated && <p className="context-note">{t('contextNote')}</p>}
         </div>
       )}
     </section>
