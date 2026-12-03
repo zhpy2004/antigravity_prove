@@ -75,6 +75,8 @@ let pluginHost: PluginHost | null = null
 let featureService: FeatureService | null = null
 /** Plugin on/off changes reload their sessions one batch after another (2 sessions at a time). */
 let pluginReloads: Promise<void> = Promise.resolve()
+/** Settles when the plugins have been activated (never rejects); renderer calls wait on it. */
+let pluginsReady: Promise<void> = Promise.resolve()
 /** agy's working dir: desktop conversations without a project report it as their cwd. */
 let agyHome = ''
 /** Settles when agy is up (boot or restart); IPC calls wait on it instead of racing it. */
@@ -327,6 +329,15 @@ async function boot(): Promise<void> {
     host: pluginHost,
     store: new SessionFeatureStore(join(app.getPath('userData'), 'session-features.json'))
   })
+  // Started right away; the renderer's plugin calls and the first session wait on pluginsReady.
+  pluginsReady = pluginHost
+    .start()
+    .catch((e) => console.warn(`[plugins] start failed: ${e instanceof Error ? e.message : e}`))
+    .then(() => {
+      // A renderer that already read the (still empty) plugin state reads it again.
+      if (mainWindow && !mainWindow.isDestroyed())
+        mainWindow.webContents.send(IPC.host, { type: 'plugins' })
+    })
   queue = new PromptQueue(join(app.getPath('userData'), 'queue.json'))
   queue.load()
   bridge = new HostBridgeServer((hostKey, tool, args) => {
@@ -334,7 +345,7 @@ async function boot(): Promise<void> {
     return manager.handleBridgeCall(hostKey, tool, args)
   })
   await bridge.start()
-  await pluginHost.start() // before the first session: its features are injected at session start
+  await pluginsReady // before the first session: its features are injected at session start
   await startAgent()
   worktrees.start()
   // Quota and credits for the composer and the usage page; ~8 s each, never blocks startup.
@@ -429,6 +440,7 @@ async function dispatch(method: string, args: unknown[]): Promise<unknown> {
   ) {
     if (!pluginHost) await agentReady.catch(() => {}) // created early in boot
     if (!pluginHost || !featureService) throw new Error('Not ready')
+    await pluginsReady
     if (method === 'pluginList') return pluginHost.list() satisfies PluginInfo[]
     if (method === 'setPluginEnabled') return setPluginEnabled(args[0], args[1])
     if (method === 'pluginCall') {
@@ -441,6 +453,7 @@ async function dispatch(method: string, args: unknown[]): Promise<unknown> {
     return featureService.list(sessionId) satisfies SessionFeatureInfo[]
   }
   await agentReady
+  await pluginsReady // newSession and setSessionFeature read the active plugins' features
   if (!manager) throw new Error('Agent is not running')
   if (method === 'setSessionFeature') {
     if (!featureService) throw new Error('Not ready')
