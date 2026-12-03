@@ -672,8 +672,60 @@ body.resizing .sidebar-resize {
   word-break: break-word;
 }
 .msg.agent {
+  position: relative;
   font-size: 15px;
   line-height: 1.65;
+}
+/* hover toolbar of a reply: hidden (but still focusable) until the reply is hovered or focused */
+.msg-actions {
+  position: absolute;
+  top: -14px;
+  right: 0;
+  z-index: 2;
+  display: flex;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  /* opaque: it overlaps the reply's text */
+  background: var(--bg-2);
+  box-shadow: var(--shadow);
+  font-size: 12.5px;
+  line-height: 1.2;
+  opacity: 0;
+  pointer-events: none;
+  /* the toolbar's labels must not end up in a copied selection */
+  user-select: none;
+  transition: opacity 0.12s;
+}
+.msg.agent:hover .msg-actions,
+.msg-actions:focus-within {
+  opacity: 1;
+  pointer-events: auto;
+}
+.msg-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 8px;
+  border-radius: 7px;
+  color: var(--muted);
+}
+.msg-action:hover,
+.msg-action:focus-visible {
+  background: var(--hover);
+  color: var(--text);
+  outline: none;
+}
+.msg-action-icon {
+  display: inline-flex;
+  align-items: center;
+}
+.context-menu {
+  position: fixed;
+  bottom: auto;
+  z-index: 70;
+  min-width: 160px;
 }
 .msg.thought {
   color: var(--muted);

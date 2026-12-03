@@ -9,6 +9,8 @@ import { ToolRow } from './ToolRow'
 import { AttachmentChips } from './AttachmentTray'
 import { ReviewCommentCards } from './ReviewCommentCards'
 import { ActionChip } from './ActionChip'
+import { MessageActions } from './MessageActions'
+import { SelectionMenu } from './SelectionMenu'
 import { PrCard } from './PrCard'
 import { splitReviewComments } from '../../../shared/review-comments'
 import { findPrUrls, parseActionMarker } from '../../../shared/agent-actions'
@@ -100,6 +102,7 @@ function Item({
       return (
         <div className="msg agent">
           <AgentText text={item.text} api={api} />
+          <MessageActions sessionId={sessionId} text={item.text} />
         </div>
       )
     case 'thought':
@@ -138,6 +141,7 @@ export function Chat({
 }): React.JSX.Element {
   const { t } = useI18n()
   const endRef = useRef<HTMLDivElement>(null)
+  const chatRef = useRef<HTMLDivElement>(null)
   // Follow new items and text streaming into the last one.
   const last = view.items.at(-1)
   const tail = `${view.items.length}:${last && 'text' in last ? last.text.length : 0}`
@@ -146,7 +150,8 @@ export function Chat({
   }, [tail])
 
   return (
-    <div className="chat" role="log" aria-live="polite">
+    <div className="chat" role="log" aria-live="polite" ref={chatRef}>
+      <SelectionMenu container={chatRef} sessionId={view.sessionId} />
       <div className="column">
         {view.source === 'desktop' && (
           <div className="notice desktop-note" role="note">
