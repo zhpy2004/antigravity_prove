@@ -36,5 +36,25 @@ export default defineConfig(
       '@typescript-eslint/no-explicit-any': 'off'
     }
   },
+  {
+    // Plugin code (external directory and the fake test plugin) may only touch the public plugin API,
+    // so it keeps working when the app internals change.
+    files: ['private-plugins/**/*.{ts,tsx}', 'test/fixtures/plugins/**/*.{ts,tsx}'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              regex:
+                '(^|/)src/(?!shared/plugin-api$|shared/types$|main/plugins/types$|renderer/src/plugins/api$|renderer/src/plugins/PluginProvider$)',
+              message:
+                'Plugins may only import the public plugin API: src/shared/plugin-api, src/shared/types, src/main/plugins/types, src/renderer/src/plugins/api, src/renderer/src/plugins/PluginProvider.'
+            }
+          ]
+        }
+      ]
+    }
+  },
   eslintConfigPrettier
 )

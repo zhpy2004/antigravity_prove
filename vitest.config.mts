@@ -1,9 +1,18 @@
 import { resolve } from 'path'
 import { defineConfig } from 'vitest/config'
 import react from '@vitejs/plugin-react'
+import { pluginAliases } from './src/shared/plugin-build.ts'
+
+const plugins = pluginAliases(process.env, import.meta.dirname)
 
 export default defineConfig({
-  resolve: { alias: { '@renderer': resolve('src/renderer/src') } },
+  resolve: {
+    alias: {
+      '@renderer': resolve('src/renderer/src'),
+      '@plugins/main': plugins.main,
+      '@plugins/renderer': plugins.renderer
+    }
+  },
   test: {
     globals: true,
     projects: [
@@ -24,7 +33,33 @@ export default defineConfig({
           include: ['test/renderer/**/*.test.{ts,tsx}'],
           setupFiles: ['test/renderer/setup.ts']
         }
-      }
+      },
+      // Tests that live inside the external plugin directory (only when AGY_PRIVATE_PLUGINS is set).
+      ...(plugins.dir
+        ? [
+            {
+              extends: true as const,
+              test: {
+                name: 'private-node',
+                environment: 'node' as const,
+                include: [
+                  `${plugins.dir}/test/main/**/*.test.ts`,
+                  `${plugins.dir}/test/shared/**/*.test.ts`
+                ]
+              }
+            },
+            {
+              extends: true as const,
+              plugins: [react()],
+              test: {
+                name: 'private-renderer',
+                environment: 'jsdom' as const,
+                include: [`${plugins.dir}/test/renderer/**/*.test.{ts,tsx}`],
+                setupFiles: ['test/renderer/setup.ts']
+              }
+            }
+          ]
+        : [])
     ]
   }
 })
