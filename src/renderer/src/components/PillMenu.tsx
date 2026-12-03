@@ -1,10 +1,11 @@
-import { useEffect, useRef } from 'react'
+import { Fragment, useEffect, useRef } from 'react'
 import { Icon, type IconName } from './Icon'
 
 export interface MenuGroup {
   id: string
   label?: string
-  options: { value: string; name: string; description?: string }[]
+  /** `danger` options sit below a separator and are drawn in the warning colour. */
+  options: { value: string; name: string; description?: string; danger?: boolean }[]
   current?: string
   onPick: (value: string) => void
 }
@@ -109,24 +110,26 @@ export function PillMenu({
               {g.options.map((o) => {
                 const checked = o.value === g.current
                 return (
-                  <button
-                    type="button"
-                    key={o.value}
-                    className="menu-item"
-                    role="menuitemradio"
-                    aria-checked={checked}
-                    data-group={g.id}
-                    tabIndex={-1}
-                    onClick={() => {
-                      g.onPick(o.value)
-                      onOpenChange(false)
-                      buttonRef.current?.focus()
-                    }}
-                  >
-                    {checked ? <Icon name="check" size={14} /> : <span />}
-                    <span>{o.name}</span>
-                    {o.description && <span className="desc">{o.description}</span>}
-                  </button>
+                  <Fragment key={o.value}>
+                    {o.danger && <div className="menu-sep" role="separator" />}
+                    <button
+                      type="button"
+                      className={o.danger ? 'menu-item danger' : 'menu-item'}
+                      role="menuitemradio"
+                      aria-checked={checked}
+                      data-group={g.id}
+                      tabIndex={-1}
+                      onClick={() => {
+                        g.onPick(o.value)
+                        onOpenChange(false)
+                        buttonRef.current?.focus()
+                      }}
+                    >
+                      {checked ? <Icon name="check" size={14} /> : <span />}
+                      <span>{o.name}</span>
+                      {o.description && <span className="desc">{o.description}</span>}
+                    </button>
+                  </Fragment>
                 )
               })}
             </div>

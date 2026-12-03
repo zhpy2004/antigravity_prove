@@ -10,7 +10,7 @@ test('ContextCard shows percent and totals only, no invented breakdown', async (
   const api = fakeApi()
   render(<ContextCard usage={{ used: 10676, size: 1048576 }} sessionId="s1" api={api} />)
   expect(screen.getByText('Context · 1%')).toBeInTheDocument()
-  expect(screen.getByText('10,676 / 1,048,576 tokens')).toBeInTheDocument()
+  expect(screen.getByText('10.7K / 1M tokens')).toBeInTheDocument()
   for (const bogus of ['System prompt', 'Messages', 'Tools', 'Autocompact', 'Free space'])
     expect(screen.queryByText(new RegExp(bogus, 'i'))).toBeNull()
   await userEvent.click(screen.getByRole('button', { name: '/compact' }))

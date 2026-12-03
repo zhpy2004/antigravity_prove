@@ -427,7 +427,24 @@ if (devCapture) {
   app.commandLine.appendSwitch('disable-renderer-backgrounding')
 }
 
+// One window, one agy process: a second launch (a double-click, or the installer's auto-start
+// plus the shortcut) hands over to the running instance instead of opening a twin that would
+// share its queue and settings files. Not in dev: a dev run shares the installed app's userData
+// and would otherwise quit whenever the installed app is open.
+const gotInstanceLock = is.dev || app.requestSingleInstanceLock()
+if (!gotInstanceLock) {
+  app.quit()
+} else {
+  app.on('second-instance', () => {
+    if (!mainWindow || mainWindow.isDestroyed()) return
+    if (mainWindow.isMinimized()) mainWindow.restore()
+    mainWindow.show()
+    mainWindow.focus()
+  })
+}
+
 app.whenReady().then(async () => {
+  if (!gotInstanceLock) return // the quit above is already under way
   electronApp.setAppUserModelId('org.example.antigravity-desktop')
   // No default menu: its accelerators (Ctrl+Shift+I = DevTools, Ctrl+R = reload…) would steal
   // the app's own shortcuts. Editing keys still work in text fields; F12 DevTools stays in dev.

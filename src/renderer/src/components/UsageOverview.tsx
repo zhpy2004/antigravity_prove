@@ -1,21 +1,13 @@
 import { useEffect, useId, useMemo, useState } from 'react'
 import type { AgyCliResult } from '../../../shared/agy-cli-data'
 import type { AgyApi } from '../../../shared/ipc-contract'
+import { formatExact, formatTokens } from '../../../shared/format'
 import { computeUsageStats, localDay, type RangeDays } from '../../../shared/usage-stats'
 import type { UsageEntry } from '../../../shared/usage-summary'
 import { useI18n } from '../i18n'
 import { Heatmap, RangeToggle } from './charts'
 import { Icon } from './Icon'
 import { QuotaWindowList, ringStatus } from './QuotaHint'
-
-/** 999 → "999", 12 345 → "12.3K", 4 560 000 → "4.56M". */
-// eslint-disable-next-line react-refresh/only-export-components -- a pure helper kept next to its only user
-export function formatTokens(n: number): string {
-  if (n < 1000) return String(Math.round(n))
-  const k = (n / 1000).toFixed(1)
-  if (n < 1e6 && k !== '1000.0') return `${k}K`
-  return `${(n / 1e6).toFixed(2)}M`
-}
 
 const MODELS_SHOWN = 4
 
@@ -80,7 +72,10 @@ export function UsageOverview({
             <div className="ov-left">
               <Heatmap heat={stats.heat} label={t('usageOverview')} />
               <div className="ov-hero">
-                <span className="ov-big">
+                <span
+                  className="ov-big"
+                  title={stats.tokens !== null ? `${formatExact(stats.tokens)} tokens` : undefined}
+                >
                   {stats.tokens !== null ? formatTokens(stats.tokens) : stats.turns}
                 </span>
                 <span className="ov-big-label">

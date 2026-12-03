@@ -253,6 +253,14 @@ const en = {
   appearance: 'Appearance',
   starfield: 'Starfield background',
   starfieldLightNote: 'Not shown in the light theme',
+  pet: 'Desk pet',
+  petCoat: 'Fur',
+  petCoatPurple: 'Purple cat',
+  petCoatBlack: 'Black cat',
+  petWork: 'Working…',
+  petWait: 'Waiting for you',
+  petError: 'Something failed',
+  petDone: 'All done',
   notifyPermission: 'Approval needed',
   notifyAsk: 'Agent asks a question',
   notifyTurnEnd: 'Turn finished',
@@ -302,6 +310,15 @@ const en = {
   noEmail: "agy does not report the account email, so it isn't shown here.",
   logOut: 'Log out',
   cancel: 'Cancel',
+  fullAccessTitle: 'Turn on full access?',
+  fullAccessIntro: 'In this session agy will no longer ask before it:',
+  fullAccessItemFiles: 'edits or deletes files',
+  fullAccessItemCommands: 'runs any command, including installs and git push',
+  fullAccessItemHost: 'uses host tools: terminal, preview browser, pull requests, new sessions',
+  fullAccessAdvice:
+    'Best used in a folder you trust and that git can restore. You can switch back from the mode menu at any time.',
+  fullAccessDontAsk: "Don't ask again",
+  fullAccessConfirm: 'Turn on',
   logoutConfirm:
     'Log agy out? This logs out every place on this computer that uses agy, including the Antigravity desktop app and the CLI.',
   switchTitle: 'Switch login method',
@@ -663,6 +680,14 @@ const zh: Record<MessageKey, string> = {
   appearance: '外观',
   starfield: '背景星空',
   starfieldLightNote: '浅色主题不显示',
+  pet: '小宠物',
+  petCoat: '毛色',
+  petCoatPurple: '紫猫',
+  petCoatBlack: '黑猫',
+  petWork: '处理中…',
+  petWait: '等你确认',
+  petError: '出错了',
+  petDone: '搞定啦',
   notifyPermission: '需要审批',
   notifyAsk: 'Agent 提问',
   notifyTurnEnd: '回合完成',
@@ -707,6 +732,14 @@ const zh: Record<MessageKey, string> = {
   noEmail: 'agy 不提供账户邮箱，所以这里不显示。',
   logOut: '退出登录',
   cancel: '取消',
+  fullAccessTitle: '开启完全权限？',
+  fullAccessIntro: '这个会话里 agy 在做下面这些事之前不再问你：',
+  fullAccessItemFiles: '改文件、删文件',
+  fullAccessItemCommands: '运行任意命令（包括装包、git push）',
+  fullAccessItemHost: '使用宿主工具：终端、预览浏览器、建 PR、开新会话',
+  fullAccessAdvice: '只建议在你信任、有 git 兜底的文件夹里用。随时可以在模式菜单切回。',
+  fullAccessDontAsk: '以后不再提示',
+  fullAccessConfirm: '开启',
   logoutConfirm: '退出 agy 登录？这会让本机所有使用 agy 的地方一起退出，包括反重力桌面端和命令行。',
   switchTitle: '切换登录方式',
   switchConfirm: '把 agy 切换为「{name}」？agy 会开始自己的登录流程，影响本机所有使用 agy 的地方。',
@@ -823,7 +856,13 @@ export const dictionaries: Record<Lang, Record<MessageKey, string>> = { en, zh }
 
 /** agy's own option names are English; these values are known and get a Chinese name. */
 const OPTION_NAMES_ZH: Record<string, Record<string, string>> = {
-  mode: { default: '默认', 'accept-edits': '自动接受编辑', auto: '自动', plan: '计划' },
+  mode: {
+    default: '默认',
+    'accept-edits': '自动接受编辑',
+    auto: '自动',
+    plan: '计划',
+    'full-access': '完全权限'
+  },
   thought_level: { low: '低', medium: '中', high: '高', xhigh: '极高' }
 }
 

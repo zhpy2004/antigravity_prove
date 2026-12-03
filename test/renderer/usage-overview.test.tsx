@@ -1,6 +1,6 @@
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { UsageOverview, formatTokens } from '../../src/renderer/src/components/UsageOverview'
+import { UsageOverview } from '../../src/renderer/src/components/UsageOverview'
 import { Heatmap } from '../../src/renderer/src/components/charts'
 import type { AgyCliResult } from '../../src/shared/agy-cli-data'
 import type { UsageEntry } from '../../src/shared/usage-summary'
@@ -87,7 +87,7 @@ test('the footer and the note report what the log has', async () => {
       modelName={undefined}
     />
   )
-  await screen.findByText('10.0K')
+  await screen.findByText('10K')
   expect(stat('Cache hit rate')).toHaveTextContent('50%')
   expect(stat('Project folders')).toHaveTextContent('1')
   expect(screen.getByText(/tokens recorded since/)).toBeInTheDocument()
@@ -126,12 +126,6 @@ test('no turns yet shows the empty hint', async () => {
   render(<UsageOverview api={apiWith([])} usage={undefined} modelName={undefined} />)
   expect(await screen.findByText('Stats start after your first message')).toBeInTheDocument()
   expect(document.body.textContent).not.toMatch(/NaN|Infinity/)
-})
-
-test('formatTokens', () => {
-  expect(formatTokens(999)).toBe('999')
-  expect(formatTokens(12_345)).toBe('12.3K')
-  expect(formatTokens(4_560_000)).toBe('4.56M')
 })
 
 test('heatmap cells carry their day and turn count', () => {

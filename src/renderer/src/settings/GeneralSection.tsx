@@ -3,6 +3,7 @@ import type { ConfigOption } from '../../../shared/types'
 import type { HostState } from '../host-store'
 import type { AgyApi } from '../../../shared/ipc-contract'
 import { useI18n, type MessageKey } from '../i18n'
+import { PET_COATS, petPixels } from '../pet'
 import { GitSection } from './GitSection'
 
 function Select<T extends string>({
@@ -135,6 +136,54 @@ export function GeneralSection({
         <span>{t('starfield')}</span>
       </label>
       <p className="settings-note">{t('starfieldLightNote')}</p>
+      <label className="settings-row check">
+        <input
+          type="checkbox"
+          checked={settings.appearance.pet}
+          onChange={(e) => save({ appearance: { pet: e.target.checked } })}
+        />
+        <span>{t('pet')}</span>
+      </label>
+      <div
+        className="settings-row coat-pick"
+        role="radiogroup"
+        aria-label={t('petCoat')}
+        aria-disabled={!settings.appearance.pet}
+      >
+        <span className="settings-label">{t('petCoat')}</span>
+        <span className="coat-swatches">
+          {PET_COATS.map((coat) => (
+            <label
+              key={coat}
+              className={`coat-swatch${settings.appearance.petCoat === coat ? ' on' : ''}`}
+            >
+              <input
+                type="radio"
+                name="pet-coat"
+                value={coat}
+                checked={settings.appearance.petCoat === coat}
+                disabled={!settings.appearance.pet}
+                onChange={() => save({ appearance: { petCoat: coat } })}
+              />
+              <span className={`pet-sprite pet-${coat}`} aria-hidden="true">
+                <svg width="36" height="30" viewBox="0 0 48 40" shapeRendering="crispEdges">
+                  {petPixels('idle').map((p) => (
+                    <rect
+                      key={`${p.x}-${p.y}`}
+                      className={`px-${p.ch}`}
+                      x={p.x * 4}
+                      y={p.y * 4}
+                      width="4"
+                      height="4"
+                    />
+                  ))}
+                </svg>
+              </span>
+              {t(coat === 'purple' ? 'petCoatPurple' : 'petCoatBlack')}
+            </label>
+          ))}
+        </span>
+      </div>
 
       <GitSection host={host} api={api} />
     </div>

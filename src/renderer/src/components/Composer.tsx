@@ -4,6 +4,10 @@ import { folderName } from '../../../shared/paths'
 import type { QueuedPrompt, SessionView } from '../../../shared/types'
 import { Icon } from './Icon'
 import { PillMenu } from './PillMenu'
+import { useFullAccessGuard, withDanger } from './use-full-access-guard'
+import { Pet } from './Pet'
+import type { PetCoat } from '../pet'
+import { usePetMood } from '../use-pet-mood'
 import { QueueList } from './QueueList'
 import { QuotaRing, QuotaBanner } from './QuotaHint'
 import { SlashMenu } from './SlashMenu'
@@ -55,7 +59,8 @@ export function Composer({
   worktreeCleaned = false,
   usage,
   imagesAllowed = true,
-  onOpenUsage
+  onOpenUsage,
+  pet
 }: {
   view: SessionView
   sessionId: string
@@ -71,6 +76,8 @@ export function Composer({
   imagesAllowed?: boolean
   /** The quota popover's "View all": open the usage page in settings. */
   onOpenUsage?: () => void
+  /** The desk pet above the input (Settings › General › Appearance). */
+  pet?: { enabled: boolean; coat: PetCoat }
 }): React.JSX.Element {
   // Unsent text is kept per session, so switching sessions (or restarting) doesn't lose it.
   const [text, setText] = useState(() => readDraft(sessionId))
@@ -114,6 +121,7 @@ export function Composer({
     o && optionName(o.id, o.currentValue, o.options.find((x) => x.value === o.currentValue)?.name)
   const localized = (o: NonNullable<typeof mode>): NonNullable<typeof mode>['options'] =>
     o.options.map((x) => ({ ...x, name: optionName(o.id, x.value, x.name) }))
+  const { guard, dialog: fullAccessDialog } = useFullAccessGuard()
   const setConfig =
     (id: string) =>
     (value: string): void =>
@@ -215,6 +223,7 @@ export function Composer({
   const showStop = running && empty
 
   const modelName = model?.options.find((x) => x.value === model.currentValue)?.name
+  const petMoodNow = usePetMood(view, usage, modelName)
 
   return (
     <div
@@ -366,9 +375,9 @@ export function Composer({
               ? [
                   {
                     id: 'mode',
-                    options: localized(mode),
+                    options: withDanger(localized(mode)),
                     current: mode.currentValue,
-                    onPick: setConfig('mode')
+                    onPick: guard(setConfig('mode'))
                   }
                 ]
               : []
@@ -450,6 +459,8 @@ export function Composer({
           </button>
         )}
       </div>
+      {pet?.enabled && <Pet mood={petMoodNow} coat={pet.coat} />}
+      {fullAccessDialog}
     </div>
   )
 }

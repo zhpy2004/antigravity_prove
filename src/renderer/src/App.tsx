@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import type { AgyApi } from '../../shared/ipc-contract'
+import { FULL_ACCESS } from '../../shared/full-access'
 import { folderName } from '../../shared/paths'
 import type { ConfigOption, SessionSummary } from '../../shared/types'
 import { Chat } from './components/Chat'
@@ -20,6 +21,16 @@ import { Starfield } from './components/Starfield'
 import { SettingsPage, type SettingsSection } from './settings/SettingsPage'
 
 const NO_QUEUE: never[] = []
+
+/**
+ * The welcome screen shows open sessions' option lists, but a new session never starts in full
+ * access: show the ordinary default there instead of another session's dangerous state.
+ */
+function asNewSessionDefaults(options: ConfigOption[] | undefined): ConfigOption[] | undefined {
+  return options?.map((o) =>
+    o.id === 'mode' && o.currentValue === FULL_ACCESS ? { ...o, currentValue: 'default' } : o
+  )
+}
 
 /** Per-viewer layout preference; storage may be unavailable, so never let it throw. */
 function usePersistentFlag(key: string, initial: boolean): [boolean, (v: boolean) => void] {
@@ -107,12 +118,14 @@ function Shell({ api, host }: { api: AgyApi; host: HostState }): React.JSX.Eleme
   const [cachedOptions] = useState<ConfigOption[]>(() => {
     try {
       const v = JSON.parse(localStorage.getItem('agy.configOptions') ?? '[]')
-      return Array.isArray(v) ? v : []
+      return Array.isArray(v) ? (asNewSessionDefaults(v) ?? []) : []
     } catch {
       return []
     }
   })
-  const liveOptions = Object.values(s.views).find((v) => v.configOptions.length)?.configOptions
+  const liveOptions = asNewSessionDefaults(
+    Object.values(s.views).find((v) => v.configOptions.length)?.configOptions
+  )
   // The newest slash-command list any open session received, kept for the welcome screen.
   const liveCommands = Object.values(s.views).find((v) => v.commands.length)?.commands
   const { updateSettings: saveSettings, settings: hostSettings } = host
@@ -309,6 +322,10 @@ function Shell({ api, host }: { api: AgyApi; host: HostState }): React.JSX.Eleme
                     usage={host.cli.usage}
                     onOpenUsage={onOpenUsage}
                     imagesAllowed={host.agent.info?.promptCapabilities.image ?? true}
+                    pet={{
+                      enabled: host.settings.appearance.pet,
+                      coat: host.settings.appearance.petCoat
+                    }}
                   />
                 </div>
               </div>

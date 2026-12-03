@@ -1,5 +1,9 @@
 import type { Tier } from './types'
 
+/** Fur of the desk pet kitten. */
+export type PetCoat = 'purple' | 'black'
+export const PET_COATS: readonly PetCoat[] = ['purple', 'black']
+
 /** The app's own preferences (userData/app-settings.json). Not agy's settings. */
 export interface AppSettings {
   lang: 'system' | 'zh' | 'en'
@@ -24,7 +28,7 @@ export interface AppSettings {
     worktreeByRepo: Record<string, { on: boolean; source?: string }>
   }
   /** Looks: the static starfield behind the stage, and the desk pet. */
-  appearance: { starfield: boolean; pet: boolean }
+  appearance: { starfield: boolean; pet: boolean; petCoat: PetCoat }
   /** Last tier agy reported, for the account page before any session is open. */
   lastTier?: Tier & { seenAt: number }
   /** Last slash-command list a session received, for the welcome screen. */
@@ -39,7 +43,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   notifications: { permission: true, ask: true, turnEnd: true },
   diff: { layout: 'unified', hideWhitespace: false, wordHighlight: true, paneWidth: 560 },
   git: { branchPrefix: 'agy', worktreeRoot: null, worktreeByRepo: {} },
-  appearance: { starfield: true, pet: true }
+  appearance: { starfield: true, pet: true, petCoat: 'purple' }
 }
 
 const oneOf = <T extends string>(v: unknown, allowed: readonly T[], dflt: T): T =>
@@ -110,7 +114,8 @@ export function normalizeSettings(raw: unknown): AppSettings {
     },
     appearance: {
       starfield: bool(ap.starfield, d.appearance.starfield),
-      pet: bool(ap.pet, d.appearance.pet)
+      pet: bool(ap.pet, d.appearance.pet),
+      petCoat: oneOf(ap.petCoat, PET_COATS, d.appearance.petCoat)
     },
     ...(isTier(r.lastTier) ? { lastTier: r.lastTier } : {}),
     ...(Array.isArray(r.lastCommands)

@@ -1,0 +1,325 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>小宠物与两处改动 · 设计稿</title>
+<style>
+/* Tokens copied from src/renderer/src/styles.css (dark, then light). */
+.dark{--bg:#06050e;--bg-2:#0f0a2a;--surface:rgba(255,255,255,.03);--surface-2:rgba(255,255,255,.06);--border:rgba(165,150,255,.14);--border-strong:rgba(165,150,255,.28);--text:#ebe8fa;--muted:#9490b3;--faint:#757095;--acc:#9a86ff;--accent-strong:#7357ff;--danger:#ff6b6b;--ok:#3ecf8e;--warn:#f5b94b;--pop:#141029}
+.light{--bg:#f1effa;--bg-2:#e4e0f6;--surface:rgba(255,255,255,.6);--surface-2:rgba(90,68,240,.06);--border:rgba(80,60,160,.15);--border-strong:rgba(80,60,160,.3);--text:#1c1840;--muted:#635f87;--faint:#7a76a0;--acc:#5a44f0;--accent-strong:#5a44f0;--danger:#c93a3a;--ok:#1f8a5c;--warn:#a8741a;--pop:#ffffff}
+*{box-sizing:border-box}
+body{margin:0;font:14px/1.55 "Segoe UI","Microsoft YaHei UI",system-ui,sans-serif;background:#0b0918;color:#ebe8fa}
+header.page{padding:28px 32px 8px}
+header.page h1{margin:0 0 4px;font-size:22px}
+header.page p{margin:0;color:#9490b3}
+section.block{padding:20px 32px 8px}
+section.block>h2{font-size:17px;margin:18px 0 4px}
+section.block>p.lead{margin:0 0 14px;color:#9490b3;max-width:880px}
+.themes{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.theme{background:radial-gradient(120% 90% at 20% 0%,var(--bg-2),var(--bg));color:var(--text);border:1px solid var(--border);border-radius:14px;padding:18px}
+.theme>.tag{font-size:12px;color:var(--muted);margin-bottom:10px}
+.mono{font-family:"Cascadia Code",Consolas,monospace}
+/* ---------- pet ---------- */
+.pets{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px}
+.cell{border:1px solid var(--border);background:var(--surface);border-radius:12px;padding:46px 10px 10px;position:relative;min-height:150px}
+.cell.pick{outline:2px dashed var(--border-strong);outline-offset:-2px}
+.cell .name{position:absolute;left:10px;bottom:8px;font-size:12px;color:var(--muted)}
+.cell .name b{color:var(--text);font-weight:600}
+.stage{position:relative;height:64px}
+.composer-edge{position:absolute;left:0;right:0;bottom:0;height:14px;border:1px solid var(--border-strong);border-bottom:0;border-radius:10px 10px 0 0;background:var(--surface-2)}
+.pet{position:absolute;right:10px;bottom:13px;display:flex;align-items:flex-end;gap:6px;animation:bob 2.4s ease-in-out infinite}
+.pet svg{filter:drop-shadow(0 0 8px color-mix(in srgb,var(--acc) 50%,transparent))}
+.bubble{font-size:11.5px;line-height:1;padding:5px 8px;border-radius:9px 9px 2px 9px;background:var(--pop);border:1px solid var(--border-strong);color:var(--text);white-space:nowrap;margin-bottom:26px}
+.bubble.warn{border-color:color-mix(in srgb,var(--warn) 60%,transparent)}
+.bubble.err{border-color:color-mix(in srgb,var(--danger) 60%,transparent);color:var(--danger)}
+.dots::after{content:"";animation:dots 1.2s steps(4) infinite}
+.pet.error-b svg{filter:saturate(.45) drop-shadow(0 0 6px color-mix(in srgb,var(--danger) 45%,transparent))}
+.pet.error-a,.pet.error-b{animation:shake .5s ease-in-out 2,bob 2.4s ease-in-out 1s infinite}
+.pet.wait-b{animation:tilt 2.4s ease-in-out infinite}
+.blink{animation:blink 1s steps(2) infinite}
+@keyframes bob{50%{transform:translateY(-3px)}}
+@keyframes tilt{0%,100%{transform:rotate(0)}50%{transform:rotate(-7deg) translateY(-2px)}}
+@keyframes shake{25%{transform:translateX(-3px)}75%{transform:translateX(3px)}}
+@keyframes blink{50%{opacity:.15}}
+@keyframes dots{0%{content:""}25%{content:"."}50%{content:".."}75%{content:"..."}}
+@media (prefers-reduced-motion:reduce){*{animation:none!important}}
+.stack{display:grid;gap:16px;margin-top:16px}
+.coat{display:grid;grid-template-columns:70px repeat(5,minmax(0,1fr));gap:10px;align-items:stretch;margin-bottom:10px}
+.coat>.cname{font-size:13px;color:var(--muted);align-self:center}
+.coat .cell{min-height:118px;padding-top:40px}
+.zoomed{margin-top:4px}
+.zoomrow{display:flex;flex-wrap:wrap;gap:22px}
+.zoomrow figure{margin:0;text-align:center;font-size:12px;color:var(--muted)}
+.zoomrow svg{width:144px;height:120px;filter:drop-shadow(0 0 10px color-mix(in srgb,var(--acc) 45%,transparent))}
+.dark .pet.coat-black svg{filter:drop-shadow(1px 0 0 #b9adf0) drop-shadow(-1px 0 0 #b9adf0) drop-shadow(0 1px 0 #b9adf0) drop-shadow(0 -1px 0 #b9adf0) drop-shadow(0 0 8px color-mix(in srgb,var(--acc) 50%,transparent))}
+.set{max-width:460px;border:1px solid var(--border);border-radius:12px;background:var(--surface);padding:12px 16px}
+.set-h{font-size:12px;color:var(--muted);margin-bottom:6px}
+.set-row{display:flex;align-items:center;gap:8px;padding:6px 0;font-size:13.5px}
+.set-lbl{min-width:44px}
+.sw{display:inline-flex;align-items:center;gap:6px;padding:4px 12px 4px 6px;border-radius:10px;border:1px solid var(--border-strong);color:var(--muted);cursor:pointer}
+.sw.on{border-color:var(--acc);color:var(--text);background:var(--surface-2);box-shadow:0 0 0 1px var(--acc) inset}
+.tail{transform-box:fill-box;transform-origin:0% 100%}
+.pet.idle .tail{animation:sway 3s ease-in-out infinite}
+.pet.work .eye{animation:none}
+@keyframes sway{50%{transform:rotate(8deg)}}
+.legend{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:12.5px;color:#9490b3;margin:12px 0 0}
+.legend b{color:#ebe8fa}
+/* ---------- mode menu ---------- */
+.row{display:flex;gap:16px;flex-wrap:wrap;align-items:flex-start}
+.menu{width:300px;background:var(--pop);border:1px solid var(--border-strong);border-radius:12px;padding:6px;box-shadow:0 12px 32px rgba(0,0,0,.35)}
+.mi{display:grid;grid-template-columns:18px 1fr auto;gap:2px 8px;padding:7px 9px;border-radius:8px;align-items:start}
+.mi:hover,.mi.on{background:var(--surface-2)}
+.mi .ck{color:var(--acc);font-size:13px;line-height:20px}
+.mi .t{font-weight:600}
+.mi .d{grid-column:2/4;font-size:12px;color:var(--muted)}
+.mi .k{font-size:11px;color:var(--faint)}
+.mi.danger .t{color:var(--danger)}
+.sep{height:1px;background:var(--border);margin:4px 6px}
+.pillbar{display:flex;gap:8px;align-items:center;margin-top:12px;padding:8px 10px;border:1px solid var(--border-strong);border-radius:12px;background:var(--surface)}
+.pill{font-size:12px;padding:3px 9px;border-radius:999px;border:1px solid var(--border-strong);color:var(--muted)}
+.pill.bypass{color:var(--danger);border-color:color-mix(in srgb,var(--danger) 55%,transparent);background:color-mix(in srgb,var(--danger) 10%,transparent)}
+.pill.auto{color:var(--warn);border-color:color-mix(in srgb,var(--warn) 55%,transparent)}
+.dialog{width:380px;background:var(--pop);border:1px solid var(--border-strong);border-radius:14px;padding:18px;box-shadow:0 18px 40px rgba(0,0,0,.4)}
+.dialog h3{margin:0 0 8px;font-size:15px;color:var(--danger)}
+.dialog ul{margin:6px 0 12px;padding-left:18px;color:var(--muted);font-size:12.5px}
+.dialog label{font-size:12.5px;color:var(--muted);display:flex;gap:6px;align-items:center}
+.btns{display:flex;justify-content:flex-end;gap:8px;margin-top:14px}
+.btn{font:inherit;font-size:13px;padding:6px 14px;border-radius:8px;border:1px solid var(--border-strong);background:transparent;color:var(--text)}
+.btn.red{background:var(--danger);border-color:var(--danger);color:#fff}
+.autoline{margin-top:12px;font-size:12.5px;color:var(--muted);border-left:2px solid var(--danger);padding:4px 10px}
+/* ---------- context card ---------- */
+.ctx{width:300px;border:1px solid var(--border);border-radius:12px;background:var(--surface);padding:12px 14px}
+.ctx h4{margin:0 0 8px;font-size:14px}
+.bar{display:flex;height:8px;border-radius:5px;overflow:hidden;gap:1px;background:repeating-linear-gradient(135deg,var(--surface-2) 0 4px,transparent 4px 8px)}
+.bar span{display:block}
+.ctx ul{list-style:none;margin:10px 0 6px;padding:0;font-size:13px}
+.ctx li{display:grid;grid-template-columns:12px 1fr auto;gap:8px;align-items:center;padding:2px 0}
+.ctx .dot{width:9px;height:9px;border-radius:50%}
+.ctx .num{color:var(--muted);font-variant-numeric:tabular-nums}
+.ctx .foot{font-size:12.5px;color:var(--muted);margin-top:4px}
+.ctx .foot b{color:var(--text);font-weight:600}
+.cap{font-size:12px;color:var(--muted);margin-bottom:6px}
+.cap.new{color:var(--acc)}
+.tip{position:relative;display:inline-block;margin-left:4px;font-size:11px;padding:2px 6px;border-radius:6px;background:var(--pop);border:1px solid var(--border-strong);color:var(--text)}
+table.rules{border-collapse:collapse;font-size:13px;margin-top:10px}
+table.rules td,table.rules th{border:1px solid rgba(165,150,255,.2);padding:4px 10px;text-align:left}
+table.rules th{color:#9490b3;font-weight:600}
+.q{background:rgba(154,134,255,.1);border:1px solid rgba(154,134,255,.3);border-radius:10px;padding:10px 14px;margin:14px 0 6px;max-width:880px}
+.q b{color:#c9bdff}
+footer{padding:20px 32px 40px;color:#757095;font-size:12px}
+</style>
+</head>
+<body>
+<header class="page">
+  <h1>小宠物（第 3 段）+ 试用反馈两处改动 · 设计稿</h1>
+  <p>2026-12-02 · 对齐用，确认后才写实现。三部分：① 宠物五个状态 ② 完全权限模式 ③ 上下文数字改用 K / M。</p>
+</header>
+
+<!-- =============== 1. PET =============== -->
+<section class="block">
+  <h2>① 小宠物：小猫版</h2>
+  <p class="lead">换成坐着的小猫，48×40 像素（12×10 格、每格 4px），比原来的机器人宽一格，留给尾巴。五个状态沿用你选的方向：<b>等待 = B</b>（眼睛瞪圆、歪头），<b>出错 = A</b>（&gt; &lt; 眼、冒汗）；小猫没有天线，原来"天线变红"去掉，靠气泡的红边和抖一下表示出错。尾巴在待机时慢慢摆，完成时竖起来、眯眼笑（ω 嘴）。下面三种毛色请挑一个；系统"减少动态效果"打开时所有动画停掉。</p>
+  <div class="theme dark zoomed"><div class="tag">放大 3 倍看细节（紫猫）</div><div class="zoomrow" data-zoom></div></div>
+  <div class="stack">
+    <div class="theme dark"><div class="tag">深色 · 实际大小</div><div data-coats></div></div>
+    <div class="theme light"><div class="tag">浅色 · 实际大小</div><div data-coats></div></div>
+  </div>
+  <div class="legend">
+    <span><b>待机</b>：没在跑；回合结束 4 秒后回到这里</span>
+    <span><b>工作</b>：agy 正在跑，眯眼专心，气泡"处理中…"</span>
+    <span><b>等待</b>：有审批卡片或问题等你答</span>
+    <span><b>出错</b>：上一回合报错，或额度用完</span>
+    <span><b>完成</b>：回合正常结束后 4 秒内，眯眼笑、尾巴竖起</span>
+  </div>
+  <div class="q"><b>已定（12-02）</b>：紫猫、黑猫两种都做成预设，在 设置 › 通用 › 外观 里选，默认紫猫。黑猫在深色主题下带一圈淡紫描边，不然看不见。</div>
+  <h2 style="font-size:15px;margin:20px 0 8px">设置 › 通用 › 外观（新增"毛色"一行）</h2>
+  <div class="themes">
+    <div class="theme dark"><div class="tag">深色</div><div data-settings></div></div>
+    <div class="theme light"><div class="tag">浅色</div><div data-settings></div></div>
+  </div>
+  <p class="lead" style="margin-top:10px">关掉"小宠物"时"毛色"一行变灰不可选。两个色样是单选组（方向键切换），选中后输入框上的小猫立即换色，重启后保持。</p>
+</section>
+
+<!-- =============== 2. BYPASS =============== -->
+<section class="block">
+  <h2>② 完全权限（新增第五个模式）</h2>
+  <p class="lead">agy 自己只提供四个模式：默认 / 自动接受编辑 / 自动 / 计划（<span class="mono">session/new</span> 返回的 <span class="mono">mode</span> 选项），没有"跳过所有审批"。所以完全权限只能由我们这边做：<b>把 agy 切到"自动"，同时宿主对这个会话的每一个审批请求直接回"允许"</b>，不弹卡片；对话里照常留一行"已自动允许"记录。按会话记住，和其他模式一样。</p>
+  <div class="themes">
+    <div class="theme dark">
+      <div class="tag">深色 · 模式菜单（Ctrl+Shift+M）+ 首次开启确认</div>
+      <div class="row">
+        <div>
+          <div class="menu">
+            <div class="mi"><span class="ck"></span><span class="t">默认</span><span class="k">每次都问</span><span class="d">改文件、运行命令前都弹审批</span></div>
+            <div class="mi"><span class="ck"></span><span class="t">自动接受编辑</span><span class="k"></span><span class="d">改文件不问，命令还问</span></div>
+            <div class="mi"><span class="ck"></span><span class="t">自动</span><span class="k"></span><span class="d">agy 自己判断，少数仍会问</span></div>
+            <div class="mi"><span class="ck"></span><span class="t">计划</span><span class="k"></span><span class="d">只读，先出计划</span></div>
+            <div class="sep"></div>
+            <div class="mi danger on"><span class="ck">✓</span><span class="t">完全权限</span><span class="k">新</span><span class="d">所有审批自动允许，不再弹卡片</span></div>
+          </div>
+          <div class="pillbar"><span class="pill bypass">完全权限</span><span class="pill">Gemini 3 Pro · 高</span></div>
+          <div class="autoline">运行 <span class="mono">npm test</span> · 已自动允许（完全权限）</div>
+        </div>
+        <div class="dialog">
+          <h3>开启完全权限？</h3>
+          <div>这个会话里 agy 的所有操作都不再问你：</div>
+          <ul>
+            <li>改文件、删文件</li>
+            <li>运行任意命令（包括装包、git push）</li>
+            <li>宿主工具：终端、预览浏览器、建 PR、开新会话</li>
+          </ul>
+          <div style="font-size:12.5px;color:var(--muted)">只建议在你信任、有 git 兜底的文件夹里用。随时可以在模式菜单切回。</div>
+          <div style="margin-top:10px"><label><input type="checkbox"> 以后不再提示</label></div>
+          <div class="btns"><button class="btn">取消</button><button class="btn red">开启</button></div>
+        </div>
+      </div>
+    </div>
+    <div class="theme light">
+      <div class="tag">浅色 · 输入框模式按钮</div>
+      <div class="pillbar"><span class="pill">默认</span></div>
+      <div class="pillbar"><span class="pill auto">自动</span><span style="font-size:12px;color:var(--muted)">（现在：自动 / 自动接受编辑是橙色）</span></div>
+      <div class="pillbar"><span class="pill bypass">完全权限</span><span style="font-size:12px;color:var(--muted)">（新：红色，一眼看出风险最高）</span></div>
+      <div class="autoline">运行 <span class="mono">npm test</span> · 已自动允许（完全权限）</div>
+    </div>
+  </div>
+  <div class="q"><b>已定（12-02）</b>：叫"完全权限"，开启时弹确认框（勾"以后不再提示"后不再弹）。不变的：<b>问题卡片</b>（agy 问你选哪个）照样弹，那不是审批；<b>计划模式</b>和 Side Chat 的只读拦截不受影响。</div>
+</section>
+
+<!-- =============== 3. CONTEXT =============== -->
+<section class="block">
+  <h2>③ 上下文卡片：数字改用 K / M</h2>
+  <p class="lead"><b>先回答"只有 100k 对吗"：不是 100k。</b>截图里的总量 <span class="mono">1,048,576</span> 是 agy 在 <span class="mono">usage_update</span> 里直接报的 <span class="mono">size</span>（我们不估、不改），等于 2<sup>20</sup>，约 105 万 token，也就是 1M 级的窗口；测试夹具里抓到的原始包也是这个数。你截图那时只用了 17,012，所以显示 2%。</p>
+  <div class="themes">
+    <div class="theme dark">
+      <div class="tag">深色 · 现在 vs 改后</div>
+      <div class="row" data-ctx></div>
+    </div>
+    <div class="theme light">
+      <div class="tag">浅色 · 改后（鼠标悬停显示精确值）</div>
+      <div class="row" data-ctx-new></div>
+    </div>
+  </div>
+  <table class="rules">
+    <tr><th>范围</th><th>写法</th><th>例子</th></tr>
+    <tr><td>&lt; 1,000</td><td>原样</td><td class="mono">8 · 253 · 702</td></tr>
+    <tr><td>1K – 1M</td><td>一位小数，去掉 .0</td><td class="mono">2,916 → 2.9K · 13,133 → 13.1K · 17,012 → 17K</td></tr>
+    <tr><td>≥ 1M</td><td>一位小数，去掉 .0</td><td class="mono">1,031,564 → 1M · 1,048,576 → 1M · 4,560,000 → 4.6M</td></tr>
+  </table>
+  <div class="q"><b>已定（12-02）</b>：1M 以上写短的（1M）。同一个格式函数也用在：欢迎页用量卡片、设置·用量页、输入框圆环浮层里出现 token 数的地方。悬停（<span class="mono">title</span>）显示精确数字。</div>
+</section>
+
+<footer>docs/spec/pet-states.html · 颜色取自 styles.css 当前变量 · 像素格写在页面脚本里（实现时直接搬进 src/renderer/src/pet.ts）</footer>
+
+<script>
+// Kitten frames: 12 columns x 10 rows, 4px cells (48 x 40).
+// a fur · d dark fur (tail) · s stripe · l paws/muzzle · e eyes · w eye shine · c blush/inner ear
+// p nose · b sweat drop · . empty.   Tail pixels (the d's right of the body) get class "tail".
+const BASE = [
+  '.a.....a....',
+  '.ac...ca....',
+  '.aaasasaa...',
+  'aaaaaaaaa...',
+  'aweaaawea...',
+  'acaapaaca.d.',
+  '.aaaaaaa..d.',
+  '.aaaaaaa.d..',
+  '.aaaaaaad...',
+  '.llaaall....'
+]
+const edit = (patch) => BASE.map((r, i) => (patch[i] !== undefined ? patch[i] : r))
+const FRAMES = {
+  idle: BASE,
+  // focused: narrowed eyes
+  work: edit({ 4: 'aeeaaaeea...' }),
+  // wait B: big round eyes with shine (head tilt via CSS)
+  wait: edit({ 3: 'aeeaaaeea...', 4: 'aweaaawea...' }),
+  // error A: > < eyes, sweat drop, flat mouth
+  error: edit({
+    1: '.ac...ca..b.', 2: '.aaasasaa.b.',
+    3: 'aeaaaaaea...', 4: 'aaeaaaeaa...', 5: 'aeaapaaea.d.', 6: '.aaeeeaa..d.'
+  }),
+  // done: closed happy eyes, ω mouth, tail straight up
+  done: edit({
+    1: '.ac...ca..d.', 2: '.aaasasaa.d.', 3: 'aeeaaaeea.d.', 4: 'aaaaaaaaa.d.',
+    5: 'acaapaaca.d.', 6: '.aaeaeaa..d.', 7: '.aaaaaaa.d..'
+  })
+}
+const COATS = {
+  purple: { name: '紫猫', a: 'var(--acc)', d: 'color-mix(in srgb,var(--acc) 60%,#000)', s: 'color-mix(in srgb,var(--acc) 72%,#000)', l: 'color-mix(in srgb,var(--acc) 35%,#fff)', e: '#0b1020' },
+  black:  { name: '黑猫', a: '#2b2740', d: '#1a1728', s: '#2b2740', l: '#f4f2ff', e: '#f5d04b' }
+}
+const SHARED = { w: '#fff', c: '#ff8fb1', p: '#ff7aa2', b: '#8fd3ff' }
+function svg(rows, coat, w = 48, h = 40) {
+  const fill = { ...SHARED, ...COATS[coat] }
+  let body = '', tail = ''
+  rows.forEach((row, y) => [...row].forEach((ch, x) => {
+    if (ch === '.') return
+    const r = `<rect x="${x * 4}" y="${y * 4}" width="4" height="4" fill="${fill[ch]}"/>`
+    if (ch === 'd' && x >= 8) tail += r; else body += r
+  }))
+  return `<svg width="${w}" height="${h}" viewBox="0 0 48 40" shape-rendering="crispEdges" aria-hidden="true">${body}<g class="tail">${tail}</g></svg>`
+}
+const STATES = [
+  { f: 'idle', name: '待机', pet: 'idle' },
+  { f: 'work', name: '工作', bubble: '处理中<span class="dots"></span>' },
+  { f: 'wait', name: '等待（B）', bubble: '等你确认', cls: 'warn', pet: 'wait-b' },
+  { f: 'error', name: '出错（A）', bubble: '出错了', cls: 'err', pet: 'error-a' },
+  { f: 'done', name: '完成', bubble: '搞定啦' }
+]
+const cell = (st, coat) => `
+  <div class="cell">
+    <div class="stage"><div class="composer-edge"></div>
+      <div class="pet coat-${coat} ${st.pet || ''}">${st.bubble ? `<span class="bubble ${st.cls || ''}">${st.bubble}</span>` : ''}${svg(FRAMES[st.f], coat)}</div>
+    </div>
+    <div class="name"><b>${st.name}</b></div>
+  </div>`
+document.querySelectorAll('[data-coats]').forEach((host) => {
+  host.innerHTML = Object.keys(COATS).map((coat) =>
+    `<div class="coat"><div class="cname">${COATS[coat].name}</div>${STATES.map((st) => cell(st, coat)).join('')}</div>`).join('')
+})
+document.querySelectorAll('[data-settings]').forEach((host) => {
+  host.innerHTML = `
+    <div class="set">
+      <div class="set-h">外观</div>
+      <label class="set-row"><input type="checkbox" checked> 星空背景</label>
+      <label class="set-row"><input type="checkbox" checked> 小宠物</label>
+      <div class="set-row coat-pick" role="radiogroup" aria-label="毛色">
+        <span class="set-lbl">毛色</span>
+        ${Object.keys(COATS).map((coat, i) => `
+          <span class="sw${i === 0 ? ' on' : ''}" role="radio" aria-checked="${i === 0}" tabindex="${i === 0 ? 0 : -1}">
+            <span class="pet coat-${coat}" style="position:static;animation:none">${svg(FRAMES.idle, coat, 36, 30)}</span>${COATS[coat].name}
+          </span>`).join('')}
+      </div>
+    </div>`
+})
+document.querySelector('[data-zoom]').innerHTML = STATES.map((st) =>
+  `<figure>${svg(FRAMES[st.f], 'purple', 144, 120)}<figcaption>${st.name}</figcaption></figure>`).join('')
+
+// Context card: same numbers as the user's screenshot.
+const PARTS = [
+  ['你', 8, '#8b7bff'], ['Antigravity', 702, '#c9bdff'], ['工具', 2916, '#7fb0e6'],
+  ['宿主工具和问题', 253, '#f5b94b'], ['系统提示、工具定义及其他', 13133, '#8a86a3']
+]
+const USED = 17012, SIZE = 1048576, UNUSED = SIZE - USED
+const raw = (n) => n.toLocaleString('en-US')
+function short(n) {
+  if (n < 1000) return String(Math.round(n))
+  if (n < 1e6) { const k = (n / 1000).toFixed(1).replace(/\.0$/, ''); if (k !== '1000') return k + 'K' }
+  return (n / 1e6).toFixed(1).replace(/\.0$/, '') + 'M'
+}
+const pct = (n) => Math.round((n / SIZE) * 100)
+function card(f, label, isNew) {
+  const bar = PARTS.map(([, n, col]) => `<span style="flex-grow:${n};background:${col}"></span>`).join('') +
+    `<span style="flex-grow:${UNUSED}"></span>`
+  const li = PARTS.map(([name, n, col]) =>
+    `<li title="${raw(n)} tokens"><span class="dot" style="background:${col}"></span><span>${name}</span><span class="num">${f(n)} · ${pct(n)}%</span></li>`).join('') +
+    `<li title="${raw(UNUSED)} tokens"><span class="dot" style="border:1px dashed var(--faint)"></span><span>未使用</span><span class="num">${f(UNUSED)} · ${pct(UNUSED)}%</span></li>`
+  return `<div><div class="cap${isNew ? ' new' : ''}">${label}</div><div class="ctx"><h4>上下文 · ${pct(USED)}%</h4><div class="bar">${bar}</div><ul>${li}</ul>
+    <div class="foot" title="${raw(USED)} / ${raw(SIZE)} tokens"><b>${f(USED)}</b> / ${f(SIZE)} tokens${isNew ? '<span class="tip mono">17,012 / 1,048,576</span>' : ''}</div></div></div>`
+}
+document.querySelector('[data-ctx]').innerHTML = card(raw, '现在', false) + card(short, '改后', true)
+document.querySelector('[data-ctx-new]').innerHTML = card(short, '改后', true)
+</script>
+</body>
+</html>

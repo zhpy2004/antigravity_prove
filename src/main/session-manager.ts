@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto'
 import type { AcpClient } from './agy/acp-client'
 import type { HostBridgeServer } from './bridge/bridge-server'
 import { SYSTEM_PROMPT_APPEND, buildAgyhostServer } from './bridge/system-prompt'
+import { FULL_ACCESS, FULL_ACCESS_BASE_MODE, withFullAccess } from './full-access'
 import { outcomeFor, permissionKey, routePermission } from './permissions'
 import type { PromptQueue } from './queue'
 import { toPromptBlocks } from './attachments'
@@ -98,6 +99,8 @@ interface SessionState {
   hostKey: string
   running: boolean
   allow: Set<string>
+  /** Full-access mode (host-side, see full-access.ts): every permission request is allowed. */
+  fullAccess: boolean
   pendingPerms: Map<
     string,
     { params: RequestPermissionParams; resolve: (o: PermissionOutcome) => void }
@@ -142,19 +145,28 @@ export class SessionManager extends EventEmitter {
   private agentGone = false
   private loads = new Map<string, Promise<SessionInit>>() // in-flight session/load per id
   private disposed = false
-  private readonly onUpdate = (sessionId: string, update: AcpSessionUpdate): void => {
+  private readonly onUpdate = (sessionId: string, incoming: AcpSessionUpdate): void => {
+    let update = incoming
     const s = this.sessions.get(sessionId)
     if (s) {
       s.sawUpdate = true
       // The union has an open member, so read fields defensively.
-      const u = update as { sessionUpdate: string; used?: unknown; configOptions?: unknown }
+      const u = incoming as { sessionUpdate: string; used?: unknown; configOptions?: unknown }
       if (u.sessionUpdate === 'tool_call') s.turnToolCalls++
       else if (u.sessionUpdate === 'usage_update' && typeof u.used === 'number')
         s.contextUsed = u.used
-      else if (u.sessionUpdate === 'config_option_update' && Array.isArray(u.configOptions))
-        s.config = u.configOptions as ConfigOption[]
-      else if (u.sessionUpdate === 'agent_message_chunk') {
-        const text = (update as { content?: { text?: unknown } }).content?.text
+      else if (u.sessionUpdate === 'config_option_update' && Array.isArray(u.configOptions)) {
+        s.config = withFullAccess(u.configOptions as ConfigOption[], s.fullAccess)
+        update = { ...update, configOptions: s.config } as AcpSessionUpdate
+      } else if (u.sessionUpdate === 'current_mode_update') {
+        // agy echoes the `auto` we set; for a full-access session that is still full access.
+        // Any other mode means agy (or the user) moved on: full access ends.
+        const id = (update as { currentModeId?: string }).currentModeId
+        if (s.fullAccess && id === FULL_ACCESS_BASE_MODE)
+          update = { ...update, currentModeId: FULL_ACCESS } as AcpSessionUpdate
+        else if (s.fullAccess && id !== FULL_ACCESS) s.fullAccess = false
+      } else if (u.sessionUpdate === 'agent_message_chunk') {
+        const text = (incoming as { content?: { text?: unknown } }).content?.text
         if (typeof text === 'string' && QUOTA_ERROR.test(text)) s.turnQuotaError = true
       }
     }
@@ -188,14 +200,15 @@ export class SessionManager extends EventEmitter {
     try {
       const init = await this.deps.acp.newSession(cwd, [spec], SYSTEM_PROMPT_APPEND)
       this.track(init.sessionId, cwd, hostKey)
-      this.state(init.sessionId).config = init.configOptions
+      const configOptions = withFullAccess(init.configOptions, false)
+      this.state(init.sessionId).config = configOptions
       this.noteTier(init)
       try {
         this.deps.catalog?.recordOwn(init.sessionId)
       } catch {
         /* only affects whether it is listed after a restart */
       }
-      return init
+      return { ...init, configOptions }
     } catch (e) {
       this.deps.bridge.unregisterSession(hostKey)
       throw e
@@ -225,7 +238,8 @@ export class SessionManager extends EventEmitter {
         await this.deps.acp.loadSession(sessionId, cwd, [spec], SYSTEM_PROMPT_APPEND)
       )
       const tracked = this.sessions.get(sessionId)
-      if (tracked) tracked.config = init.configOptions
+      const configOptions = withFullAccess(init.configOptions, tracked?.fullAccess === true)
+      if (tracked) tracked.config = configOptions
       this.noteTier(init)
       if (prev) {
         // Only now retire the old agyhost registration.
@@ -233,7 +247,7 @@ export class SessionManager extends EventEmitter {
         this.deps.bridge.unregisterSession(prev.hostKey)
       }
       this.emitQueue(sessionId)
-      return init
+      return { ...init, configOptions }
     } catch (e) {
       this.deps.bridge.unregisterSession(hostKey)
       this.byHostKey.delete(hostKey)
@@ -269,17 +283,26 @@ export class SessionManager extends EventEmitter {
     configId: string,
     value: string
   ): Promise<ConfigOption[] | undefined> {
-    const options = await this.deps.acp.setConfigOption(sessionId, configId, value)
+    // Full access runs on agy's `auto`; the host adds the "allow everything" part.
+    const fullAccess = configId === 'mode' ? value === FULL_ACCESS : undefined
+    const agyValue = fullAccess ? FULL_ACCESS_BASE_MODE : value
+    const options = await this.deps.acp.setConfigOption(sessionId, configId, agyValue)
     const s = this.sessions.get(sessionId)
+    if (s && fullAccess !== undefined) s.fullAccess = fullAccess
+    const shown = options && withFullAccess(options, s?.fullAccess === true)
     if (s)
       s.config =
-        options ?? s.config.map((o) => (o.id === configId ? { ...o, currentValue: value } : o))
+        shown ??
+        withFullAccess(
+          s.config.map((o) => (o.id === configId ? { ...o, currentValue: agyValue } : o)),
+          s.fullAccess
+        )
     try {
       this.deps.configStore?.set(sessionId, configId, value)
     } catch {
       /* only means the choice is not restored after a reload */
     }
-    return options
+    return shown
   }
 
   /** agy reports its defaults after session/load; set the user's remembered choices again. */
@@ -291,9 +314,16 @@ export class SessionManager extends EventEmitter {
     // list, so a level the new model doesn't offer is skipped instead of refused.
     const ids = Object.keys(saved).sort((a, b) => configOrder(a) - configOrder(b))
     for (const id of ids) {
-      const value = saved[id]
+      const wanted = saved[id]
+      const fullAccess = id === 'mode' && wanted === FULL_ACCESS
+      const value = fullAccess ? FULL_ACCESS_BASE_MODE : wanted
       const o = options.find((x) => x.id === id)
-      if (!o || o.currentValue === value || !o.options.some((x) => x.value === value)) continue
+      if (!o || !o.options.some((x) => x.value === value)) continue
+      if (fullAccess) {
+        const tracked = this.sessions.get(init.sessionId)
+        if (tracked) tracked.fullAccess = true
+      }
+      if (o.currentValue === value) continue
       try {
         const next = await this.deps.acp.setConfigOption(init.sessionId, id, value)
         options = next ?? options.map((x) => (x.id === id ? { ...x, currentValue: value } : x))
@@ -466,6 +496,7 @@ export class SessionManager extends EventEmitter {
       hostKey,
       running: false,
       allow: prev?.allow ?? new Set(),
+      fullAccess: prev?.fullAccess ?? false,
       pendingPerms: new Map(),
       pendingAsks: new Map(),
       deferredAsks: new Map(),
@@ -618,8 +649,16 @@ export class SessionManager extends EventEmitter {
 
   private async onPermissionRequest(p: RequestPermissionParams): Promise<PermissionOutcome> {
     const s = this.sessions.get(p.sessionId)
-    const decision = routePermission(p, s?.allow ?? new Set())
+    const decision = routePermission(p, s?.allow ?? new Set(), s?.fullAccess === true)
     if (decision.action === 'auto') {
+      if (s?.fullAccess && routePermission(p, s.allow).action !== 'auto') {
+        // Only full access let this through (host UI tools and session-allowed tools stay
+        // silent as before). Leave a record: nothing was asked, so show what was allowed.
+        const requestKey = randomUUID()
+        this.emitHost(p.sessionId, { kind: 'permission', requestKey, params: p })
+        this.emitHost(p.sessionId, { kind: 'permission_resolved', requestKey, resolution: 'auto' })
+        return decision.outcome
+      }
       this.emitHost(p.sessionId, {
         kind: 'permission_resolved',
         requestKey: randomUUID(),

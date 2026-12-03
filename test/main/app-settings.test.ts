@@ -16,18 +16,25 @@ test('a missing file gives the defaults', () => {
     notifications: { permission: true, ask: true, turnEnd: true },
     diff: { layout: 'unified', hideWhitespace: false, wordHighlight: true, paneWidth: 560 },
     git: { branchPrefix: 'agy', worktreeRoot: null, worktreeByRepo: {} },
-    appearance: { starfield: true, pet: true }
+    appearance: { starfield: true, pet: true, petCoat: 'purple' }
   })
 })
 
 test('appearance defaults, falls back per field and merges shallowly', () => {
-  expect(normalizeSettings({}).appearance).toEqual({ starfield: true, pet: true })
+  expect(normalizeSettings({}).appearance).toEqual({
+    starfield: true,
+    pet: true,
+    petCoat: 'purple'
+  })
+  expect(normalizeSettings({ appearance: { petCoat: 'black' } }).appearance.petCoat).toBe('black')
+  expect(normalizeSettings({ appearance: { petCoat: 'orange' } }).appearance.petCoat).toBe('purple')
   expect(normalizeSettings({ appearance: { starfield: 'x' } }).appearance).toEqual({
     starfield: true,
-    pet: true
+    pet: true,
+    petCoat: 'purple'
   })
   const merged = mergeSettings(DEFAULT_SETTINGS, { appearance: { starfield: false } })
-  expect(merged.appearance).toEqual({ starfield: false, pet: true })
+  expect(merged.appearance).toEqual({ starfield: false, pet: true, petCoat: 'purple' })
 })
 
 test('patch merges nested groups field by field and survives a reopen', () => {

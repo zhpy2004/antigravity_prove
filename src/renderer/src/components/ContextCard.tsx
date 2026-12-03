@@ -2,12 +2,11 @@ import { useMemo, useState } from 'react'
 import type { AgyApi } from '../../../shared/ipc-contract'
 import { contextBreakdown } from '../../../shared/context-estimate'
 import type { ContextPart } from '../../../shared/context-estimate'
+import { formatExact, formatTokens } from '../../../shared/format'
 import type { TranscriptItem } from '../../../shared/types'
 import { Icon } from './Icon'
 import { useI18n } from '../i18n'
 import type { MessageKey } from '../i18n'
-
-const fmt = (n: number): string => n.toLocaleString('en-US')
 
 const PART_LABEL: Record<ContextPart, MessageKey> = {
   user: 'ctxUser',
@@ -74,17 +73,19 @@ export function ContextCard({
                 {breakdown.parts
                   .filter((p) => p.tokens > 0 || p.part === 'unused')
                   .map((p) => (
-                    <li key={p.part}>
+                    <li key={p.part} title={`${formatExact(p.tokens)} tokens`}>
                       <span className={`dot dot-${p.part}`} aria-hidden="true" />
                       <span className="part-name">{t(PART_LABEL[p.part])}</span>
                       <span className="part-num">
-                        {fmt(p.tokens)} · {p.pct}%
+                        {formatTokens(p.tokens)} · {p.pct}%
                       </span>
                     </li>
                   ))}
               </ul>
               <div className="context-numbers">
-                <span>{t('tokens', { used: fmt(usage.used), size: fmt(usage.size) })}</span>
+                <span title={`${formatExact(usage.used)} / ${formatExact(usage.size)} tokens`}>
+                  {t('tokens', { used: formatTokens(usage.used), size: formatTokens(usage.size) })}
+                </span>
               </div>
             </>
           ) : (

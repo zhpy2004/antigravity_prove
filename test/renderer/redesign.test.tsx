@@ -80,7 +80,7 @@ test('Context card collapses from its header', async () => {
   const head = screen.getByRole('button', { name: /Context · 1%/ })
   await userEvent.click(head)
   expect(head).toHaveAttribute('aria-expanded', 'false')
-  expect(screen.queryByText('10,676 / 1,048,576 tokens')).toBeNull()
+  expect(screen.queryByText('10.7K / 1M tokens')).toBeNull()
 })
 
 test('sidebar says it is loading until the first list arrives', async () => {

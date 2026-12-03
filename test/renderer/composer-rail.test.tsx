@@ -81,7 +81,7 @@ test('context card warns as the window fills', () => {
   const { container, rerender } = render(
     <ContextCard usage={{ used: 100, size: 1000 }} sessionId="s1" api={fakeApi()} />
   )
-  expect(screen.getByText('100 / 1,000 tokens')).toBeInTheDocument()
+  expect(screen.getByText('100 / 1K tokens')).toBeInTheDocument()
   expect(container.querySelector('.context-bar')).not.toHaveClass('warn')
   rerender(<ContextCard usage={{ used: 750, size: 1000 }} sessionId="s1" api={fakeApi()} />)
   expect(container.querySelector('.context-bar')).toHaveClass('warn')
@@ -102,7 +102,7 @@ test('the context card lists each part with tokens and percent, plus unused spac
     'You100 · 3%',
     'Antigravity200 · 5%',
     'System prompt, tool definitions and other700 · 17%',
-    'Unused3,000 · 75%'
+    'Unused3K · 75%'
   ])
   expect(container.querySelector('.context-bar .seg-unused')).toBeInTheDocument()
   expect(screen.getByText(/exact; the split is an estimate/)).toBeInTheDocument()
@@ -110,7 +110,7 @@ test('the context card lists each part with tokens and percent, plus unused spac
   expect(screen.queryByText(/exact; the split is an estimate/)).not.toBeInTheDocument()
   expect(
     Array.from(container.querySelectorAll('.context-parts li')).map((r) => r.textContent)
-  ).toEqual(['Used1,000 · 25%', 'Unused3,000 · 75%'])
+  ).toEqual(['Used1K · 25%', 'Unused3K · 75%'])
 })
 
 test('a collapsed context card does not scan the transcript', async () => {

@@ -20,12 +20,14 @@ export type PermissionDecision = { action: 'auto'; outcome: PermissionOutcome } 
 
 export function routePermission(
   p: RequestPermissionParams,
-  sessionAllow: ReadonlySet<string>
+  sessionAllow: ReadonlySet<string>,
+  /** Full-access mode: allow everything that offers an allow option. */
+  fullAccess = false
 ): PermissionDecision {
   const allow = p.options.find((o) => o.kind === 'allow_once')
   if (!allow) return { action: 'ask' }
   const name = p.toolCall.name ?? ''
-  if (AUTO_ALLOW_TOOLS.has(name) || sessionAllow.has(permissionKey(p.toolCall))) {
+  if (fullAccess || AUTO_ALLOW_TOOLS.has(name) || sessionAllow.has(permissionKey(p.toolCall))) {
     return {
       action: 'auto',
       outcome: { outcome: { outcome: 'selected', optionId: allow.optionId } }

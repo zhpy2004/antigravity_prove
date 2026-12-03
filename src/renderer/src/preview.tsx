@@ -28,10 +28,19 @@ import cliHooks from '../../../test/fixtures/agy-cli/hooks.json'
 import cliSkills from '../../../test/fixtures/agy-cli/skills.json'
 import type { AgyCliCommand } from '../../shared/agy-cli-data'
 import type { AppSettings } from '../../shared/app-settings'
+import { I18nProvider } from './I18nProvider'
+import { Pet } from './components/Pet'
+import type { PetMood } from './pet'
 import type { UsageEntry } from '../../shared/usage-summary'
 import type { UsageSnapshot } from '../../shared/usage-snapshot'
 
 const params = new URLSearchParams(location.search)
+// The host adds the full-access mode to agy's list (src/main/full-access.ts): show it here too.
+const previewOptions = sessionNew.configOptions.map((o) =>
+  o.id === 'mode'
+    ? { ...o, options: [...o.options, { value: 'full-access', name: 'Full access' }] }
+    : o
+)
 const view = params.get('view') ?? 'running'
 const SID = 'preview-1'
 let listeners: ((e: ManagerEvent) => void)[] = []
@@ -195,14 +204,14 @@ const api: AgyApi = {
     }
     return {
       sessionId: id,
-      configOptions: sessionNew.configOptions,
+      configOptions: previewOptions,
       tierName: 'Antigravity Starter Quota'
     } as SessionInit
   },
   async newSession() {
     return {
       sessionId: 'new-1',
-      configOptions: sessionNew.configOptions,
+      configOptions: previewOptions,
       tierName: 'Antigravity Starter Quota'
     } as SessionInit
   },
@@ -429,7 +438,40 @@ const api: AgyApi = {
   }
 }
 
-createRoot(document.getElementById('root')!).render(<App api={api} />)
+if (params.get('page') === 'pet') {
+  // ?page=pet[&scheme=...]: every pet pose in both coats, sitting on composer-shaped boxes, so the
+  // real CSS (position, animation, bubble) can be screenshotted without driving a session.
+  const MOODS: PetMood[] = ['idle', 'work', 'wait', 'error', 'done']
+  createRoot(document.getElementById('root')!).render(
+    <I18nProvider initial={params.get('lang') === 'zh' ? 'zh' : 'en'}>
+      <div
+        style={{
+          padding: 24,
+          display: 'grid',
+          gap: 8,
+          background: 'var(--bg)',
+          minHeight: '100vh'
+        }}
+      >
+        {(['purple', 'black'] as const).map((coat) => (
+          <div
+            key={coat}
+            style={{ display: 'flex', flexWrap: 'wrap', gap: '48px 16px', paddingTop: 48 }}
+          >
+            {MOODS.map((mood) => (
+              <div key={mood} className="composer" style={{ width: 640, height: 56 }}>
+                <span style={{ padding: 12, color: 'var(--muted)', fontSize: 12 }}>
+                  {coat} · {mood}
+                </span>
+                <Pet mood={mood} coat={coat} />
+              </div>
+            ))}
+          </div>
+        ))}
+      </div>
+    </I18nProvider>
+  )
+} else createRoot(document.getElementById('root')!).render(<App api={api} />)
 
 if (params.get('page') === 'settings') {
   // ?page=settings[&section=usage]: open the settings page the way a user would (sidebar gear,

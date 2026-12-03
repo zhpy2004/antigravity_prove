@@ -5,6 +5,7 @@ import { folderName, normalizeCwd } from '../../../shared/paths'
 import type { ConfigOption, SessionInit, SessionSummary } from '../../../shared/types'
 import { Icon } from './Icon'
 import { PillMenu } from './PillMenu'
+import { useFullAccessGuard, withDanger } from './use-full-access-guard'
 import { QuotaBanner } from './QuotaHint'
 import { UsageOverview } from './UsageOverview'
 import { SlashMenu } from './SlashMenu'
@@ -206,6 +207,7 @@ export function Welcome({
   }
   const localized = (o: ConfigOption): ConfigOption['options'] =>
     o.options.map((x) => ({ ...x, name: optionName(o.id, x.value, x.name) }))
+  const { guard, dialog: fullAccessDialog } = useFullAccessGuard()
   const pick =
     (id: string) =>
     (value: string): void => {
@@ -478,9 +480,9 @@ export function Welcome({
                 groups={[
                   {
                     id: 'mode',
-                    options: localized(mode),
+                    options: withDanger(localized(mode)),
                     current: valueOf('mode'),
-                    onPick: pick('mode')
+                    onPick: guard(pick('mode'))
                   }
                 ]}
               >
@@ -542,6 +544,7 @@ export function Welcome({
           </div>
         </div>
       </div>
+      {fullAccessDialog}
     </div>
   )
 }
