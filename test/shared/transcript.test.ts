@@ -207,6 +207,69 @@ test('turn_error stops running and shows the error as a notice', () => {
   expect(v.items.at(-1)).toMatchObject({ type: 'notice', text: 'Error: Internal error' })
 })
 
+describe('reload events', () => {
+  const freeze = <T>(o: T): T => {
+    if (o && typeof o === 'object') {
+      Object.values(o).forEach(freeze)
+      Object.freeze(o)
+    }
+    return o
+  }
+  const CONFIG = [
+    { id: 'model', name: 'Model', currentValue: 'a', options: [{ value: 'a', name: 'A' }] }
+  ] as SessionView['configOptions']
+  const NEW_CONFIG = [
+    { id: 'model', name: 'Model', currentValue: 'b', options: [{ value: 'b', name: 'B' }] }
+  ] as SessionView['configOptions']
+  const filled = (): SessionView => {
+    let v = emptyView('s', {
+      cwd: 'C:/p',
+      title: 'T',
+      tierName: 'Pro',
+      configOptions: CONFIG,
+      source: 'app'
+    })
+    v = applyHostEvent(v, { kind: 'turn_start', text: 'hi' })
+    v = applyUpdate(v, chunk('hello'))
+    v = applyHostEvent(v, { kind: 'plan', steps: [{ content: 'x', status: 'completed' }] })
+    v = applyHostEvent(v, { kind: 'turn_end', result: { stopReason: 'end_turn' } })
+    return freeze(v)
+  }
+
+  test('reload start clears items but keeps cwd, title and config', () => {
+    const v = applyHostEvent(filled(), { kind: 'reload', phase: 'start' })
+    expect(v).toEqual({
+      ...emptyView('s', {
+        cwd: 'C:/p',
+        title: 'T',
+        tierName: 'Pro',
+        configOptions: CONFIG,
+        source: 'app'
+      }),
+      loading: true,
+      applying: true
+    })
+  })
+
+  test('reload done clears applying and sets config', () => {
+    let v = freeze(applyHostEvent(filled(), { kind: 'reload', phase: 'start' }))
+    v = applyUpdate(v, chunk('replayed'))
+    v = applyHostEvent(freeze(v), { kind: 'reload', phase: 'done', configOptions: NEW_CONFIG })
+    expect(v.loading).toBe(false)
+    expect(v.applying).toBe(false)
+    expect(v.configOptions).toEqual(NEW_CONFIG)
+    expect(v.items).toHaveLength(1)
+  })
+
+  test('reload failed adds an error notice', () => {
+    const v0 = freeze(applyHostEvent(filled(), { kind: 'reload', phase: 'start' }))
+    const v = applyHostEvent(v0, { kind: 'reload', phase: 'failed', message: 'load refused' })
+    expect(v.loading).toBe(false)
+    expect(v.applying).toBe(false)
+    expect(v.items.at(-1)).toMatchObject({ type: 'notice', text: 'Error: load refused' })
+  })
+})
+
 test('turn_start clears the previous turn plan', () => {
   let v = applyHostEvent(emptyView('s'), {
     kind: 'plan',

@@ -147,6 +147,10 @@ export type HostEvent =
   | { kind: 'permission_resolved'; requestKey: string; resolution: PermissionResolution }
   | { kind: 'agent_exit'; code: number | null }
   | { kind: 'turn_error'; message: string } // session/prompt failed with an RPC error (agent still alive)
+  /** The session is reloaded so agy gets the new plugin features (start → done | failed). */
+  | { kind: 'reload'; phase: 'start' }
+  | { kind: 'reload'; phase: 'done'; configOptions: ConfigOption[] }
+  | { kind: 'reload'; phase: 'failed'; message: string }
 
 export interface ToolItem {
   type: 'tool'
@@ -204,6 +208,8 @@ export interface SessionView {
   exited: boolean
   /** session/load in flight: agy is still replaying history into this view. */
   loading?: boolean
+  /** Reloading to apply changed plugin features (set with `loading`). */
+  applying?: boolean
   /** session/load was refused because the session's worktree was cleaned up. */
   worktreeGone?: boolean
   source?: 'desktop' | 'app'

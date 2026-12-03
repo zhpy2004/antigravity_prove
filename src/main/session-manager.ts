@@ -126,6 +126,8 @@ interface SessionState {
   turnQuotaError: boolean
   /** Plugin features on for this session (`<pluginId>.<featureId>` → on); what agy was given. */
   features: Record<string, boolean>
+  /** Features changed while busy: reload at turn end, before the queue continues. */
+  reloadPending: boolean
 }
 
 const RECAP_MAX = 300
@@ -149,6 +151,8 @@ export class SessionManager extends EventEmitter {
   private byHostKey = new Map<string, string>() // hostKey → sessionId
   private agentGone = false
   private loads = new Map<string, Promise<SessionInit>>() // in-flight session/load per id
+  /** Sessions being reloaded for changed features: messages sent meanwhile are queued. */
+  private reloading = new Set<string>()
   private disposed = false
   private readonly onUpdate = (sessionId: string, incoming: AcpSessionUpdate): void => {
     let update = incoming
@@ -266,6 +270,22 @@ export class SessionManager extends EventEmitter {
     }
   }
 
+  /**
+   * Reload so agy gets the session's current plugin features (store them first). Busy (turn
+   * running, approval or ask open): remembered and done at turn end, before the queue
+   * continues → 'deferred'. Otherwise reloads now → 'reloaded'; rejects if the load fails.
+   */
+  async reloadSession(sessionId: string): Promise<'reloaded' | 'deferred'> {
+    const r = await this.reloadWhenIdle(sessionId)
+    if (r === 'reloaded') this.continueAfterReload(sessionId, null, true)
+    return r
+  }
+
+  /** Ids of all loaded sessions. */
+  loadedIds(): string[] {
+    return [...this.sessions.keys()]
+  }
+
   /** The folders of all loaded sessions. */
   loadedCwds(): string[] {
     return [...this.sessions.values()].map((x) => x.cwd)
@@ -347,9 +367,10 @@ export class SessionManager extends EventEmitter {
 
   send(sessionId: string, text: string, attachments?: Attachment[]): 'sent' | 'queued' {
     const s = this.state(sessionId)
-    if (s.running || this.agentGone) {
+    if (s.running || this.agentGone || this.reloading.has(sessionId)) {
       // Never forward to agy while running: it would queue silently and we'd lose control.
       // With agy gone the prompt would fail at once; keep the text until Restart.
+      // While reloading, it goes out after the reload (with the new features).
       this.deps.queue.enqueue(sessionId, text, attachments)
       this.emitQueue(sessionId)
       return 'queued'
@@ -375,6 +396,10 @@ export class SessionManager extends EventEmitter {
     if (s.running) {
       s.sendNowId = queueId
       this.cancel(sessionId)
+      return
+    }
+    if (this.reloading.has(sessionId)) {
+      s.sendNowId = queueId // sent once the reload is done
       return
     }
     this.sendQueued(s, queueId)
@@ -547,7 +572,8 @@ export class SessionManager extends EventEmitter {
       fullAccess: prev?.fullAccess ?? false,
       pendingPerms: new Map(),
       pendingAsks: new Map(),
-      deferredAsks: new Map(),
+      // Deferred asks are answered by a new message, so they stay answerable across a load.
+      deferredAsks: prev?.deferredAsks ?? new Map(),
       sendNowId: null,
       cancelRequested: false,
       fromQueue: null,
@@ -556,7 +582,8 @@ export class SessionManager extends EventEmitter {
       turnStartedAt: 0,
       turnToolCalls: 0,
       turnQuotaError: false,
-      features
+      features,
+      reloadPending: false
     })
     this.byHostKey.set(hostKey, sessionId)
   }
@@ -676,17 +703,88 @@ export class SessionManager extends EventEmitter {
     if (this.sessions.get(s.sessionId) !== s) return // reloaded meanwhile
     const nowId = s.sendNowId
     s.sendNowId = null
+    // After an interrupt the user is in control: don't auto-continue the queue. That also
+    // holds when Esc raced a turn that agy finished normally anyway.
+    const mayContinue = result.stopReason === 'end_turn' && !s.cancelRequested
+    if (s.reloadPending) {
+      // Features changed during the turn: reload first, so the next message uses them.
+      s.reloadPending = false
+      const { sessionId } = s
+      this.reloadWhenIdle(sessionId).then(
+        (r) => {
+          if (r === 'reloaded') this.continueAfterReload(sessionId, nowId, mayContinue)
+        },
+        () => {
+          /* reported as reload/failed; the queue waits for the user */
+        }
+      )
+      return
+    }
+    this.continueQueue(s, nowId, mayContinue)
+  }
+
+  /** Send-now item first; otherwise the next queued message if allowed. */
+  private continueQueue(s: SessionState, nowId: string | null, mayContinue: boolean): void {
     if (nowId) {
       this.sendQueued(s, nowId)
       return
     }
-    // After an interrupt the user is in control: don't auto-continue the queue. That also
-    // holds when Esc raced a turn that agy finished normally anyway.
-    if (result.stopReason !== 'end_turn' || s.cancelRequested) return
+    if (!mayContinue) return
     if (this.deps.queue.list(s.sessionId).length === 0) return
     const next = this.safeQueue(s.sessionId, () => this.deps.queue.shift(s.sessionId))
     if (!next) return
     this.startTurn(s, next.text, next)
+  }
+
+  /**
+   * Reloads now unless busy (then marks it for turn end → 'deferred'). Waits out in-flight
+   * loads first: loadSession shares them, and one started earlier has the old features.
+   * On failure the stored features go back to what agy really has, and it rethrows.
+   */
+  private async reloadWhenIdle(sessionId: string): Promise<'reloaded' | 'deferred'> {
+    for (let p = this.loads.get(sessionId); p; p = this.loads.get(sessionId))
+      await p.catch(() => undefined)
+    const s = this.state(sessionId)
+    if (s.running || s.pendingPerms.size > 0 || s.pendingAsks.size > 0) {
+      s.reloadPending = true
+      return 'deferred'
+    }
+    const live = s.features
+    this.reloading.add(sessionId)
+    this.emitHost(sessionId, { kind: 'reload', phase: 'start' })
+    try {
+      const init = await this.loadSession(sessionId, s.cwd)
+      this.reloading.delete(sessionId)
+      this.emitHost(sessionId, {
+        kind: 'reload',
+        phase: 'done',
+        configOptions: init.configOptions
+      })
+      return 'reloaded'
+    } catch (e) {
+      this.reloading.delete(sessionId)
+      try {
+        // Otherwise the failed switch would silently apply on some later load.
+        this.deps.plugins?.remember(sessionId, live)
+      } catch {
+        /* the store is best effort, as in rememberFeatures */
+      }
+      const message = e instanceof Error ? e.message : String(e)
+      this.emitHost(sessionId, { kind: 'reload', phase: 'failed', message })
+      throw e
+    }
+  }
+
+  /** After a successful reload: send what waited for it, unless something else took over. */
+  private continueAfterReload(sessionId: string, nowId: string | null, mayContinue: boolean): void {
+    const s = this.sessions.get(sessionId)
+    if (!s || s.running || this.agentGone) return
+    // Another reload started meanwhile: that one continues the queue when it is done.
+    if (this.reloading.has(sessionId) || this.loads.has(sessionId)) return
+    // A send-now pressed during the reload is the newer request.
+    const pick = s.sendNowId ?? nowId
+    s.sendNowId = null
+    this.continueQueue(s, pick, mayContinue)
   }
 
   private sendQueued(s: SessionState, queueId: string): void {

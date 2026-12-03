@@ -238,5 +238,26 @@ export function applyHostEvent(v: SessionView, e: HostEvent): SessionView {
         ]
       }
     }
+    case 'reload':
+      if (e.phase === 'start') {
+        // agy replays the whole history on session/load: start from an empty transcript.
+        const { cwd, title, tierName, configOptions, source } = v
+        return {
+          ...emptyView(v.sessionId, { cwd, title, tierName, configOptions, source }),
+          loading: true,
+          applying: true
+        }
+      }
+      if (e.phase === 'done')
+        return { ...v, loading: false, applying: false, configOptions: [...e.configOptions] }
+      return {
+        ...v,
+        loading: false,
+        applying: false,
+        items: [
+          ...v.items,
+          { type: 'notice', id: nextId(v, 'notice'), text: `Error: ${e.message}` }
+        ]
+      }
   }
 }
