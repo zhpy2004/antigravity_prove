@@ -246,6 +246,16 @@ body.resizing {
 .titlebar button {
   -webkit-app-region: no-drag;
 }
+/* a plugin's title-bar item: its own content is not a drag region (buttons already opt out) */
+.titlebar-plugin {
+  -webkit-app-region: no-drag;
+  display: flex;
+  align-items: center;
+}
+/* a slot that threw (or renders nothing) leaves no gap behind */
+.titlebar-plugin:empty {
+  display: none;
+}
 .titlebar-left {
   display: flex;
   align-items: center;

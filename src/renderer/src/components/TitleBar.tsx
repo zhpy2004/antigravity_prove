@@ -1,6 +1,7 @@
 import { Icon } from './Icon'
 import { useI18n, type MessageKey } from '../i18n'
 import type { ViewMode } from '../store'
+import { SlotBoundary, usePlugins } from '../plugins/PluginProvider'
 
 const VIEWS: { mode: ViewMode; label: MessageKey; tip: MessageKey }[] = [
   { mode: 'normal', label: 'viewNormal', tip: 'viewNormalTip' },
@@ -34,6 +35,7 @@ export function TitleBar({
   running?: boolean
 }): React.JSX.Element {
   const { t, lang, setLang } = useI18n()
+  const { enabled, hostFor } = usePlugins()
   return (
     <header className="titlebar">
       <div className="titlebar-left">
@@ -71,6 +73,15 @@ export function TitleBar({
               </button>
             ))}
           </div>
+        )}
+        {enabled.map((p) =>
+          (p.slots.titlebarItems ?? []).map((Item, i) => (
+            <div className="titlebar-plugin" key={`${p.manifest.id}:${i}`}>
+              <SlotBoundary pluginId={p.manifest.id}>
+                <Item host={hostFor(p.manifest.id)} />
+              </SlotBoundary>
+            </div>
+          ))
         )}
         <button
           type="button"
