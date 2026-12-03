@@ -276,8 +276,14 @@ export class SessionManager extends EventEmitter {
    * continues → 'deferred'. Otherwise reloads now → 'reloaded'; rejects if the load fails.
    */
   async reloadSession(sessionId: string): Promise<'reloaded' | 'deferred'> {
+    // A queue already waiting on an idle session was held by the user (Esc, a failed turn or
+    // reload): a feature switch must not send it. Only messages sent during the reload go on.
+    const held = new Set(this.deps.queue.list(sessionId).map((q) => q.id))
     const r = await this.reloadWhenIdle(sessionId)
-    if (r === 'reloaded') this.continueAfterReload(sessionId, null, true)
+    if (r === 'reloaded') {
+      const head = this.deps.queue.list(sessionId)[0]
+      this.continueAfterReload(sessionId, null, head !== undefined && !held.has(head.id))
+    }
     return r
   }
 
@@ -760,6 +766,12 @@ export class SessionManager extends EventEmitter {
         phase: 'done',
         configOptions: init.configOptions
       })
+      // reload/start emptied the view and agy's replay does not bring back host cards:
+      // show the still-open "answer later" asks again.
+      for (const [askId, questions] of this.sessions.get(sessionId)?.deferredAsks ?? []) {
+        this.emitHost(sessionId, { kind: 'ask', askId, questions })
+        this.emitHost(sessionId, { kind: 'ask_deferred', askId })
+      }
       return 'reloaded'
     } catch (e) {
       this.reloading.delete(sessionId)

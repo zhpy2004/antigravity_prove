@@ -7,6 +7,7 @@ import { PluginHost } from '../../src/main/plugins/plugin-host'
 import { SessionFeatureStore } from '../../src/main/plugins/session-features'
 import { PromptQueue } from '../../src/main/queue'
 import { SessionManager, formatAskAnswers, type ManagerEvent } from '../../src/main/session-manager'
+import { applyHostEvent, emptyView } from '../../src/shared/transcript'
 import { fakeMain, resetFakeCalls } from '../fixtures/plugins/fake.main'
 import type {
   AskQuestion,
@@ -265,9 +266,52 @@ describe('reloading a session when its features change', () => {
     endTurn()
     await flush()
     await expect(manager.reloadSession(sid)).resolves.toBe('reloaded')
+    // The card comes back after the reload (the view was emptied at reload/start).
+    const tail = hostEvents().slice(hostEvents().findIndex((e) => e.kind === 'reload') + 1)
+    expect(tail).toEqual([
+      { kind: 'reload', phase: 'done', configOptions: CONFIG },
+      { kind: 'ask', askId: ask.askId, questions },
+      { kind: 'ask_deferred', askId: ask.askId }
+    ])
+    const view = hostEvents().reduce(applyHostEvent, emptyView(sid))
+    const cards = view.items.filter((i) => i.type === 'ask')
+    expect(cards).toEqual([{ type: 'ask', id: ask.askId, questions, deferred: true }])
     manager.answerAsk(sid, ask.askId, { 'Which?': 'X' })
     await flush()
     expect(promptCalls.at(-1)!.text).toBe(formatAskAnswers(questions, { 'Which?': 'X' }))
+  })
+
+  test('an idle reload does not send a queue the user held', async () => {
+    await setup()
+    const sid = await sessionThenSwitchOn()
+    manager.send(sid, 'a')
+    manager.send(sid, 'b')
+    manager.cancel(sid)
+    endTurn('cancelled')
+    await flush()
+    await expect(manager.reloadSession(sid)).resolves.toBe('reloaded')
+    await flush()
+    expect(calls).toEqual(['prompt:a', 'load'])
+    expect(queue.list(sid).map((q) => q.text)).toEqual(['b'])
+  })
+
+  test('a held queue stays held even when a message is sent during the reload', async () => {
+    await setup()
+    const sid = await sessionThenSwitchOn()
+    manager.send(sid, 'a')
+    manager.send(sid, 'b')
+    manager.cancel(sid)
+    endTurn('cancelled')
+    await flush()
+    autoLoad = false
+    const reloading = manager.reloadSession(sid)
+    await flush()
+    manager.send(sid, 'c')
+    loadCalls[0].resolve({ sessionId: sid, configOptions: CONFIG } as SessionInit)
+    await expect(reloading).resolves.toBe('reloaded')
+    await flush()
+    expect(calls).toEqual(['prompt:a', 'load'])
+    expect(queue.list(sid).map((q) => q.text)).toEqual(['b', 'c'])
   })
 
   test('failed reload reports and does not continue', async () => {
@@ -340,6 +384,22 @@ describe('reload edge cases', () => {
     expect(queue.list(sid).map((q) => q.text)).toEqual(['b'])
     // The session still works with what agy really has.
     expect(manager.send(sid, 'c')).toBe('sent')
+  })
+
+  test('after a failed pending reload, a later idle reload does not send the held queue', async () => {
+    await setup()
+    const sid = await sessionThenSwitchOn()
+    manager.send(sid, 'a')
+    manager.send(sid, 'b')
+    await manager.reloadSession(sid)
+    failNextLoad = 'load refused'
+    endTurn()
+    await flush()
+    store.set(sid, { 'fake.note': true }) // the user switches it on again
+    await expect(manager.reloadSession(sid)).resolves.toBe('reloaded')
+    await flush()
+    expect(calls).toEqual(['prompt:a', 'load', 'load'])
+    expect(queue.list(sid).map((q) => q.text)).toEqual(['b'])
   })
 
   test('loadedIds lists tracked sessions', async () => {

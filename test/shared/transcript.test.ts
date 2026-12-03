@@ -261,6 +261,28 @@ describe('reload events', () => {
     expect(v.items).toHaveLength(1)
   })
 
+  test('a re-sent ask after reload rebuilds one deferred card', () => {
+    const questions = [{ question: 'Q?', options: [{ label: 'A' }] }]
+    const resend = (v: SessionView): SessionView =>
+      [
+        { kind: 'ask', askId: 'k', questions },
+        { kind: 'ask_deferred', askId: 'k' }
+      ].reduce((acc, e) => freeze(applyHostEvent(acc, e as never)), v)
+    // Through a reload: the view is emptied, then the card comes back.
+    let v = resend(freeze(applyHostEvent(filled(), { kind: 'reload', phase: 'start' })))
+    v = freeze(applyHostEvent(v, { kind: 'reload', phase: 'done', configOptions: CONFIG }))
+    v = resend(applyHostEvent(v, { kind: 'reload', phase: 'start' }))
+    v = applyHostEvent(v, { kind: 'reload', phase: 'done', configOptions: CONFIG })
+    expect(v.items.filter((i) => i.type === 'ask')).toEqual([
+      { type: 'ask', id: 'k', questions, deferred: true }
+    ])
+    // The card already exists (no reload in between): still exactly one.
+    const twice = resend(resend(filled()))
+    expect(twice.items.filter((i) => i.type === 'ask')).toEqual([
+      { type: 'ask', id: 'k', questions, deferred: true }
+    ])
+  })
+
   test('reload failed adds an error notice', () => {
     const v0 = freeze(applyHostEvent(filled(), { kind: 'reload', phase: 'start' }))
     const v = applyHostEvent(v0, { kind: 'reload', phase: 'failed', message: 'load refused' })

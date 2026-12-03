@@ -207,6 +207,8 @@ export function applyHostEvent(v: SessionView, e: HostEvent): SessionView {
     case 'wrapup':
       return { ...v, wrapup: { recap: e.recap, actions: e.actions.map((a) => ({ ...a })) } }
     case 'ask':
+      // Re-sent after a reload for open deferred asks: keep the existing card, never a second one.
+      if (v.items.some((i) => i.type === 'ask' && i.id === e.askId)) return v
       return { ...v, items: [...v.items, { type: 'ask', id: e.askId, questions: e.questions }] }
     case 'ask_resolved':
       return patchItem(v, e.askId, 'ask', { answers: e.answers })
