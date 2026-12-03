@@ -43,7 +43,8 @@ const PATHS = {
   info: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 16v-4M12 8h.01',
   user: 'M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8z',
   activity: 'M22 12h-4l-3 9L9 3l-3 9H2',
-  external: 'M7 17 17 7M7 7h10v10'
+  external: 'M7 17 17 7M7 7h10v10',
+  puzzle: 'M10 6V4a2 2 0 1 1 4 0v2h4v4a2 2 0 1 1 0 4v6H6v-4a2 2 0 1 0 0-4V6z'
 } as const
 
 export type IconName = keyof typeof PATHS

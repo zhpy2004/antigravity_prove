@@ -87,12 +87,13 @@ test('settings nav items carry icons', async () => {
   render(<App api={fakeApi()} />)
   await userEvent.click(await screen.findByRole('button', { name: 'Settings' }))
   const tabs = screen.getAllByRole('tab')
-  expect(tabs).toHaveLength(5)
+  expect(tabs).toHaveLength(6)
   const expected: Record<string, IconName> = {
     general: 'gear',
     account: 'user',
     usage: 'gauge',
     agy: 'lock',
+    plugins: 'puzzle',
     about: 'info'
   }
   for (const tab of tabs) {

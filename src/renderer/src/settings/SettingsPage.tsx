@@ -8,14 +8,16 @@ import { AccountSection } from './AccountSection'
 import { UsageSection } from './UsageSection'
 import { AgyConfigSection } from './AgyConfigSection'
 import { AboutSection } from './AboutSection'
+import { PluginsSection } from './PluginsSection'
 
-export type SettingsSection = 'general' | 'account' | 'usage' | 'agy' | 'about'
+export type SettingsSection = 'general' | 'account' | 'usage' | 'agy' | 'plugins' | 'about'
 
 const SECTIONS: { id: SettingsSection; label: MessageKey; icon: IconName }[] = [
   { id: 'general', label: 'secGeneral', icon: 'gear' },
   { id: 'account', label: 'secAccount', icon: 'user' },
   { id: 'usage', label: 'secUsage', icon: 'gauge' },
   { id: 'agy', label: 'secAgy', icon: 'lock' },
+  { id: 'plugins', label: 'secPlugins', icon: 'puzzle' },
   { id: 'about', label: 'secAbout', icon: 'info' }
 ]
 
@@ -102,6 +104,7 @@ export function SettingsPage({
           )}
           {section === 'usage' && <UsageSection api={api} host={host} />}
           {section === 'agy' && <AgyConfigSection host={host} />}
+          {section === 'plugins' && <PluginsSection api={api} />}
           {section === 'about' && <AboutSection api={api} host={host} />}
         </div>
       </div>

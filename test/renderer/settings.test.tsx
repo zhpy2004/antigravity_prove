@@ -36,7 +36,7 @@ test('Ctrl+, opens settings and the Back button closes them', async () => {
   expect(screen.queryByRole('tablist', { name: 'Settings' })).toBeNull()
 })
 
-test('five sections; clicking one selects it', async () => {
+test('six sections; clicking one selects it', async () => {
   render(<App api={fakeApi()} />)
   await userEvent.click(screen.getByRole('button', { name: 'Settings' }))
   const tabs = within(screen.getByRole('tablist', { name: 'Settings' })).getAllByRole('tab')
@@ -45,6 +45,7 @@ test('five sections; clicking one selects it', async () => {
     'Account',
     'Usage',
     'agy settings',
+    'Plugins',
     'About'
   ])
   expect(tabs[0]).toHaveAttribute('aria-selected', 'true')

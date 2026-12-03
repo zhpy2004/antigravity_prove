@@ -104,6 +104,11 @@ export function fakeApi(): AgyApi & { [K in keyof AgyApi]: ReturnType<typeof vi.
     cancelWorktree: vi.fn(async () => {}),
     attachWorktreeSession: vi.fn(async () => {}),
     pathForFile: vi.fn((f: File) => `C:\\drop\\${f.name}`),
+    pluginList: vi.fn(async () => []),
+    setPluginEnabled: vi.fn(async () => {}),
+    pluginCall: vi.fn(async () => undefined),
+    sessionFeatures: vi.fn(async () => []),
+    setSessionFeature: vi.fn(async () => 'reloaded' as const),
     onHost: vi.fn(() => () => {})
   } as never
 }

@@ -19,6 +19,8 @@ import { useHost, type HostState } from './host-store'
 import { NARROW_RAIL_MAX, useNarrow } from './use-narrow'
 import { Starfield } from './components/Starfield'
 import { SettingsPage, type SettingsSection } from './settings/SettingsPage'
+import { PluginProvider } from './plugins/PluginProvider'
+import { rendererPlugins } from '@plugins/renderer'
 
 const NO_QUEUE: never[] = []
 
@@ -171,6 +173,12 @@ function Shell({ api, host }: { api: AgyApi; host: HostState }): React.JSX.Eleme
     .join(',')
 
   const { open, activeId, setActive } = s
+  const openPluginSettings = useCallback((): void => {
+    setSection('plugins')
+    setPage('settings')
+  }, [])
+  const activeSession = (): { sessionId: string; cwd?: string } | null =>
+    view ? { sessionId: view.sessionId, cwd: view.cwd } : null
   const onOpenUsage = (): void => {
     setSection('usage')
     setPage('settings')
@@ -220,167 +228,174 @@ function Shell({ api, host }: { api: AgyApi; host: HostState }): React.JSX.Eleme
   }, [open, activeId, setActive, sidebarOpen, setSidebarOpen, inSettings])
 
   return (
-    <div
-      className={`app${sidebarOpen ? '' : ' no-sidebar'}`}
-      style={{ '--sidebar-w': `${sidebarWidth}px` } as React.CSSProperties}
+    <PluginProvider
+      api={api}
+      plugins={rendererPlugins}
+      activeSession={activeSession}
+      openSettings={openPluginSettings}
     >
-      {settings.appearance.starfield && <Starfield />}
-      <TitleBar
-        title={inSettings ? t('settings') : view ? (view.title ?? t('newSession')) : undefined}
-        project={!inSettings && view?.cwd ? folderName(view.cwd) : undefined}
-        sidebarOpen={sidebarOpen}
-        onToggleSidebar={() => setSidebarOpen(!sidebarOpen)}
-        railOpen={railShown}
-        onToggleRail={view && !inSettings ? toggleRail : undefined}
-        mode={view && !inSettings ? mode : undefined}
-        running={!inSettings && view?.running}
-        onModeChange={setMode}
-      />
-      <div className="workspace">
-        {sidebarOpen && (
-          <Sidebar
-            api={api}
-            activeId={s.activeId}
-            openIds={s.open}
-            views={s.views}
-            onOpen={s.openSession}
-            onList={setRows}
-            onActivate={(id) => {
-              setPage('chat')
-              s.setActive(id)
-            }}
-            onSelect={(x) => {
-              setPage('chat')
-              s.selectSession(x)
-            }}
-            onNew={(folder) => {
-              setPage('chat')
-              s.clearActive()
-              if (folder) setWelcome((w) => ({ key: w.key + 1, folder }))
-            }}
-            width={sidebarWidth}
-            onResize={resizeSidebar}
-            onSettings={() => setPage('settings')}
-            settingsOpen={inSettings}
-            // also re-read when any turn starts/ends: agy lists a session only after its first message
-            // and after a login: what agy said while logged out was an auth error
-            refreshKey={`${listVersion}:${runningIds}:${host.agent.loggedOut}:${host.login}`}
-          />
-        )}
-        <main className="main">
-          {host.agent.loggedOut && (
-            <div className="banner" role="alert" aria-label={t('loggedOutTitle')}>
-              <span>{t('loggedOutBody')}</span>
-              <button
-                type="button"
-                className="btn primary"
-                onClick={() => {
-                  setSection('account')
-                  setPage('settings')
-                  setLoginAsk((a) => ({ ...a, asked: a.asked + 1 }))
-                }}
-              >
-                {t('logIn')}
-              </button>
-            </div>
-          )}
-          {inSettings ? (
-            <SettingsPage
+      <div
+        className={`app${sidebarOpen ? '' : ' no-sidebar'}`}
+        style={{ '--sidebar-w': `${sidebarWidth}px` } as React.CSSProperties}
+      >
+        {settings.appearance.starfield && <Starfield />}
+        <TitleBar
+          title={inSettings ? t('settings') : view ? (view.title ?? t('newSession')) : undefined}
+          project={!inSettings && view?.cwd ? folderName(view.cwd) : undefined}
+          sidebarOpen={sidebarOpen}
+          onToggleSidebar={() => setSidebarOpen(!sidebarOpen)}
+          railOpen={railShown}
+          onToggleRail={view && !inSettings ? toggleRail : undefined}
+          mode={view && !inSettings ? mode : undefined}
+          running={!inSettings && view?.running}
+          onModeChange={setMode}
+        />
+        <div className="workspace">
+          {sidebarOpen && (
+            <Sidebar
               api={api}
-              host={host}
-              section={section}
-              onSection={setSection}
-              onClose={() => setPage('chat')}
-              configOptions={liveOptions ?? cachedOptions}
-              loginRequest={loginAsk.asked}
-              startLogin={loginAsk.asked > loginAsk.shown}
-              onLoginShown={() =>
-                setLoginAsk((a) => (a.shown === a.asked ? a : { ...a, shown: a.asked }))
-              }
+              activeId={s.activeId}
+              openIds={s.open}
+              views={s.views}
+              onOpen={s.openSession}
+              onList={setRows}
+              onActivate={(id) => {
+                setPage('chat')
+                s.setActive(id)
+              }}
+              onSelect={(x) => {
+                setPage('chat')
+                s.selectSession(x)
+              }}
+              onNew={(folder) => {
+                setPage('chat')
+                s.clearActive()
+                if (folder) setWelcome((w) => ({ key: w.key + 1, folder }))
+              }}
+              width={sidebarWidth}
+              onResize={resizeSidebar}
+              onSettings={() => setPage('settings')}
+              settingsOpen={inSettings}
+              // also re-read when any turn starts/ends: agy lists a session only after its first message
+              // and after a login: what agy said while logged out was an auth error
+              refreshKey={`${listVersion}:${runningIds}:${host.agent.loggedOut}:${host.login}`}
             />
-          ) : view ? (
-            <>
-              <Chat
-                view={view}
-                mode={mode}
-                api={api}
-                onRestart={() => void s.restart()}
-                restarting={s.restarting}
-                worktreeCleaned={worktreeCleaned}
-              />
-              <div className="dock">
-                <div className="column">
-                  <PlanBox view={view} sessionId={view.sessionId} api={api} />
-                  <Composer
-                    key={view.sessionId}
-                    view={view}
-                    sessionId={view.sessionId}
-                    api={api}
-                    queue={s.queues[view.sessionId] ?? NO_QUEUE}
-                    blockedReason={host.agent.loggedOut ? t('loggedOutBody') : undefined}
-                    worktreeCleaned={worktreeCleaned}
-                    usage={host.cli.usage}
-                    onOpenUsage={onOpenUsage}
-                    imagesAllowed={host.agent.info?.promptCapabilities.image ?? true}
-                    pet={{
-                      enabled: host.settings.appearance.pet,
-                      coat: host.settings.appearance.petCoat
-                    }}
-                  />
-                </div>
+          )}
+          <main className="main">
+            {host.agent.loggedOut && (
+              <div className="banner" role="alert" aria-label={t('loggedOutTitle')}>
+                <span>{t('loggedOutBody')}</span>
+                <button
+                  type="button"
+                  className="btn primary"
+                  onClick={() => {
+                    setSection('account')
+                    setPage('settings')
+                    setLoginAsk((a) => ({ ...a, asked: a.asked + 1 }))
+                  }}
+                >
+                  {t('logIn')}
+                </button>
               </div>
-            </>
-          ) : (
-            <Welcome
-              key={welcome.key}
-              initialFolder={welcome.folder}
-              configOptions={liveOptions ?? cachedOptions}
-              defaults={host.settings.newSession}
-              worktreePrefs={host.settings.git.worktreeByRepo}
-              usage={host.cli.usage}
-              onOpenUsage={onOpenUsage}
-              commands={host.settings.lastCommands}
-              imagesAllowed={host.agent.info?.promptCapabilities.image ?? true}
-              pet={{
-                enabled: host.settings.appearance.pet,
-                coat: host.settings.appearance.petCoat
-              }}
-              onDefaultsChange={(newSession) => void host.updateSettings({ newSession })}
+            )}
+            {inSettings ? (
+              <SettingsPage
+                api={api}
+                host={host}
+                section={section}
+                onSection={setSection}
+                onClose={() => setPage('chat')}
+                configOptions={liveOptions ?? cachedOptions}
+                loginRequest={loginAsk.asked}
+                startLogin={loginAsk.asked > loginAsk.shown}
+                onLoginShown={() =>
+                  setLoginAsk((a) => (a.shown === a.asked ? a : { ...a, shown: a.asked }))
+                }
+              />
+            ) : view ? (
+              <>
+                <Chat
+                  view={view}
+                  mode={mode}
+                  api={api}
+                  onRestart={() => void s.restart()}
+                  restarting={s.restarting}
+                  worktreeCleaned={worktreeCleaned}
+                />
+                <div className="dock">
+                  <div className="column">
+                    <PlanBox view={view} sessionId={view.sessionId} api={api} />
+                    <Composer
+                      key={view.sessionId}
+                      view={view}
+                      sessionId={view.sessionId}
+                      api={api}
+                      queue={s.queues[view.sessionId] ?? NO_QUEUE}
+                      blockedReason={host.agent.loggedOut ? t('loggedOutBody') : undefined}
+                      worktreeCleaned={worktreeCleaned}
+                      usage={host.cli.usage}
+                      onOpenUsage={onOpenUsage}
+                      imagesAllowed={host.agent.info?.promptCapabilities.image ?? true}
+                      pet={{
+                        enabled: host.settings.appearance.pet,
+                        coat: host.settings.appearance.petCoat
+                      }}
+                    />
+                  </div>
+                </div>
+              </>
+            ) : (
+              <Welcome
+                key={welcome.key}
+                initialFolder={welcome.folder}
+                configOptions={liveOptions ?? cachedOptions}
+                defaults={host.settings.newSession}
+                worktreePrefs={host.settings.git.worktreeByRepo}
+                usage={host.cli.usage}
+                onOpenUsage={onOpenUsage}
+                commands={host.settings.lastCommands}
+                imagesAllowed={host.agent.info?.promptCapabilities.image ?? true}
+                pet={{
+                  enabled: host.settings.appearance.pet,
+                  coat: host.settings.appearance.petCoat
+                }}
+                onDefaultsChange={(newSession) => void host.updateSettings({ newSession })}
+                api={api}
+                onCreated={(init, cwd) => {
+                  s.openSession(init, cwd)
+                  setListVersion((n) => n + 1)
+                }}
+              />
+            )}
+          </main>
+          {view && diff.open && !inSettings && (
+            <DiffPane
+              key={view.sessionId}
               api={api}
-              onCreated={(init, cwd) => {
-                s.openSession(init, cwd)
-                setListVersion((n) => n + 1)
-              }}
+              view={view}
+              summary={summary}
+              focusPath={diff.focusPath}
+              focusSeq={diff.seq}
+              onClose={closeDiff}
+              onCompareChanged={refreshChanges}
+              settings={host.settings.diff}
+              onSettings={(d) => void host.updateSettings({ diff: d })}
+              pr={pr}
+              branchPrefix={host.settings.git.branchPrefix}
             />
           )}
-        </main>
-        {view && diff.open && !inSettings && (
-          <DiffPane
-            key={view.sessionId}
-            api={api}
-            view={view}
-            summary={summary}
-            focusPath={diff.focusPath}
-            focusSeq={diff.seq}
-            onClose={closeDiff}
-            onCompareChanged={refreshChanges}
-            settings={host.settings.diff}
-            onSettings={(d) => void host.updateSettings({ diff: d })}
-            pr={pr}
-            branchPrefix={host.settings.git.branchPrefix}
-          />
-        )}
-        {view && railShown && !inSettings && (
-          <SessionRail
-            view={view}
-            api={api}
-            summary={summary}
-            onOpenDiff={openDiff}
-            pr={pr.state?.pr ?? null}
-            row={rows.find((r) => r.sessionId === view.sessionId)}
-          />
-        )}
+          {view && railShown && !inSettings && (
+            <SessionRail
+              view={view}
+              api={api}
+              summary={summary}
+              onOpenDiff={openDiff}
+              pr={pr.state?.pr ?? null}
+              row={rows.find((r) => r.sessionId === view.sessionId)}
+            />
+          )}
+        </div>
       </div>
-    </div>
+    </PluginProvider>
   )
 }
