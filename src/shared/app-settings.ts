@@ -27,6 +27,8 @@ export interface AppSettings {
     worktreeRoot: string | null
     worktreeByRepo: Record<string, { on: boolean; source?: string }>
   }
+  /** Closing the window keeps the app (and its sessions) running in the system tray. */
+  closeToTray: boolean
   /** Looks: the static starfield behind the stage, and the desk pet. */
   appearance: { starfield: boolean; pet: boolean; petCoat: PetCoat }
   /** Last tier agy reported, for the account page before any session is open. */
@@ -43,6 +45,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   notifications: { permission: true, ask: true, turnEnd: true },
   diff: { layout: 'unified', hideWhitespace: false, wordHighlight: true, paneWidth: 560 },
   git: { branchPrefix: 'agy', worktreeRoot: null, worktreeByRepo: {} },
+  closeToTray: true,
   appearance: { starfield: true, pet: true, petCoat: 'purple' }
 }
 
@@ -112,6 +115,7 @@ export function normalizeSettings(raw: unknown): AppSettings {
         typeof g.worktreeRoot === 'string' && g.worktreeRoot !== '' ? g.worktreeRoot : null,
       worktreeByRepo: byRepo
     },
+    closeToTray: bool(r.closeToTray, d.closeToTray),
     appearance: {
       starfield: bool(ap.starfield, d.appearance.starfield),
       pet: bool(ap.pet, d.appearance.pet),

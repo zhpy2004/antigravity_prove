@@ -72,6 +72,17 @@ test('OwnSessions remembers ids across restarts and survives a corrupt file', ()
   expect(new OwnSessions(file).ids().size).toBe(0)
 })
 
+test('OwnSessions.adopt adds only unknown ids, in one write, and keeps them across restarts', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'own-'))
+  const file = join(dir, 'own-sessions.json')
+  const a = new OwnSessions(file)
+  a.add('s1')
+  a.adopt(['s1', 's2', 's3', ''])
+  expect([...new OwnSessions(file).ids()].sort()).toEqual(['s1', 's2', 's3'])
+  a.adopt(['s2']) // nothing new: no rewrite
+  expect(readdirSync(dir)).toEqual(['own-sessions.json'])
+})
+
 test('ArchivedSessions stores id + time, survives reopen, treats a bad file as empty', () => {
   const dir = mkdtempSync(join(tmpdir(), 'arch-'))
   const file = join(dir, 'archived-sessions.json')

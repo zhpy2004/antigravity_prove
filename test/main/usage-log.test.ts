@@ -36,6 +36,15 @@ test('appends entries and reads them back, skipping bad lines', () => {
   expect(log.read(1500).map((e) => e.at)).toEqual([2000])
 })
 
+test('sessionIds lists every session a turn was logged for', () => {
+  const log = new UsageLog(join(dir(), 'usage-log.jsonl'))
+  expect(log.sessionIds().size).toBe(0)
+  log.append(entry(1000, { sessionId: 'a' }))
+  log.append(entry(2000, { sessionId: 'b' }))
+  log.append(entry(3000, { sessionId: 'a' }))
+  expect([...log.sessionIds()].sort()).toEqual(['a', 'b'])
+})
+
 test('a missing file reads as empty', () => {
   expect(new UsageLog(join(dir(), 'none.jsonl')).read(0)).toEqual([])
 })

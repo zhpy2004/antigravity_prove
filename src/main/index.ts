@@ -5,8 +5,10 @@ import {
   ipcMain,
   dialog,
   Menu,
+  nativeImage,
   nativeTheme,
-  Notification
+  Notification,
+  Tray
 } from 'electron'
 import { join } from 'path'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
@@ -35,6 +37,7 @@ import { UsageLog } from './usage-log'
 import { UsageSnapshots } from './usage-snapshots'
 import { holdUntilDone, shouldNotify } from './notify'
 import { openLoginWindow } from './login-window'
+import { shouldHideOnClose, trayLabels } from './tray'
 
 const heldNotifications = new Set<object>()
 import { mkdirSync } from 'fs'
@@ -42,6 +45,11 @@ import { IPC, isAgyMethod } from '../shared/ipc-contract'
 import type { ManagerEvent, SessionInit } from '../shared/types'
 
 let mainWindow: BrowserWindow | null = null
+/** System tray icon: exists while "keep running in the tray" is on. */
+let tray: Tray | null = null
+/** The app is really quitting (tray menu, installer, logoff): closing the window must not hide it. */
+let quitting = false
+let trayHintShown = false
 let agyPath: string | null = null
 let acp: AcpClient | null = null
 let manager: SessionManager | null = null
@@ -80,6 +88,42 @@ function forward(e: ManagerEvent): void {
   }
   notify(e)
   if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(IPC.event, e)
+}
+
+function uiLang(): 'zh' | 'en' {
+  const lang = host?.getSettings().lang ?? 'system'
+  if (lang === 'zh' || lang === 'en') return lang
+  return app.getLocale().toLowerCase().startsWith('zh') ? 'zh' : 'en'
+}
+
+/** Brings the window back (also from the tray), making one if it is gone. */
+function showMainWindow(): void {
+  if (!mainWindow || mainWindow.isDestroyed()) return createWindow()
+  if (mainWindow.isMinimized()) mainWindow.restore()
+  mainWindow.show()
+  mainWindow.focus()
+}
+
+/** Creates or removes the tray icon to match the setting; with it gone, a hidden window comes back. */
+function syncTray(): void {
+  const want = host?.getSettings().closeToTray === true
+  if (want && !tray) {
+    const labels = trayLabels(uiLang())
+    tray = new Tray(nativeImage.createFromPath(icon).resize({ width: 16, height: 16 }))
+    tray.setToolTip(labels.tooltip)
+    tray.setContextMenu(
+      Menu.buildFromTemplate([
+        { label: labels.show, click: showMainWindow },
+        { type: 'separator' },
+        { label: labels.quit, click: () => app.quit() }
+      ])
+    )
+    tray.on('click', showMainWindow)
+  } else if (!want && tray) {
+    tray.destroy()
+    tray = null
+    if (mainWindow && !mainWindow.isDestroyed() && !mainWindow.isVisible()) showMainWindow()
+  }
 }
 
 /** System notification while the window is in the background (per the app settings). */
@@ -185,6 +229,11 @@ async function boot(): Promise<void> {
   sessionConfig = new SessionConfigStore(join(app.getPath('userData'), 'session-config.json'))
   const settings = new AppSettingsStore(join(app.getPath('userData'), 'app-settings.json'))
   usageLog = new UsageLog(join(app.getPath('userData'), 'usage-log.jsonl'))
+  try {
+    ownSessions.adopt([...usageLog.sessionIds(), ...sessionConfig.ids()])
+  } catch {
+    /* only affects which older sessions the sidebar lists */
+  }
   const usageSnapshots = new UsageSnapshots(join(app.getPath('userData'), 'usage-snapshots.jsonl'))
   nativeTheme.themeSource = settings.get().theme
   host = new HostServices({
@@ -192,6 +241,7 @@ async function boot(): Promise<void> {
     cli: new AgyCli({ agyPath: found.path, cwd: agyHome }),
     broadcast: (e) => {
       if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(IPC.host, e)
+      if (e.type === 'settings') syncTray()
     },
     applyTheme: (theme) => (nativeTheme.themeSource = theme),
     usageLog,
@@ -380,6 +430,26 @@ function createWindow(): void {
   })
 
   mainWindow.on('ready-to-show', () => mainWindow?.show())
+  // Closing hides the window to the tray (sessions keep running); quitting really closes it.
+  mainWindow.on('close', (e) => {
+    if (
+      !shouldHideOnClose({
+        quitting,
+        closeToTray: host?.getSettings().closeToTray === true,
+        hasTray: tray !== null
+      })
+    )
+      return
+    e.preventDefault()
+    mainWindow?.hide()
+    if (!trayHintShown && process.platform === 'win32') {
+      trayHintShown = true
+      const labels = trayLabels(uiLang())
+      tray?.displayBalloon({ title: labels.hintTitle, content: labels.hintBody, iconType: 'info' })
+    }
+  })
+  // Windows logoff / shutdown: a window that refuses to close would block it.
+  mainWindow.on('session-end', () => (quitting = true))
   const onTheme = (): void => mainWindow?.setTitleBarOverlay(titleBarColors())
   nativeTheme.on('updated', onTheme)
   mainWindow.on('closed', () => nativeTheme.off('updated', onTheme))
@@ -435,12 +505,7 @@ const gotInstanceLock = is.dev || app.requestSingleInstanceLock()
 if (!gotInstanceLock) {
   app.quit()
 } else {
-  app.on('second-instance', () => {
-    if (!mainWindow || mainWindow.isDestroyed()) return
-    if (mainWindow.isMinimized()) mainWindow.restore()
-    mainWindow.show()
-    mainWindow.focus()
-  })
+  app.on('second-instance', showMainWindow)
 }
 
 app.whenReady().then(async () => {
@@ -461,6 +526,7 @@ app.whenReady().then(async () => {
   agentReady = boot()
   try {
     await agentReady
+    syncTray()
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e)
     mainWindow?.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(errorPage(msg)))
@@ -472,6 +538,7 @@ app.whenReady().then(async () => {
 })
 
 app.on('before-quit', () => {
+  quitting = true
   worktrees?.stop()
   acp?.dispose()
   void bridge?.stop()

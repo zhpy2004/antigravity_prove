@@ -47,6 +47,11 @@ export class UsageLog {
     return out.sort((a, b) => a.at - b.at)
   }
 
+  /** Ids of every session a turn was logged for (all files). */
+  sessionIds(): Set<string> {
+    return new Set(this.read(0).map((e) => e.sessionId))
+  }
+
   private stem(): string {
     return basename(this.file).replace(/\.jsonl$/, '')
   }

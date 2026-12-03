@@ -19,6 +19,11 @@ export class SessionConfigStore {
     }
   }
 
+  /** Ids of every session a choice was remembered for. */
+  ids(): string[] {
+    return Object.keys(this.data)
+  }
+
   get(sessionId: string): Record<string, string> | undefined {
     const v = this.data[sessionId]
     return v ? { ...v } : undefined

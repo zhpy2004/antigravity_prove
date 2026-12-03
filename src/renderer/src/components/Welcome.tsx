@@ -6,7 +6,9 @@ import type { ConfigOption, SessionInit, SessionSummary } from '../../../shared/
 import { Icon } from './Icon'
 import { PillMenu } from './PillMenu'
 import { useFullAccessGuard, withDanger } from './use-full-access-guard'
-import { QuotaBanner } from './QuotaHint'
+import { QuotaBanner, ringStatus } from './QuotaHint'
+import { Pet } from './Pet'
+import { petMood, type PetCoat } from '../pet'
 import { UsageOverview } from './UsageOverview'
 import { SlashMenu } from './SlashMenu'
 import { useSlash, type SlashCommand } from '../slash'
@@ -70,7 +72,8 @@ export function Welcome({
   commands = [],
   imagesAllowed = true,
   worktreePrefs = {},
-  onOpenUsage
+  onOpenUsage,
+  pet
 }: {
   api: AgyApi
   onCreated: (init: SessionInit, cwd: string) => void
@@ -90,6 +93,8 @@ export function Welcome({
   worktreePrefs?: Record<string, { on: boolean; source?: string }>
   /** "View all" on the usage card: open the usage page in settings. */
   onOpenUsage?: () => void
+  /** The desk pet above the input (Settings › General › Appearance). */
+  pet?: { enabled: boolean; coat: PetCoat }
 }): React.JSX.Element {
   const [folder, setFolder] = useState<string | null>(
     () => initialFolder ?? readStorage(LAST_FOLDER)
@@ -208,6 +213,17 @@ export function Welcome({
   const localized = (o: ConfigOption): ConfigOption['options'] =>
     o.options.map((x) => ({ ...x, name: optionName(o.id, x.value, x.name) }))
   const { guard, dialog: fullAccessDialog } = useFullAccessGuard()
+  // Nothing has been sent yet: it sits idle, works while the session is being made, and looks
+  // worried when the first message failed or the quota is used up.
+  const ring = ringStatus(usage, nameOf('model'))
+  const welcomeMood = petMood({
+    running: busy,
+    pending: false,
+    outcome: error ? 'error' : null,
+    quotaEmpty: ring !== null && ring.used >= 1,
+    endedAt: null,
+    now: 0
+  })
   const pick =
     (id: string) =>
     (value: string): void => {
@@ -542,6 +558,7 @@ export function Welcome({
               <Icon name="arrowUp" size={16} />
             </button>
           </div>
+          {pet?.enabled && <Pet mood={welcomeMood} coat={pet.coat} />}
         </div>
       </div>
       {fullAccessDialog}

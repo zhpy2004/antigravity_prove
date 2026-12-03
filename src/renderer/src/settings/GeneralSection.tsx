@@ -126,6 +126,16 @@ export function GeneralSection({
         </label>
       ))}
 
+      <h3>{t('windowHeading')}</h3>
+      <label className="settings-row check">
+        <input
+          type="checkbox"
+          checked={settings.closeToTray}
+          onChange={(e) => save({ closeToTray: e.target.checked })}
+        />
+        <span>{t('closeToTray')}</span>
+      </label>
+
       <h3>{t('appearance')}</h3>
       <label className="settings-row check">
         <input

@@ -16,8 +16,16 @@ test('a missing file gives the defaults', () => {
     notifications: { permission: true, ask: true, turnEnd: true },
     diff: { layout: 'unified', hideWhitespace: false, wordHighlight: true, paneWidth: 560 },
     git: { branchPrefix: 'agy', worktreeRoot: null, worktreeByRepo: {} },
+    closeToTray: true,
     appearance: { starfield: true, pet: true, petCoat: 'purple' }
   })
+})
+
+test('closeToTray defaults on, falls back when not a boolean, and can be switched off', () => {
+  expect(normalizeSettings({}).closeToTray).toBe(true)
+  expect(normalizeSettings({ closeToTray: 'no' }).closeToTray).toBe(true)
+  expect(normalizeSettings({ closeToTray: false }).closeToTray).toBe(false)
+  expect(mergeSettings(DEFAULT_SETTINGS, { closeToTray: false }).closeToTray).toBe(false)
 })
 
 test('appearance defaults, falls back per field and merges shallowly', () => {

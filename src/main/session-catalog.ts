@@ -64,8 +64,22 @@ export class OwnSessions {
   }
 
   add(id: string): void {
-    if (this.set.has(id)) return
-    this.set.add(id)
+    this.adopt([id])
+  }
+
+  /**
+   * Adds ids in one write. Used at startup with the sessions the app has other records of (it ran
+   * turns in them, or set their mode / model): the list of created sessions alone was found
+   * incomplete on a real machine, which left sessions out of the sidebar.
+   */
+  adopt(ids: Iterable<string>): void {
+    let changed = false
+    for (const id of ids) {
+      if (typeof id !== 'string' || !id || this.set.has(id)) continue
+      this.set.add(id)
+      changed = true
+    }
+    if (!changed) return
     fs.mkdirSync(dirname(this.filePath), { recursive: true })
     const tmp = `${this.filePath}.tmp`
     fs.writeFileSync(tmp, JSON.stringify({ version: 1, ids: [...this.set] }), 'utf8')

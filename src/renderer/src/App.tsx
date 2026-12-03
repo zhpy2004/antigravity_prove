@@ -341,6 +341,10 @@ function Shell({ api, host }: { api: AgyApi; host: HostState }): React.JSX.Eleme
               onOpenUsage={onOpenUsage}
               commands={host.settings.lastCommands}
               imagesAllowed={host.agent.info?.promptCapabilities.image ?? true}
+              pet={{
+                enabled: host.settings.appearance.pet,
+                coat: host.settings.appearance.petCoat
+              }}
               onDefaultsChange={(newSession) => void host.updateSettings({ newSession })}
               api={api}
               onCreated={(init, cwd) => {

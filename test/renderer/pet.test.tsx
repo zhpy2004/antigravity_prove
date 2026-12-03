@@ -2,6 +2,7 @@ import { act, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { Composer } from '../../src/renderer/src/components/Composer'
 import { Pet } from '../../src/renderer/src/components/Pet'
+import { Welcome } from '../../src/renderer/src/components/Welcome'
 import {
   PET_COATS,
   PET_FRAMES,
@@ -162,6 +163,25 @@ describe('in the composer', () => {
   })
 })
 
+describe('on the welcome page', () => {
+  test('the pet sits above the input and follows the switch', () => {
+    const { container, rerender } = render(
+      <Welcome api={fakeApi()} onCreated={vi.fn()} pet={{ enabled: true, coat: 'black' }} />
+    )
+    const pet = container.querySelector('.composer > .pet')
+    expect(pet).toHaveAttribute('data-mood', 'idle')
+    expect(pet).toHaveClass('pet-black')
+    rerender(
+      <Welcome api={fakeApi()} onCreated={vi.fn()} pet={{ enabled: false, coat: 'black' }} />
+    )
+    expect(container.querySelector('.pet')).toBeNull()
+  })
+  test('without the prop there is no pet', () => {
+    const { container } = render(<Welcome api={fakeApi()} onCreated={vi.fn()} />)
+    expect(container.querySelector('.pet')).toBeNull()
+  })
+})
+
 describe('settings', () => {
   const host = (appearance: Partial<typeof DEFAULT_SETTINGS.appearance> = {}) =>
     ({
@@ -182,5 +202,19 @@ describe('settings', () => {
   test('with the pet off the coat choice is disabled', () => {
     render(<GeneralSection host={host({ pet: false })} api={fakeApi()} configOptions={[]} />)
     for (const r of screen.getAllByRole('radio', { name: /cat$/ })) expect(r).toBeDisabled()
+  })
+})
+
+describe('tray setting', () => {
+  test('the checkbox shows the setting and saves a change', async () => {
+    const h = {
+      settings: { ...DEFAULT_SETTINGS, closeToTray: true },
+      updateSettings: vi.fn(async () => {})
+    } as never
+    render(<GeneralSection host={h} api={fakeApi()} configOptions={[]} />)
+    const box = screen.getByRole('checkbox', { name: /Keep running in the tray/ })
+    expect(box).toBeChecked()
+    await userEvent.click(box)
+    expect(h.updateSettings).toHaveBeenCalledWith({ closeToTray: false })
   })
 })

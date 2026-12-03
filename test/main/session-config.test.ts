@@ -23,6 +23,15 @@ describe('SessionConfigStore', () => {
     expect(b.get('nope')).toBeUndefined()
   })
 
+  test('lists the sessions it remembers something for', () => {
+    const file = join(mkdtempSync(join(tmpdir(), 'cfg-')), 'session-config.json')
+    const a = new SessionConfigStore(file)
+    expect(a.ids()).toEqual([])
+    a.set('s1', 'model', 'x')
+    a.set('s2', 'mode', 'plan')
+    expect(new SessionConfigStore(file).ids().sort()).toEqual(['s1', 's2'])
+  })
+
   test('a corrupt file starts empty', () => {
     const file = join(mkdtempSync(join(tmpdir(), 'cfg-')), 'session-config.json')
     writeFileSync(file, '{oops', 'utf8')
