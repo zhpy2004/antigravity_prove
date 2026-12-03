@@ -1,0 +1,198 @@
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { PluginHost } from '../../src/main/plugins/plugin-host'
+import { PluginStore } from '../../src/main/plugins/plugin-store'
+import type { MainPlugin } from '../../src/main/plugins/types'
+import { badMain, fakeCalls, fakeMain, resetFakeCalls } from '../fixtures/plugins/fake.main'
+
+const dirs: string[] = []
+function tmp(): string {
+  const d = mkdtempSync(join(tmpdir(), 'plugin-host-'))
+  dirs.push(d)
+  return d
+}
+
+function makeHost(
+  plugins: MainPlugin[],
+  isEnabled: (id: string) => boolean = () => true,
+  extra: { log?: (m: string) => void; dataDir?: string } = {}
+): PluginHost {
+  return new PluginHost({
+    plugins,
+    dataDir: extra.dataDir ?? tmp(),
+    isEnabled,
+    broadcast: () => {},
+    send: async () => 'sent',
+    appWindow: () => null,
+    sessionCwd: () => null,
+    log: extra.log
+  })
+}
+
+beforeEach(resetFakeCalls)
+afterAll(() => {
+  for (const d of dirs) rmSync(d, { recursive: true, force: true })
+})
+
+describe('PluginHost', () => {
+  test('starts enabled plugins only', async () => {
+    const host = makeHost([fakeMain], () => false)
+    await host.start()
+    expect(fakeCalls.activate).toBe(0)
+    expect(host.list().map((p) => [p.id, p.enabled])).toEqual([['fake', false]])
+    expect(host.active()).toEqual([])
+  })
+
+  test('activate failure disables only that plugin', async () => {
+    const logs: string[] = []
+    const host = makeHost([badMain, fakeMain], () => true, { log: (m) => logs.push(m) })
+    await expect(host.start()).resolves.toBeUndefined()
+    const bad = host.list().find((p) => p.id === 'bad')
+    expect(bad?.failed).toContain('activate exploded')
+    expect(host.list().find((p) => p.id === 'fake')?.failed).toBeUndefined()
+    expect(host.active()).toEqual([fakeMain])
+    expect(logs.some((l) => l.includes('bad'))).toBe(true)
+    await expect(host.call('bad', 'echo', [])).rejects.toThrow('unknown plugin method')
+  })
+
+  test('call routes to an active plugin method', async () => {
+    const host = makeHost([fakeMain])
+    await host.start()
+    await expect(host.call('fake', 'echo', [3])).resolves.toBe(3)
+    await expect(host.call('fake', 'nope', [])).rejects.toThrow('unknown plugin method')
+    await expect(host.call('other', 'echo', [])).rejects.toThrow('unknown plugin method')
+    await expect(host.call('fake', 'toString', [])).rejects.toThrow('unknown plugin method')
+    await expect(host.call('fake', 'constructor', [])).rejects.toThrow('unknown plugin method')
+    await host.setEnabled('fake', false)
+    await expect(host.call('fake', 'echo', [3])).rejects.toThrow('unknown plugin method')
+  })
+
+  test('method errors are rejected, not thrown out of the host', async () => {
+    const host = makeHost([fakeMain])
+    await host.start()
+    let threw = false
+    let p: Promise<unknown> | undefined
+    try {
+      p = host.call('fake', 'boom', [])
+    } catch {
+      threw = true
+    }
+    expect(threw).toBe(false)
+    await expect(p).rejects.toThrow('boom')
+  })
+
+  test('setEnabled toggles activate and deactivate', async () => {
+    const host = makeHost([fakeMain], () => false)
+    await host.start()
+    expect(fakeCalls.activate).toBe(0)
+    await host.setEnabled('fake', true)
+    expect(fakeCalls.activate).toBe(1)
+    expect(host.active()).toEqual([fakeMain])
+    expect(host.list()[0].enabled).toBe(true)
+    await host.setEnabled('fake', true) // already on: no second activate
+    expect(fakeCalls.activate).toBe(1)
+    await host.setEnabled('fake', false)
+    expect(fakeCalls.deactivate).toBe(1)
+    expect(host.active()).toEqual([])
+    expect(host.list()[0].enabled).toBe(false)
+    await host.setEnabled('fake', false) // already off: no second deactivate
+    expect(fakeCalls.deactivate).toBe(1)
+    await expect(host.setEnabled('missing', true)).resolves.toBeUndefined()
+  })
+
+  test('a throwing deactivate still turns the plugin off', async () => {
+    const shaky: MainPlugin = {
+      ...fakeMain,
+      manifest: { ...fakeMain.manifest, id: 'shaky' },
+      deactivate() {
+        throw new Error('nope')
+      }
+    }
+    const host = makeHost([shaky])
+    await host.start()
+    await expect(host.setEnabled('shaky', false)).resolves.toBeUndefined()
+    expect(host.active()).toEqual([])
+  })
+
+  test('windowFocus reaches subscribers and unsubscribe works', async () => {
+    const host = makeHost([fakeMain])
+    await host.start()
+    const seen: boolean[] = []
+    const off = fakeCalls.host!.onWindowFocus((f) => seen.push(f))
+    host.windowFocus(true)
+    host.windowFocus(false)
+    expect(seen).toEqual([true, false])
+    off()
+    host.windowFocus(true)
+    expect(seen).toEqual([true, false])
+  })
+
+  test('a throwing focus subscriber does not stop the others', async () => {
+    const host = makeHost([fakeMain])
+    await host.start()
+    const seen: boolean[] = []
+    fakeCalls.host!.onWindowFocus(() => {
+      throw new Error('x')
+    })
+    fakeCalls.host!.onWindowFocus((f) => seen.push(f))
+    host.windowFocus(true)
+    expect(seen).toEqual([true])
+  })
+
+  test('deactivating drops the plugin focus subscriptions', async () => {
+    const host = makeHost([fakeMain])
+    await host.start()
+    const seen: boolean[] = []
+    fakeCalls.host!.onWindowFocus((f) => seen.push(f))
+    await host.setEnabled('fake', false)
+    host.windowFocus(true)
+    expect(seen).toEqual([])
+  })
+
+  test('the plugin host handle is wired to the services and a per-plugin store', async () => {
+    const dataDir = tmp()
+    const events: unknown[] = []
+    const host = new PluginHost({
+      plugins: [fakeMain],
+      dataDir,
+      isEnabled: () => true,
+      broadcast: (id, event, data) => events.push([id, event, data]),
+      send: async (sid, text) => (sid === 's1' && text === 'hi' ? 'queued' : 'sent'),
+      appWindow: () => null,
+      sessionCwd: (sid) => (sid === 's1' ? 'C:/p' : null)
+    })
+    await host.start()
+    const h = fakeCalls.host!
+    expect(h.pluginId).toBe('fake')
+    h.broadcast('ping', { n: 1 })
+    expect(events).toEqual([['fake', 'ping', { n: 1 }]])
+    await expect(h.send('s1', 'hi')).resolves.toBe('queued')
+    expect(h.sessionCwd('s1')).toBe('C:/p')
+    expect(h.sessionCwd('s2')).toBeNull()
+    expect(h.appWindow()).toBeNull()
+    h.store.write('prefs', { a: 1 })
+    expect(existsSync(join(dataDir, 'fake', 'prefs.json'))).toBe(true)
+  })
+})
+
+describe('PluginStore', () => {
+  test('store round-trips and survives corrupt files', () => {
+    const dir = join(tmp(), 'p1')
+    const store = new PluginStore(dir)
+    expect(store.read('state', { a: 0 })).toEqual({ a: 0 })
+    store.write('state', { a: 1 })
+    expect(store.read('state', { a: 0 })).toEqual({ a: 1 })
+    expect(new PluginStore(dir).read('state', null)).toEqual({ a: 1 })
+    expect(existsSync(join(dir, 'state.json.tmp'))).toBe(false)
+    writeFileSync(join(dir, 'state.json'), '{', 'utf8')
+    expect(store.read('state', { a: 0 })).toEqual({ a: 0 })
+    expect(() => store.write('../x', 1)).toThrow()
+    expect(() => store.write('', 1)).toThrow()
+    expect(() => store.write('A', 1)).toThrow()
+    expect(() => store.write('a'.repeat(41), 1)).toThrow()
+    expect(() => store.read('../x', 0)).toThrow()
+    store.write('a'.repeat(40), 2)
+    expect(JSON.parse(readFileSync(join(dir, `${'a'.repeat(40)}.json`), 'utf8'))).toBe(2)
+  })
+})
