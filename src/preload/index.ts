@@ -52,6 +52,11 @@ const api: AgyApi = {
   createWorktree: call('createWorktree'),
   cancelWorktree: call('cancelWorktree'),
   attachWorktreeSession: call('attachWorktreeSession'),
+  pluginList: call('pluginList'),
+  setPluginEnabled: call('setPluginEnabled'),
+  pluginCall: call('pluginCall'),
+  sessionFeatures: call('sessionFeatures'),
+  setSessionFeature: call('setSessionFeature'),
   // Sandboxed renderers no longer get File.path; Electron's webUtils gives the real path.
   pathForFile: (file) => webUtils.getPathForFile(file),
   onHost(cb) {

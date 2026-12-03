@@ -252,6 +252,19 @@ const api: AgyApi = {
   async agyChangelog() {
     return ''
   },
+  async pluginList() {
+    return []
+  },
+  setPluginEnabled: ok,
+  async pluginCall() {
+    return undefined
+  },
+  async sessionFeatures() {
+    return []
+  },
+  async setSessionFeature() {
+    return 'reloaded'
+  },
   // ~7 days of deterministic readings (every 3 hours) for both groups of the real /usage sample.
   async usageSnapshots(days) {
     const hour = 3_600_000

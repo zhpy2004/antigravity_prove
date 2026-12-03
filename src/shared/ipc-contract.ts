@@ -12,6 +12,7 @@ import type {
   RepoState,
   WorktreeStep
 } from './git-types'
+import type { PluginInfo, SessionFeatureInfo } from './plugin-api'
 import type {
   AgentInfo,
   AskAnswers,
@@ -39,6 +40,10 @@ export type HostBroadcast =
   | { type: 'pr'; sessionId: string; pr: PrInfo }
   /** Archive state changed: the sidebar re-reads the session list. */
   | { type: 'sessions' }
+  /** A plugin's own push (its main side called `host.broadcast`). */
+  | { type: 'plugin'; pluginId: string; event: string; data?: unknown }
+  /** The plugin list or a plugin's on/off state changed: re-read `pluginList`. */
+  | { type: 'plugins' }
   /** Progress of a worktree being created for a new session. */
   | {
       type: 'worktree'
@@ -93,6 +98,11 @@ export type AgyMethod =
   | 'createWorktree'
   | 'cancelWorktree'
   | 'attachWorktreeSession'
+  | 'pluginList'
+  | 'setPluginEnabled'
+  | 'pluginCall'
+  | 'sessionFeatures'
+  | 'setSessionFeature'
 
 const METHODS: ReadonlySet<string> = new Set<AgyMethod>([
   'newSession',
@@ -137,7 +147,12 @@ const METHODS: ReadonlySet<string> = new Set<AgyMethod>([
   'repoInfo',
   'createWorktree',
   'cancelWorktree',
-  'attachWorktreeSession'
+  'attachWorktreeSession',
+  'pluginList',
+  'setPluginEnabled',
+  'pluginCall',
+  'sessionFeatures',
+  'setSessionFeature'
 ])
 
 /** The main process dispatches only these names, so the renderer can't reach arbitrary properties. */
@@ -146,7 +161,8 @@ export function isAgyMethod(x: unknown): x is AgyMethod {
 }
 
 export interface AgyApi {
-  newSession(cwd: string): Promise<SessionInit>
+  /** `features`: the welcome page's plugin toggles for the new session (feature key → on). */
+  newSession(cwd: string, features?: Record<string, boolean>): Promise<SessionInit>
   loadSession(id: string, cwd: string): Promise<SessionInit>
   listSessions(): Promise<SessionSummary[]>
   send(id: string, text: string, attachments?: Attachment[]): Promise<'sent' | 'queued'>
@@ -248,6 +264,15 @@ export interface AgyApi {
   cancelWorktree(id: string): Promise<void>
   /** Records which session runs in the worktree. */
   attachWorktreeSession(id: string, sessionId: string): Promise<void>
+  pluginList(): Promise<PluginInfo[]>
+  /** Switches a plugin on or off; sessions using its features reload (2 at a time). */
+  setPluginEnabled(id: string, on: boolean): Promise<void>
+  /** Calls a method the plugin's main side exposes; rejects for unknown plugins or methods. */
+  pluginCall(pluginId: string, method: string, ...args: unknown[]): Promise<unknown>
+  /** Feature toggles of active plugins for a session; null = the defaults for a new one. */
+  sessionFeatures(sessionId: string | null): Promise<SessionFeatureInfo[]>
+  /** 'deferred': the session is busy and reloads when its turn ends. Rejects if the reload fails. */
+  setSessionFeature(sessionId: string, key: string, on: boolean): Promise<'reloaded' | 'deferred'>
   /** Local path of a dropped file (preload only, no IPC). */
   pathForFile(file: File): string
   onHost(cb: (e: HostBroadcast) => void): () => void

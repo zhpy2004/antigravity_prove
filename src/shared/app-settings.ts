@@ -1,3 +1,4 @@
+import { isPluginId } from './plugin-api'
 import type { Tier } from './types'
 
 /** Fur of the desk pet kitten. */
@@ -31,6 +32,8 @@ export interface AppSettings {
   closeToTray: boolean
   /** Looks: the static starfield behind the stage, and the desk pet. */
   appearance: { starfield: boolean; pet: boolean; petCoat: PetCoat }
+  /** Plugin master switches; a plugin that is not listed is on. */
+  plugins: Record<string, { enabled: boolean }>
   /** Last tier agy reported, for the account page before any session is open. */
   lastTier?: Tier & { seenAt: number }
   /** Last slash-command list a session received, for the welcome screen. */
@@ -46,7 +49,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
   diff: { layout: 'unified', hideWhitespace: false, wordHighlight: true, paneWidth: 560 },
   git: { branchPrefix: 'agy', worktreeRoot: null, worktreeByRepo: {} },
   closeToTray: true,
-  appearance: { starfield: true, pet: true, petCoat: 'purple' }
+  appearance: { starfield: true, pet: true, petCoat: 'purple' },
+  plugins: {}
 }
 
 const oneOf = <T extends string>(v: unknown, allowed: readonly T[], dflt: T): T =>
@@ -80,6 +84,13 @@ export function normalizeSettings(raw: unknown): AppSettings {
   const ap = (
     typeof r.appearance === 'object' && r.appearance !== null ? r.appearance : {}
   ) as Record<string, unknown>
+  const plugins: Record<string, { enabled: boolean }> = {}
+  if (typeof r.plugins === 'object' && r.plugins !== null && !Array.isArray(r.plugins))
+    for (const [id, v] of Object.entries(r.plugins)) {
+      const e = v as { enabled?: unknown } | null
+      if (isPluginId(id) && e && typeof e === 'object' && typeof e.enabled === 'boolean')
+        plugins[id] = { enabled: e.enabled }
+    }
   const bool = (v: unknown, d: boolean): boolean => (typeof v === 'boolean' ? v : d)
   const d = DEFAULT_SETTINGS
   const ns = strings(r.newSession)
@@ -121,6 +132,7 @@ export function normalizeSettings(raw: unknown): AppSettings {
       pet: bool(ap.pet, d.appearance.pet),
       petCoat: oneOf(ap.petCoat, PET_COATS, d.appearance.petCoat)
     },
+    plugins,
     ...(isTier(r.lastTier) ? { lastTier: r.lastTier } : {}),
     ...(Array.isArray(r.lastCommands)
       ? {
@@ -145,7 +157,7 @@ export type SettingsPatch = Omit<Partial<AppSettings>, 'git' | 'appearance'> & {
 }
 
 /** Patch semantics: top-level fields replace, `newSession`, `notifications`, `diff`, `appearance` and `git` merge
- * (`git.worktreeByRepo` per repo key). */
+ * (`git.worktreeByRepo` per repo key); `plugins` merges per plugin id. */
 export function mergeSettings(base: AppSettings, patch: SettingsPatch): AppSettings {
   return normalizeSettings({
     ...base,
@@ -154,6 +166,7 @@ export function mergeSettings(base: AppSettings, patch: SettingsPatch): AppSetti
     notifications: { ...base.notifications, ...patch.notifications },
     diff: { ...base.diff, ...patch.diff },
     appearance: { ...base.appearance, ...patch.appearance },
+    plugins: { ...base.plugins, ...patch.plugins },
     git: {
       ...base.git,
       ...patch.git,

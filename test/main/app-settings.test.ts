@@ -17,8 +17,37 @@ test('a missing file gives the defaults', () => {
     diff: { layout: 'unified', hideWhitespace: false, wordHighlight: true, paneWidth: 560 },
     git: { branchPrefix: 'agy', worktreeRoot: null, worktreeByRepo: {} },
     closeToTray: true,
-    appearance: { starfield: true, pet: true, petCoat: 'purple' }
+    appearance: { starfield: true, pet: true, petCoat: 'purple' },
+    plugins: {}
   })
+})
+
+test('plugins default to {}, keep only valid ids with boolean values, and merge per key', () => {
+  expect(normalizeSettings({}).plugins).toEqual({})
+  expect(normalizeSettings({ plugins: 'x' }).plugins).toEqual({})
+  expect(normalizeSettings({ plugins: ['fake'] }).plugins).toEqual({})
+  expect(
+    normalizeSettings({ plugins: { 'Bad-Id': { enabled: false }, fake: { enabled: 'x' } } }).plugins
+  ).toEqual({})
+  expect(
+    normalizeSettings({ plugins: { fake: { enabled: false }, other: null, third: 3 } }).plugins
+  ).toEqual({ fake: { enabled: false } })
+  const a = mergeSettings(DEFAULT_SETTINGS, { plugins: { fake: { enabled: false } } })
+  const b = mergeSettings(a, { plugins: { other: { enabled: true } } })
+  expect(b.plugins).toEqual({ fake: { enabled: false }, other: { enabled: true } })
+  expect(mergeSettings(b, { plugins: { fake: { enabled: true } } }).plugins).toEqual({
+    fake: { enabled: true },
+    other: { enabled: true }
+  })
+  expect(mergeSettings(b, { theme: 'dark' }).plugins).toEqual(b.plugins)
+})
+
+test('a settings file from before the plugins field still loads', () => {
+  const f = file()
+  writeFileSync(f, JSON.stringify({ version: 1, settings: { lang: 'en' } }), 'utf8')
+  const s = new AppSettingsStore(f).get()
+  expect(s.lang).toBe('en')
+  expect(s.plugins).toEqual({})
 })
 
 test('closeToTray defaults on, falls back when not a boolean, and can be switched off', () => {

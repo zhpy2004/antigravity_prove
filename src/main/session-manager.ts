@@ -297,6 +297,11 @@ export class SessionManager extends EventEmitter {
     return [...this.sessions.values()].map((x) => x.cwd)
   }
 
+  /** The folder a loaded session runs in; null when it is not loaded. */
+  cwdOf(sessionId: string): string | null {
+    return this.sessions.get(sessionId)?.cwd ?? null
+  }
+
   /** Whether the session is loaded (tracked) in this process. */
   isLoaded(sessionId: string): boolean {
     return this.sessions.has(sessionId)

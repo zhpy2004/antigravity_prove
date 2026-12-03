@@ -408,4 +408,11 @@ describe('reload edge cases', () => {
     const { sessionId } = await manager.newSession('C:/p')
     expect(manager.loadedIds()).toEqual([sessionId])
   })
+
+  test('cwdOf gives the folder of a loaded session and null otherwise', async () => {
+    await setup()
+    expect(manager.cwdOf('nope')).toBeNull()
+    const { sessionId } = await manager.newSession('C:/p')
+    expect(manager.cwdOf(sessionId)).toBe('C:/p')
+  })
 })

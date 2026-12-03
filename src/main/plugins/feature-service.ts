@@ -24,6 +24,21 @@ export interface PluginSessionPort {
   hasTool(name: string): boolean
 }
 
+/** A feature map from the renderer: a plain object, only boolean values kept. Otherwise undefined. */
+export function sanitizeFeatures(x: unknown): Record<string, boolean> | undefined {
+  if (typeof x !== 'object' || x === null || Array.isArray(x)) return undefined
+  return Object.fromEntries(
+    Object.entries(x).filter((e): e is [string, boolean] => typeof e[1] === 'boolean')
+  )
+}
+
+/** The part of SessionManager that FeatureService drives. */
+export interface SessionReloader {
+  reloadSession(sessionId: string): Promise<'reloaded' | 'deferred'>
+  /** When given and false, there is nothing to reload (the value is only stored). */
+  isLoaded?(sessionId: string): boolean
+}
+
 interface ToolOwner {
   plugin: MainPlugin
   /** Tool name without the plugin prefix. */
@@ -49,7 +64,8 @@ export class FeatureService implements PluginSessionPort {
     for (const p of this.host.active()) {
       for (const f of p.features ?? []) {
         const key = featureKey(p.manifest.id, f.id)
-        out[key] = saved[key] ?? initial[key] ?? f.defaultOn()
+        const start = Object.hasOwn(initial, key) ? initial[key] : undefined
+        out[key] = saved[key] ?? (typeof start === 'boolean' ? start : f.defaultOn())
       }
     }
     return out
@@ -58,6 +74,49 @@ export class FeatureService implements PluginSessionPort {
   /** Merges into what is stored, so choices for plugins that are switched off right now survive. */
   remember(sessionId: string, features: Record<string, boolean>): void {
     this.store.set(sessionId, { ...this.store.get(sessionId), ...features })
+  }
+
+  /**
+   * Stores the new value (together with the session's other resolved features, so nothing stays
+   * unpinned and flips later with `defaultOn()`), then reloads the session. A failed reload puts
+   * the previous stored map back and rethrows. A session that is not loaded only gets the value.
+   */
+  async setSessionFeature(
+    sessionId: string,
+    key: string,
+    on: boolean,
+    mgr: SessionReloader
+  ): Promise<'reloaded' | 'deferred'> {
+    const resolved = this.resolve(sessionId)
+    if (!Object.hasOwn(resolved, key)) throw new Error(`unknown feature: ${key}`)
+    const before = this.store.get(sessionId)
+    this.remember(sessionId, { ...resolved, [key]: on })
+    if (mgr.isLoaded && !mgr.isLoaded(sessionId)) return 'reloaded'
+    try {
+      return await mgr.reloadSession(sessionId)
+    } catch (e) {
+      try {
+        this.store.set(sessionId, before ?? resolved)
+      } catch {
+        /* the store is best effort; the original error is what matters */
+      }
+      throw e
+    }
+  }
+
+  /** Reloads the given sessions, at most `limit` at a time; one failing does not stop the rest. */
+  async reloadAll(ids: string[], mgr: SessionReloader, limit = 2): Promise<void> {
+    const queue = [...ids]
+    const worker = async (): Promise<void> => {
+      for (let id = queue.shift(); id !== undefined; id = queue.shift()) {
+        try {
+          await mgr.reloadSession(id)
+        } catch {
+          /* SessionManager already showed the failure in that session */
+        }
+      }
+    }
+    await Promise.all(Array.from({ length: Math.max(1, Math.min(limit, queue.length)) }, worker))
   }
 
   list(sessionId: string | null): SessionFeatureInfo[] {

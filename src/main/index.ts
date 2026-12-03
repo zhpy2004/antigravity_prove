@@ -38,11 +38,16 @@ import { UsageSnapshots } from './usage-snapshots'
 import { holdUntilDone, shouldNotify } from './notify'
 import { openLoginWindow } from './login-window'
 import { shouldHideOnClose, trayLabels } from './tray'
+import { mainPlugins } from '@plugins/main'
+import { PluginHost } from './plugins/plugin-host'
+import { SessionFeatureStore } from './plugins/session-features'
+import { FeatureService, sanitizeFeatures } from './plugins/feature-service'
 
 const heldNotifications = new Set<object>()
 import { mkdirSync } from 'fs'
 import { IPC, isAgyMethod } from '../shared/ipc-contract'
 import type { ManagerEvent, SessionInit } from '../shared/types'
+import type { PluginInfo, SessionFeatureInfo } from '../shared/plugin-api'
 
 let mainWindow: BrowserWindow | null = null
 /** System tray icon: exists while "keep running in the tray" is on. */
@@ -65,6 +70,11 @@ let worktrees: WorktreeService | null = null
 let worktreeStore: WorktreeStore | null = null
 let archive: SessionArchive | null = null
 let archived: ArchivedSessions | null = null
+/** Plugins and the per-session feature switches; created once in boot(), reused by every agent (re)start. */
+let pluginHost: PluginHost | null = null
+let featureService: FeatureService | null = null
+/** Plugin on/off changes reload their sessions one batch after another (2 sessions at a time). */
+let pluginReloads: Promise<void> = Promise.resolve()
 /** agy's working dir: desktop conversations without a project report it as their cwd. */
 let agyHome = ''
 /** Settles when agy is up (boot or restart); IPC calls wait on it instead of racing it. */
@@ -172,6 +182,7 @@ async function startAgent(): Promise<void> {
     nodeExecPath: process.execPath,
     mcpScriptPath: mcpScriptPath(),
     configStore: sessionConfig ?? undefined,
+    plugins: featureService ?? undefined,
     usageLog: usageLog ?? undefined,
     onTier: (tier) => host?.recordTier(tier),
     catalog: {
@@ -296,6 +307,26 @@ async function boot(): Promise<void> {
     manager: () => manager,
     worktrees
   })
+  pluginHost = new PluginHost({
+    plugins: mainPlugins,
+    dataDir: join(app.getPath('userData'), 'plugins'),
+    isEnabled: (id) => settings.get().plugins[id]?.enabled !== false,
+    broadcast: (pluginId, event, data) => {
+      if (mainWindow && !mainWindow.isDestroyed())
+        mainWindow.webContents.send(IPC.host, { type: 'plugin', pluginId, event, data })
+    },
+    send: async (id, text) => {
+      if (!manager) throw new Error('agent not running')
+      return manager.send(id, text)
+    },
+    appWindow: () => mainWindow,
+    sessionCwd: (id) => manager?.cwdOf(id) ?? null,
+    log: (msg) => console.warn(`[plugins] ${msg}`)
+  })
+  featureService = new FeatureService({
+    host: pluginHost,
+    store: new SessionFeatureStore(join(app.getPath('userData'), 'session-features.json'))
+  })
   queue = new PromptQueue(join(app.getPath('userData'), 'queue.json'))
   queue.load()
   bridge = new HostBridgeServer((hostKey, tool, args) => {
@@ -303,6 +334,7 @@ async function boot(): Promise<void> {
     return manager.handleBridgeCall(hostKey, tool, args)
   })
   await bridge.start()
+  await pluginHost.start() // before the first session: its features are injected at session start
   await startAgent()
   worktrees.start()
   // Quota and credits for the composer and the usage page; ~8 s each, never blocks startup.
@@ -326,6 +358,22 @@ function errorPage(message: string): string {
 <p>${expected}</p></body>`
 }
 
+/** Plugin on/off: the setting, then the plugin itself, then the sessions that use its features. */
+async function setPluginEnabled(id: unknown, on: unknown): Promise<void> {
+  if (typeof id !== 'string' || typeof on !== 'boolean') throw new Error('Invalid arguments')
+  if (!host || !pluginHost || !featureService) throw new Error('Not ready')
+  if (!pluginHost.list().some((p) => p.id === id)) throw new Error(`unknown plugin: ${id}`)
+  host.updateSettings({ plugins: { [id]: { enabled: on } } })
+  await pluginHost.setEnabled(id, on)
+  if (mainWindow && !mainWindow.isDestroyed())
+    mainWindow.webContents.send(IPC.host, { type: 'plugins' })
+  const service = featureService
+  // Not awaited: the switch is done; sessions that fail to reload show it themselves.
+  pluginReloads = pluginReloads
+    .then(() => (manager ? service.reloadAll(manager.loadedIds(), manager) : undefined))
+    .catch(() => {})
+}
+
 async function dispatch(method: string, args: unknown[]): Promise<unknown> {
   if (method === 'restartAgent') return restartAgent()
   if (method === 'pickFolder') {
@@ -342,6 +390,12 @@ async function dispatch(method: string, args: unknown[]): Promise<unknown> {
       ? await dialog.showOpenDialog(mainWindow, opts)
       : await dialog.showOpenDialog(opts)
     return r.canceled ? [] : r.filePaths
+  }
+  if (method === 'updateSettings' && typeof args[0] === 'object' && args[0] !== null) {
+    // Plugin on/off goes through setPluginEnabled, which also starts / stops the plugin.
+    const patch = { ...(args[0] as Record<string, unknown>) }
+    delete patch.plugins
+    args = [patch]
   }
   if (isHostMethod(method)) {
     if (!host) await agentReady.catch(() => {}) // created early in boot
@@ -367,8 +421,35 @@ async function dispatch(method: string, args: unknown[]): Promise<unknown> {
     const a = archive as unknown as Record<string, (...a: unknown[]) => unknown>
     return a[method](...args)
   }
+  if (
+    method === 'pluginList' ||
+    method === 'setPluginEnabled' ||
+    method === 'pluginCall' ||
+    method === 'sessionFeatures'
+  ) {
+    if (!pluginHost) await agentReady.catch(() => {}) // created early in boot
+    if (!pluginHost || !featureService) throw new Error('Not ready')
+    if (method === 'pluginList') return pluginHost.list() satisfies PluginInfo[]
+    if (method === 'setPluginEnabled') return setPluginEnabled(args[0], args[1])
+    if (method === 'pluginCall') {
+      if (typeof args[0] !== 'string' || typeof args[1] !== 'string')
+        throw new Error('Invalid arguments')
+      return pluginHost.call(args[0], args[1], args.slice(2))
+    }
+    const sessionId = args[0]
+    if (sessionId !== null && typeof sessionId !== 'string') throw new Error('Invalid arguments')
+    return featureService.list(sessionId) satisfies SessionFeatureInfo[]
+  }
   await agentReady
   if (!manager) throw new Error('Agent is not running')
+  if (method === 'setSessionFeature') {
+    if (!featureService) throw new Error('Not ready')
+    const [sessionId, key, on] = args
+    if (typeof sessionId !== 'string' || typeof key !== 'string' || typeof on !== 'boolean')
+      throw new Error('Invalid arguments')
+    return featureService.setSessionFeature(sessionId, key, on, manager)
+  }
+  if (method === 'newSession') args = [args[0], sanitizeFeatures(args[1])]
   const m = manager as unknown as Record<string, (...a: unknown[]) => unknown>
   if (method === 'loadSession' && typeof args[0] === 'string')
     worktrees?.assertNotRemoving(args[0], typeof args[1] === 'string' ? args[1] : undefined)
@@ -430,6 +511,8 @@ function createWindow(): void {
   })
 
   mainWindow.on('ready-to-show', () => mainWindow?.show())
+  mainWindow.on('focus', () => pluginHost?.windowFocus(true))
+  mainWindow.on('blur', () => pluginHost?.windowFocus(false))
   // Closing hides the window to the tray (sessions keep running); quitting really closes it.
   mainWindow.on('close', (e) => {
     if (

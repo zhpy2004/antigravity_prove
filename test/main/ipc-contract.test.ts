@@ -44,7 +44,12 @@ test('whitelisted methods pass', () => {
     'repoInfo',
     'createWorktree',
     'cancelWorktree',
-    'attachWorktreeSession'
+    'attachWorktreeSession',
+    'pluginList',
+    'setPluginEnabled',
+    'pluginCall',
+    'sessionFeatures',
+    'setSessionFeature'
   ])
     expect(isAgyMethod(m)).toBe(true)
 })
