@@ -358,6 +358,37 @@ test('hostFor returns the same host object across renders and plugin list change
   expect(new Set(hosts).size).toBe(1)
 })
 
+test('a slot that mounts when its plugin becomes enabled can use its host straight away', async () => {
+  const api = fakeApi()
+  api.pluginList.mockResolvedValue([fakeInfo()])
+  api.pluginCall.mockResolvedValue('loaded')
+  const seen: { call?: Promise<unknown>; session?: unknown } = {}
+  function MountsAndCalls({ host }: { host: RendererHost }): null {
+    useEffect(() => {
+      seen.call = host.call('load')
+      seen.session = host.activeSession()
+      host.toast({ text: 'mounted' })
+    }, [host])
+    return null
+  }
+  function EnabledSlots(): React.JSX.Element {
+    const { enabled, hostFor } = usePlugins()
+    return (
+      <>
+        {enabled.map((p) => (
+          <MountsAndCalls key={p.manifest.id} host={hostFor(p.manifest.id)} />
+        ))}
+      </>
+    )
+  }
+  renderProvider(api, [fakeRenderer], <EnabledSlots />)
+  await act(async () => {})
+  await expect(seen.call).resolves.toBe('loaded')
+  expect(api.pluginCall).toHaveBeenCalledWith('fake', 'load')
+  expect(seen.session).toEqual({ sessionId: 's1', cwd: 'C:\\w' })
+  expect(screen.getByRole('status')).toHaveTextContent('mounted')
+})
+
 test('toast shows and its action runs', async () => {
   const api = fakeApi()
   const run = vi.fn()

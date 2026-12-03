@@ -6,6 +6,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -101,7 +102,9 @@ export function PluginProvider({
 
   // Everything the long-lived host objects read at call time, so the objects can stay stable.
   const latest = useRef({ api, lang, activeSession, openSettings, enabled })
-  useEffect(() => {
+  // A layout effect, not a passive one: a slot that mounts in the same commit as `enabled`
+  // changing runs its own mount effects before this component's passive effects.
+  useLayoutEffect(() => {
     latest.current = { api, lang, activeSession, openSettings, enabled }
   })
   const subs = useRef(new Map<string, Set<(event: string, data: unknown) => void>>())
