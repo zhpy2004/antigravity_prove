@@ -196,3 +196,120 @@ describe('PluginStore', () => {
     expect(JSON.parse(readFileSync(join(dir, `${'a'.repeat(40)}.json`), 'utf8'))).toBe(2)
   })
 })
+
+describe('PluginHost overlapping changes', () => {
+  function deferred(): { promise: Promise<void>; resolve(): void; reject(e: Error): void } {
+    let resolve!: () => void
+    let reject!: (e: Error) => void
+    const promise = new Promise<void>((res, rej) => {
+      resolve = res
+      reject = rej
+    })
+    return { promise, resolve, reject }
+  }
+
+  /** A plugin whose activate stays pending until the test settles the matching deferred. */
+  function slowPlugin(): {
+    plugin: MainPlugin
+    gates: ReturnType<typeof deferred>[]
+    counts: { activate: number; deactivate: number }
+  } {
+    const gates: ReturnType<typeof deferred>[] = []
+    const counts = { activate: 0, deactivate: 0 }
+    const plugin: MainPlugin = {
+      manifest: { ...fakeMain.manifest, id: 'slow' },
+      activate() {
+        counts.activate++
+        const g = deferred()
+        gates.push(g)
+        return g.promise
+      },
+      deactivate() {
+        counts.deactivate++
+      },
+      methods: { echo: (x) => x }
+    }
+    return { plugin, gates, counts }
+  }
+
+  /** Lets queued microtasks run so a pending activate has been entered. */
+  const flush = async (): Promise<void> => {
+    for (let i = 0; i < 5; i++) await Promise.resolve()
+  }
+
+  test('on then off while activate is pending ends inactive and deactivates once', async () => {
+    const { plugin, gates, counts } = slowPlugin()
+    const host = makeHost([plugin], () => false)
+    await host.start()
+    const on = host.setEnabled('slow', true)
+    await flush()
+    expect(counts.activate).toBe(1)
+    const off = host.setEnabled('slow', false)
+    gates[0].resolve()
+    await Promise.all([on, off])
+    expect(host.active()).toEqual([])
+    expect(host.list()[0].enabled).toBe(false)
+    expect(counts).toEqual({ activate: 1, deactivate: 1 })
+    await expect(host.call('slow', 'echo', [1])).rejects.toThrow('unknown plugin method')
+  })
+
+  test('on then on activates once', async () => {
+    const { plugin, gates, counts } = slowPlugin()
+    const host = makeHost([plugin], () => false)
+    await host.start()
+    const a = host.setEnabled('slow', true)
+    const b = host.setEnabled('slow', true)
+    await flush()
+    gates[0].resolve()
+    await Promise.all([a, b])
+    expect(counts.activate).toBe(1)
+    expect(host.active()).toEqual([plugin])
+  })
+
+  test('start overlapping setEnabled activates once', async () => {
+    const { plugin, gates, counts } = slowPlugin()
+    const host = makeHost([plugin], () => true)
+    const started = host.start()
+    const on = host.setEnabled('slow', true)
+    await flush()
+    gates[0].resolve()
+    await Promise.all([started, on])
+    expect(counts.activate).toBe(1)
+    expect(host.active()).toEqual([plugin])
+  })
+
+  test('activate that rejects after being turned off leaves no failed flag', async () => {
+    const { plugin, gates, counts } = slowPlugin()
+    const logs: string[] = []
+    const host = makeHost([plugin], () => false, { log: (m) => logs.push(m) })
+    await host.start()
+    const on = host.setEnabled('slow', true)
+    await flush()
+    const off = host.setEnabled('slow', false)
+    gates[0].reject(new Error('late failure'))
+    await Promise.all([on, off])
+    expect(host.list()[0]).toMatchObject({ enabled: false })
+    expect(host.list()[0].failed).toBeUndefined()
+    expect(host.active()).toEqual([])
+    expect(counts.deactivate).toBe(0)
+    expect(logs.some((l) => l.includes('late failure'))).toBe(true)
+  })
+
+  test('turning back on after a failed activate retries it', async () => {
+    const { plugin, gates, counts } = slowPlugin()
+    const host = makeHost([plugin], () => false)
+    await host.start()
+    const first = host.setEnabled('slow', true)
+    await flush()
+    gates[0].reject(new Error('first'))
+    await first
+    expect(host.list()[0].failed).toContain('first')
+    const second = host.setEnabled('slow', true)
+    await flush()
+    gates[1].resolve()
+    await second
+    expect(counts.activate).toBe(2)
+    expect(host.list()[0].failed).toBeUndefined()
+    expect(host.active()).toEqual([plugin])
+  })
+})

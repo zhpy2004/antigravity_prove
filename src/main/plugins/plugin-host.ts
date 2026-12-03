@@ -30,28 +30,25 @@ export class PluginHost {
   private failed = new Map<string, string>()
   /** Intended on/off state; falls back to the settings until start() or setEnabled() sets it. */
   private wanted = new Map<string, boolean>()
+  private chain = new Map<string, Promise<void>>()
   private focusSubs = new Map<string, Set<(focused: boolean) => void>>()
 
   constructor(private o: PluginHostOptions) {}
 
   async start(): Promise<void> {
     for (const p of this.o.plugins) {
-      const on = this.o.isEnabled(p.manifest.id)
-      this.wanted.set(p.manifest.id, on)
-      if (on) await this.activate(p)
+      const id = p.manifest.id
+      // A setEnabled() that got in before start() wins over the stored setting.
+      if (!this.wanted.has(id)) this.wanted.set(id, this.o.isEnabled(id))
+      await this.enqueue(id, this.wanted.get(id) === true)
     }
   }
 
+  /** Resolves once this change (and any earlier change to the same plugin) has been applied. */
   async setEnabled(id: string, on: boolean): Promise<void> {
-    const p = this.o.plugins.find((x) => x.manifest.id === id)
-    if (!p) return
+    if (!this.o.plugins.some((x) => x.manifest.id === id)) return
     this.wanted.set(id, on)
-    if (on) {
-      if (!this.activated.has(id)) await this.activate(p)
-    } else {
-      this.failed.delete(id)
-      this.deactivate(p)
-    }
+    await this.enqueue(id, on)
   }
 
   list(): PluginInfo[] {
@@ -87,6 +84,30 @@ export class PluginHost {
           this.o.log?.(`plugin ${id}: window focus handler failed: ${messageOf(e)}`)
         }
       }
+    }
+  }
+
+  /**
+   * Changes to one plugin run one after another, so an activate that is still pending can never
+   * be overtaken by a later on/off: activate runs at most once per off-to-on change, and
+   * deactivate runs once per successful activate that is turned off. Steps never reject.
+   */
+  private enqueue(id: string, on: boolean): Promise<void> {
+    const p = this.o.plugins.find((x) => x.manifest.id === id)
+    if (!p) return Promise.resolve()
+    const prev = this.chain.get(id) ?? Promise.resolve()
+    const next = prev.then(() => this.apply(p, on))
+    this.chain.set(id, next)
+    return next
+  }
+
+  private async apply(p: MainPlugin, on: boolean): Promise<void> {
+    const id = p.manifest.id
+    if (on) {
+      if (!this.activated.has(id)) await this.activate(p)
+    } else {
+      this.failed.delete(id)
+      this.deactivate(p)
     }
   }
 
