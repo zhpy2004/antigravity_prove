@@ -47,9 +47,14 @@ export default defineConfig(
           patterns: [
             {
               regex:
-                '(^|/)src/(?!shared/plugin-api$|shared/types$|main/plugins/types$|renderer/src/plugins/api$|renderer/src/plugins/PluginProvider$)',
+                '(^|/)src/(?!(shared/plugin-api|shared/types|main/plugins/types|renderer/src/plugins/api|renderer/src/plugins/PluginProvider)(\\.tsx?)?$)',
               message:
                 'Plugins may only import the public plugin API: src/shared/plugin-api, src/shared/types, src/main/plugins/types, src/renderer/src/plugins/api, src/renderer/src/plugins/PluginProvider.'
+            },
+            {
+              regex: '^@renderer(/|$)(?!plugins/(api|PluginProvider)(\\.tsx?)?$)',
+              message:
+                'Plugins may only import @renderer/plugins/api and @renderer/plugins/PluginProvider from the renderer.'
             }
           ]
         }

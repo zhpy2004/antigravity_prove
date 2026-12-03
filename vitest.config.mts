@@ -4,6 +4,8 @@ import react from '@vitejs/plugin-react'
 import { pluginAliases } from './src/shared/plugin-build.ts'
 
 const plugins = pluginAliases(process.env, import.meta.dirname)
+// Globs treat backslash as an escape, so build them from a forward-slash form of the directory.
+const privateDir = plugins.dir?.replaceAll('\\', '/')
 
 export default defineConfig({
   resolve: {
@@ -35,7 +37,7 @@ export default defineConfig({
         }
       },
       // Tests that live inside the external plugin directory (only when AGY_PRIVATE_PLUGINS is set).
-      ...(plugins.dir
+      ...(privateDir
         ? [
             {
               extends: true as const,
@@ -43,8 +45,8 @@ export default defineConfig({
                 name: 'private-node',
                 environment: 'node' as const,
                 include: [
-                  `${plugins.dir}/test/main/**/*.test.ts`,
-                  `${plugins.dir}/test/shared/**/*.test.ts`
+                  `${privateDir}/test/main/**/*.test.ts`,
+                  `${privateDir}/test/shared/**/*.test.ts`
                 ]
               }
             },
@@ -54,7 +56,7 @@ export default defineConfig({
               test: {
                 name: 'private-renderer',
                 environment: 'jsdom' as const,
-                include: [`${plugins.dir}/test/renderer/**/*.test.{ts,tsx}`],
+                include: [`${privateDir}/test/renderer/**/*.test.{ts,tsx}`],
                 setupFiles: ['test/renderer/setup.ts']
               }
             }
