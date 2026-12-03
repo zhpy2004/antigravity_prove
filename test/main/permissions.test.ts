@@ -35,6 +35,16 @@ test('the three agyhost tools are auto-allowed with the allow_once option id', (
   })
 })
 
+test('plugin tools on the agyhost server are auto-allowed, other MCP servers still ask', () => {
+  expect(routePermission(req('mcp_agyhost_fake_note'), new Set())).toEqual({
+    action: 'auto',
+    outcome: { outcome: { outcome: 'selected', optionId: 'allow' } }
+  })
+  expect(routePermission(req('mcp_other_x'), new Set())).toEqual({ action: 'ask' })
+  expect(routePermission(req('mcp_agyhostile_x'), new Set())).toEqual({ action: 'ask' })
+  expect(routePermission(req('agyhost_fake_note'), new Set())).toEqual({ action: 'ask' })
+})
+
 test('write_file asks with an empty allowlist, auto-allows when allowlisted', () => {
   expect(routePermission(PERM, new Set())).toEqual({ action: 'ask' })
   expect(routePermission(PERM, new Set(['write_file']))).toMatchObject({ action: 'auto' })

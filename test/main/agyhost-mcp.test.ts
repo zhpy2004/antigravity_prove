@@ -115,6 +115,116 @@ test('bridge unreachable → isError result instead of crashing', async () => {
   expect(r.result.isError).toBe(true)
 })
 
+describe('extra tools from AGY_HOST_EXTRA_TOOLS', () => {
+  const EXTRA = [
+    {
+      name: 'fake_note',
+      description: 'Take a note',
+      inputSchema: { type: 'object', properties: { text: { type: 'string' } } }
+    }
+  ]
+  let url: string
+  let hostKey: string
+  let token: string
+  let seen: [string, Record<string, unknown>][]
+  let reply: () => unknown
+
+  async function restart(extra: string | undefined) {
+    child.kill()
+    startScript({
+      AGY_HOST_BRIDGE_URL: url,
+      AGY_HOST_BRIDGE_TOKEN: token,
+      AGY_HOST_SESSION_KEY: hostKey,
+      ...(extra === undefined ? {} : { AGY_HOST_EXTRA_TOOLS: extra })
+    })
+    await rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {} })
+  }
+
+  beforeEach(async () => {
+    seen = []
+    reply = () => ({ ok: true })
+    await server.stop()
+    server = new HostBridgeServer(async (_k, tool, args) => {
+      seen.push([tool, args])
+      return reply()
+    })
+    url = (await server.start()).url
+    ;({ hostKey, token } = server.registerSession())
+  })
+
+  test('tools/list has the three host tools plus the extra ones', async () => {
+    await restart(JSON.stringify(EXTRA))
+    const r = await rpc('tools/list', {})
+    expect(r.result.tools.map((t: any) => t.name).sort()).toEqual([
+      'ask_choices',
+      'fake_note',
+      'update_plan',
+      'wrap_up'
+    ])
+    expect(r.result.tools.find((t: any) => t.name === 'fake_note')).toEqual(EXTRA[0])
+  })
+
+  test('an extra tool forwards its args without toolSummary and returns the result as JSON text', async () => {
+    reply = () => ({ got: 1 })
+    await restart(JSON.stringify(EXTRA))
+    const r = await rpc('tools/call', {
+      name: 'fake_note',
+      arguments: { text: 'hi', nested: { a: [1] }, toolSummary: 'x' }
+    })
+    expect(r.result.isError).toBeUndefined()
+    expect(JSON.parse(text(r))).toEqual({ got: 1 })
+    expect(seen).toEqual([['fake_note', { text: 'hi', nested: { a: [1] } }]])
+  })
+
+  test('a null result comes back as the JSON text null', async () => {
+    reply = () => undefined
+    await restart(JSON.stringify(EXTRA))
+    const r = await rpc('tools/call', { name: 'fake_note', arguments: {} })
+    expect(text(r)).toBe('null')
+  })
+
+  test('a host error becomes an isError result carrying the host message', async () => {
+    reply = () => {
+      throw new Error('tool exploded')
+    }
+    await restart(JSON.stringify(EXTRA))
+    const r = await rpc('tools/call', { name: 'fake_note', arguments: {} })
+    expect(r.result.isError).toBe(true)
+    expect(text(r)).toContain('tool exploded')
+  })
+
+  test('built-in tools keep their validation when extra tools exist', async () => {
+    await restart(JSON.stringify(EXTRA))
+    const r = await rpc('tools/call', { name: 'update_plan', arguments: { items: [] } })
+    expect(r.result.isError).toBe(true)
+    expect(seen).toEqual([])
+  })
+
+  test('an extra tool cannot shadow a built-in one', async () => {
+    await restart(JSON.stringify([{ name: 'wrap_up', description: 'x', inputSchema: {} }]))
+    const r = await rpc('tools/list', {})
+    expect(r.result.tools.filter((t: any) => t.name === 'wrap_up')).toHaveLength(1)
+    const c = await rpc('tools/call', { name: 'wrap_up', arguments: { recap: 'r' } })
+    expect(text(c)).toBe('Wrap-up shown.')
+  })
+
+  test.each(['{', '{"a":1}', '[{"name":1}]', 'null'])(
+    'unusable AGY_HOST_EXTRA_TOOLS %j leaves only the three host tools',
+    async (bad) => {
+      await restart(bad)
+      const r = await rpc('tools/list', {})
+      expect(r.result.tools).toHaveLength(3)
+    }
+  )
+
+  test('an unknown tool name is still an error', async () => {
+    await restart(JSON.stringify(EXTRA))
+    const r = await rpc('tools/call', { name: 'fake_other', arguments: {} })
+    expect(r.result.isError).toBe(true)
+    expect(seen).toEqual([])
+  })
+})
+
 test('script never uses fetch (undici headersTimeout would cut long asks)', () => {
   expect(readFileSync(SCRIPT, 'utf8')).not.toContain('fetch(')
 })

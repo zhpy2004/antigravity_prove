@@ -93,6 +93,38 @@ const TOOLS = [
   }
 ]
 
+// Tools added by plugins, passed by the host as JSON in AGY_HOST_EXTRA_TOOLS. The host has
+// already checked the feature switch; the script only relays. Anything unusable is ignored,
+// and a plugin tool can never replace one of the built-in tools above.
+function parseExtraTools(raw) {
+  if (!raw) return []
+  let list
+  try {
+    list = JSON.parse(raw)
+  } catch {
+    return []
+  }
+  if (!Array.isArray(list)) return []
+  const taken = new Set(TOOLS.map((t) => t.name))
+  const out = []
+  for (const t of list) {
+    if (!t || typeof t.name !== 'string' || !t.name || taken.has(t.name)) continue
+    taken.add(t.name)
+    out.push({
+      name: t.name,
+      description: typeof t.description === 'string' ? t.description : '',
+      inputSchema:
+        t.inputSchema && typeof t.inputSchema === 'object' && !Array.isArray(t.inputSchema)
+          ? t.inputSchema
+          : { type: 'object' }
+    })
+  }
+  return out
+}
+
+const EXTRA_TOOLS = parseExtraTools(process.env.AGY_HOST_EXTRA_TOOLS)
+const EXTRA_NAMES = new Set(EXTRA_TOOLS.map((t) => t.name))
+
 const isStr = (x) => typeof x === 'string'
 const isArr = (x, min, max) => Array.isArray(x) && x.length >= min && x.length <= max
 
@@ -178,12 +210,14 @@ function callHost(tool, args) {
             /* ignore */
           }
           if (res.statusCode === 200) resolve(json ? json.result : null)
-          else
-            reject(
-              new Error(
-                `host bridge returned ${res.statusCode}${json && json.error ? `: ${json.error}` : ''}`
-              )
+          else {
+            const err = new Error(
+              `host bridge returned ${res.statusCode}${json && json.error ? `: ${json.error}` : ''}`
             )
+            // The host's own message (what a plugin tool threw), for plugin tool results.
+            if (json && typeof json.error === 'string') err.hostMessage = json.error
+            reject(err)
+          }
         })
         res.on('error', reject)
       }
@@ -201,8 +235,21 @@ const toolText = (id, text, isError = false) =>
     result: { content: [{ type: 'text', text }], ...(isError ? { isError: true } : {}) }
   })
 
+async function onExtraToolCall(id, name, rawArgs) {
+  const args =
+    rawArgs && typeof rawArgs === 'object' && !Array.isArray(rawArgs) ? { ...rawArgs } : {}
+  delete args.toolSummary // agy adds this to every call
+  try {
+    const result = await callHost(name, args)
+    toolText(id, JSON.stringify(result ?? null))
+  } catch (e) {
+    toolText(id, e.hostMessage ?? `Antigravity Desktop is not reachable: ${e.message}`, true)
+  }
+}
+
 async function onToolCall(id, params) {
   const name = params && params.name
+  if (EXTRA_NAMES.has(name)) return onExtraToolCall(id, name, params.arguments)
   let args
   try {
     args = clean(name, params && params.arguments)
@@ -247,7 +294,7 @@ createInterface({ input: process.stdin, crlfDelay: Infinity }).on('line', (line)
       send({ jsonrpc: '2.0', id, result: {} })
       return
     case 'tools/list':
-      send({ jsonrpc: '2.0', id, result: { tools: TOOLS } })
+      send({ jsonrpc: '2.0', id, result: { tools: [...TOOLS, ...EXTRA_TOOLS] } })
       return
     case 'tools/call':
       void onToolCall(id, params)

@@ -9,6 +9,7 @@ import type { PromptQueue } from './queue'
 import { toPromptBlocks } from './attachments'
 import { normalizeCwd } from '../shared/paths'
 import type { UsageEntry } from '../shared/usage-summary'
+import type { PluginSessionPort } from './plugins/feature-service'
 
 /** PromptResponse.usage keys (Phase 1 measured) copied into the usage log. */
 const TOKEN_KEYS = [
@@ -63,6 +64,8 @@ export interface SessionManagerDeps {
   usageLog?: { append(e: UsageEntry): void }
   /** The tier agy reported on session/new or session/load (account page). */
   onTier?: (tier: Tier) => void
+  /** Plugin features: prompt snippets and agyhost tools injected per session (feature-service.ts). */
+  plugins?: PluginSessionPort
 }
 
 /** agy's wording when the subscription quota is used up. */
@@ -121,6 +124,8 @@ interface SessionState {
   /** Last usage_update.used seen. */
   contextUsed?: number
   turnQuotaError: boolean
+  /** Plugin features on for this session (`<pluginId>.<featureId>` → on); what agy was given. */
+  features: Record<string, boolean>
 }
 
 const RECAP_MAX = 300
@@ -195,11 +200,14 @@ export class SessionManager extends EventEmitter {
 
   // ---- sessions ----
 
-  async newSession(cwd: string): Promise<SessionInit> {
-    const { hostKey, spec } = this.prepareHost()
+  /** `initialFeatures`: the welcome page's plugin toggles, used where nothing is stored yet. */
+  async newSession(cwd: string, initialFeatures?: Record<string, boolean>): Promise<SessionInit> {
+    const features = this.deps.plugins?.resolve(null, initialFeatures) ?? {}
+    const { hostKey, spec, systemPrompt } = this.prepareHost(features)
     try {
-      const init = await this.deps.acp.newSession(cwd, [spec], SYSTEM_PROMPT_APPEND)
-      this.track(init.sessionId, cwd, hostKey)
+      const init = await this.deps.acp.newSession(cwd, [spec], systemPrompt)
+      this.track(init.sessionId, cwd, hostKey, undefined, features)
+      this.rememberFeatures(init.sessionId, features)
       const configOptions = withFullAccess(init.configOptions, false)
       this.state(init.sessionId).config = configOptions
       this.noteTier(init)
@@ -230,12 +238,13 @@ export class SessionManager extends EventEmitter {
     if (prev && (prev.running || prev.pendingPerms.size > 0 || prev.pendingAsks.size > 0)) {
       throw new Error('Session is busy: stop the current turn before reloading it')
     }
-    const { hostKey, spec } = this.prepareHost()
+    const features = this.deps.plugins?.resolve(sessionId) ?? {}
+    const { hostKey, spec, systemPrompt } = this.prepareHost(features)
     // Track before the call: agy replays history as session/update while load is in flight.
-    this.track(sessionId, cwd, hostKey, prev)
+    this.track(sessionId, cwd, hostKey, prev, features)
     try {
       const init = await this.reapplyConfig(
-        await this.deps.acp.loadSession(sessionId, cwd, [spec], SYSTEM_PROMPT_APPEND)
+        await this.deps.acp.loadSession(sessionId, cwd, [spec], systemPrompt)
       )
       const tracked = this.sessions.get(sessionId)
       const configOptions = withFullAccess(init.configOptions, tracked?.fullAccess === true)
@@ -470,26 +479,65 @@ export class SessionManager extends EventEmitter {
         this.emitHost(s.sessionId, { kind: 'ask_deferred', askId })
         return DEFERRED
       }
-      default:
-        throw new Error(`unknown tool: ${tool}`)
+      default: {
+        const plugins = this.deps.plugins
+        if (!plugins?.hasTool(tool)) throw new Error(`unknown tool: ${tool}`)
+        // A throwing plugin tool rejects: the bridge answers 500 and agyhost reports isError.
+        return plugins.callTool(tool, args, {
+          sessionId: s.sessionId,
+          cwd: s.cwd,
+          features: s.features
+        })
+      }
     }
   }
 
   // ---- internals ----
 
-  private prepareHost(): { hostKey: string; spec: McpServerSpec } {
+  /** Registers the bridge session and builds the agyhost server + system prompt for `features`. */
+  private prepareHost(features: Record<string, boolean>): {
+    hostKey: string
+    spec: McpServerSpec
+    systemPrompt: string
+  } {
     const { hostKey, token } = this.deps.bridge.registerSession()
-    const spec = buildAgyhostServer({
-      nodeExecPath: this.deps.nodeExecPath,
-      scriptPath: this.deps.mcpScriptPath,
-      bridgeUrl: this.deps.bridge.url,
-      hostKey,
-      token
-    })
-    return { hostKey, spec }
+    try {
+      const extra = this.deps.plugins?.contributions(features)
+      const spec = buildAgyhostServer({
+        nodeExecPath: this.deps.nodeExecPath,
+        scriptPath: this.deps.mcpScriptPath,
+        bridgeUrl: this.deps.bridge.url,
+        hostKey,
+        token,
+        extraTools: extra?.tools
+      })
+      const systemPrompt = extra?.promptAppend
+        ? `${SYSTEM_PROMPT_APPEND}\n\n${extra.promptAppend}`
+        : SYSTEM_PROMPT_APPEND
+      return { hostKey, spec, systemPrompt }
+    } catch (e) {
+      this.deps.bridge.unregisterSession(hostKey)
+      throw e
+    }
   }
 
-  private track(sessionId: string, cwd: string, hostKey: string, prev?: SessionState): void {
+  /** Persist what this session was started with, so a later session/load injects the same. */
+  private rememberFeatures(sessionId: string, features: Record<string, boolean>): void {
+    if (Object.keys(features).length === 0) return
+    try {
+      this.deps.plugins?.remember(sessionId, features)
+    } catch {
+      /* only means the choice is not restored after a reload */
+    }
+  }
+
+  private track(
+    sessionId: string,
+    cwd: string,
+    hostKey: string,
+    prev?: SessionState,
+    features: Record<string, boolean> = prev?.features ?? {}
+  ): void {
     this.sessions.set(sessionId, {
       sessionId,
       cwd,
@@ -507,7 +555,8 @@ export class SessionManager extends EventEmitter {
       config: prev?.config ?? [],
       turnStartedAt: 0,
       turnToolCalls: 0,
-      turnQuotaError: false
+      turnQuotaError: false,
+      features
     })
     this.byHostKey.set(hostKey, sessionId)
   }

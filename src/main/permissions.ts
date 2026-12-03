@@ -7,6 +7,9 @@ export const AUTO_ALLOW_TOOLS: ReadonlySet<string> = new Set([
   'mcp_agyhost_ask_choices'
 ])
 
+/** Every tool of the agyhost server, plugin tools included: they only show things in the UI. */
+const AGYHOST_TOOL_PREFIX = 'mcp_agyhost_'
+
 /** Session-allowlist key: execute tools are scoped to the command's first word. */
 export function permissionKey(tc: AcpToolCall): string {
   const name = tc.name ?? tc.title ?? 'tool'
@@ -27,7 +30,12 @@ export function routePermission(
   const allow = p.options.find((o) => o.kind === 'allow_once')
   if (!allow) return { action: 'ask' }
   const name = p.toolCall.name ?? ''
-  if (fullAccess || AUTO_ALLOW_TOOLS.has(name) || sessionAllow.has(permissionKey(p.toolCall))) {
+  if (
+    fullAccess ||
+    AUTO_ALLOW_TOOLS.has(name) ||
+    name.startsWith(AGYHOST_TOOL_PREFIX) ||
+    sessionAllow.has(permissionKey(p.toolCall))
+  ) {
     return {
       action: 'auto',
       outcome: { outcome: { outcome: 'selected', optionId: allow.optionId } }
