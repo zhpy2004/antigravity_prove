@@ -451,7 +451,7 @@ test('ContextMenu is reusable on its own', async () => {
 
 // --- Files card file menu (Task 9) ---
 
-const FILE = 'E:\proj\src\app.ts'
+const FILE = 'E:\\proj\\src\\app.ts'
 
 function filesView(): SessionView {
   return applyUpdate(emptyView('s1'), {
