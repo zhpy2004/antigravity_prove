@@ -515,3 +515,94 @@ test('file row menu without plugins only reveals', async () => {
       .map((i) => i.textContent)
   ).toEqual(['Show in file manager'])
 })
+
+// --- Plugin tool cards (Task 11) ---
+
+function toolView(name: string, rawInput: unknown): SessionView {
+  const v = emptyView('s1')
+  const item = {
+    type: 'tool' as const,
+    id: 't1',
+    name,
+    kind: 'other' as const,
+    status: 'completed' as const,
+    title: `Run ${name}`,
+    paths: [],
+    diffs: [],
+    rawInput
+  }
+  return { ...v, items: [item] }
+}
+
+async function renderToolChat(
+  view: SessionView,
+  plugin: RendererPlugin,
+  infos: PluginInfo[],
+  mode: 'normal' | 'verbose' = 'normal'
+): Promise<void> {
+  const api = fakeApi()
+  api.pluginList.mockResolvedValue(infos)
+  render(
+    <PluginProvider api={api} plugins={[plugin]} activeSession={() => null} openSettings={() => {}}>
+      <Chat view={view} mode={mode} api={api} />
+    </PluginProvider>
+  )
+  await act(async () => {})
+}
+
+test('plugin tool cards show in normal view', async () => {
+  await renderToolChat(toolView('mcp_agyhost_fake_note', { text: 'hi' }), fakeRenderer, [
+    info(fakeRenderer)
+  ])
+  expect(screen.getByTestId('fake-toolCards')).toBeInTheDocument()
+  expect(screen.queryByText('Run mcp_agyhost_fake_note')).toBeNull()
+})
+
+test('card gets args without toolSummary', async () => {
+  const card = vi.fn((_: { args: Record<string, unknown>; sessionId: string }) => (
+    <div data-testid="spy-card" />
+  ))
+  const plugin: RendererPlugin = {
+    ...fakeRenderer,
+    slots: { ...fakeRenderer.slots, toolCards: { note: card } }
+  }
+  await renderToolChat(
+    toolView('mcp_agyhost_fake_note', { text: 'hi', toolSummary: 'Writing a note' }),
+    plugin,
+    [info(plugin)]
+  )
+  expect(screen.getByTestId('spy-card')).toBeInTheDocument()
+  const props = card.mock.calls.at(-1)![0]
+  expect(props.args).toEqual({ text: 'hi' })
+  expect(props.sessionId).toBe('s1')
+})
+
+test('a card with non-object input gets empty args', async () => {
+  const card = vi.fn((_: { args: Record<string, unknown> }) => <div data-testid="spy-card" />)
+  const plugin: RendererPlugin = {
+    ...fakeRenderer,
+    slots: { ...fakeRenderer.slots, toolCards: { note: card } }
+  }
+  await renderToolChat(toolView('mcp_agyhost_fake_note', ['x']), plugin, [info(plugin)])
+  expect(card.mock.calls.at(-1)![0].args).toEqual({})
+})
+
+test('disabled plugin tool falls back to a tool row', async () => {
+  await renderToolChat(toolView('mcp_agyhost_fake_note', { text: 'hi' }), fakeRenderer, [
+    info(fakeRenderer, { enabled: false })
+  ])
+  expect(screen.queryByTestId('fake-toolCards')).toBeNull()
+  expect(document.querySelector('.chat')!.textContent).toMatch(/note/i)
+})
+
+test('built-in host tools stay hidden in normal view', async () => {
+  for (const name of [
+    'mcp_agyhost_update_plan',
+    'mcp_agyhost_wrap_up',
+    'mcp_agyhost_ask_choices'
+  ]) {
+    const { unmount } = render(<Chat view={toolView(name, {})} mode="normal" api={fakeApi()} />)
+    expect(document.querySelector('.chat .column')!.textContent).not.toContain(name)
+    unmount()
+  }
+})

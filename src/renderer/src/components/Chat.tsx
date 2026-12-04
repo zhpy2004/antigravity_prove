@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { AgyApi } from '../../../shared/ipc-contract'
-import type { Attachment, SessionView, TranscriptItem } from '../../../shared/types'
+import type { Attachment, SessionView, ToolItem, TranscriptItem } from '../../../shared/types'
 import type { ViewMode } from '../store'
 import { AskCard } from './AskCard'
 import { Markdown } from './Markdown'
@@ -154,7 +154,7 @@ function Item({
     case 'thought':
       return mode === 'normal' ? null : <div className="msg thought">{item.text}</div>
     case 'tool':
-      return <ToolRow item={item} mode={mode} />
+      return <ToolItemView item={item} mode={mode} sessionId={sessionId} />
     case 'permission':
       return <PermissionCard item={item} sessionId={sessionId} api={api} />
     case 'ask':
@@ -164,10 +164,63 @@ function Item({
   }
 }
 
+const HOST_PREFIX = 'mcp_agyhost_'
+type ToolCard = NonNullable<RendererPlugin['slots']['toolCards']>[string]
+
+/**
+ * A plugin tool call (`mcp_agyhost_<id>_<tool>`) is drawn by that plugin's card when the plugin is
+ * on and has one, keyed by `toolNameFor(id, tool)` or the bare tool name; else a normal tool row.
+ */
+function ToolItemView({
+  item,
+  mode,
+  sessionId
+}: {
+  item: ToolItem
+  mode: ViewMode
+  sessionId: string
+}): React.JSX.Element {
+  const { enabled, hostFor } = usePlugins()
+  let found: { plugin: RendererPlugin; Card: ToolCard } | null = null
+  if (item.name.startsWith(HOST_PREFIX)) {
+    const short = item.name.slice(HOST_PREFIX.length)
+    for (const p of enabled) {
+      const id = p.manifest.id
+      if (!short.startsWith(`${id}_`)) continue
+      const cards = p.slots.toolCards ?? {}
+      const tool = short.slice(id.length + 1)
+      const Card = Object.hasOwn(cards, short)
+        ? cards[short]
+        : Object.hasOwn(cards, tool)
+          ? cards[tool]
+          : undefined
+      if (Card) found = { plugin: p, Card }
+      break
+    }
+  }
+  if (!found) return <ToolRow item={item} mode={mode} />
+  const { plugin, Card } = found
+  const raw = item.rawInput
+  const args: Record<string, unknown> =
+    raw && typeof raw === 'object' && !Array.isArray(raw) ? { ...(raw as object) } : {}
+  delete args.toolSummary
+  return (
+    <SlotBoundary pluginId={plugin.manifest.id}>
+      <Card host={hostFor(plugin.manifest.id)} sessionId={sessionId} item={item} args={args} />
+    </SlotBoundary>
+  )
+}
+
 // The app's own plan / wrap-up / question tools already show as the plan box, recap and
-// question card; listing their calls as tool rows is noise (shown in Verbose only).
+// question card; listing their calls as tool rows is noise (shown in Verbose only). Plugin tools
+// (same prefix) are not hidden: they show as the plugin's card or as a normal tool row.
+const BUILT_IN_HOST_TOOLS = new Set([
+  'mcp_agyhost_update_plan',
+  'mcp_agyhost_wrap_up',
+  'mcp_agyhost_ask_choices'
+])
 const isHostTool = (item: TranscriptItem): boolean =>
-  item.type === 'tool' && item.name.startsWith('mcp_agyhost_')
+  item.type === 'tool' && BUILT_IN_HOST_TOOLS.has(item.name)
 
 export function Chat({
   view,
