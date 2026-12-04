@@ -32,7 +32,7 @@ export function SessionRail({
     <aside className="rail" aria-label={t('sessionRail')}>
       <ContextCard usage={view.usage} items={view.items} sessionId={view.sessionId} api={api} />
       <ChangesCard view={view} summary={summary} onOpenDiff={onOpenDiff} pr={pr} api={api} />
-      <FilesCard view={view} />
+      <FilesCard view={view} sessionId={view.sessionId} api={api} />
       <SessionCard view={view} summary={summary} row={row} />
     </aside>
   )

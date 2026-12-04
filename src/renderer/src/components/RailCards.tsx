@@ -1,9 +1,13 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { folderName } from '../../../shared/paths'
 import type { ChangesSummary } from '../../../shared/git-types'
 import type { SessionSummary, SessionView, ToolKind } from '../../../shared/types'
+import type { AgyApi } from '../../../shared/ipc-contract'
 import { Icon } from './Icon'
 import { useI18n, type MessageKey } from '../i18n'
+import { runPluginItem } from '../menu-actions'
+import { SlotBoundary, usePlugins } from '../plugins/PluginProvider'
+import { ContextMenu, type ContextMenuItem } from './SelectionMenu'
 
 /** Collapsible card in the session rail (same look as the Context card). */
 export function RailCard({
@@ -180,7 +184,15 @@ function filesTouched(view: SessionView): { path: string; label: MessageKey }[] 
   return [...changed.values(), ...read.values()]
 }
 
-export function FilesCard({ view }: { view: SessionView }): React.JSX.Element {
+export function FilesCard({
+  view,
+  sessionId,
+  api
+}: {
+  view: SessionView
+  sessionId: string
+  api: AgyApi
+}): React.JSX.Element {
   const { t } = useI18n()
   const files = filesTouched(view)
   return (
@@ -195,10 +207,77 @@ export function FilesCard({ view }: { view: SessionView }): React.JSX.Element {
               <span className={`file-badge${f.label === 'read' ? '' : ' changed'}`}>
                 {t(f.label)}
               </span>
+              <FileRowMenu path={f.path} sessionId={sessionId} api={api} />
             </li>
           ))}
         </ul>
       )}
     </RailCard>
+  )
+}
+
+/**
+ * The `⋯` button of one row in the Files card (shown on hover and keyboard focus): show the file
+ * in the file manager, then each enabled plugin's file menu items.
+ */
+function FileRowMenu({
+  path,
+  sessionId,
+  api
+}: {
+  /** The file's absolute path. */
+  path: string
+  sessionId: string
+  api: AgyApi
+}): React.JSX.Element {
+  const { t, lang } = useI18n()
+  const { enabled } = usePlugins()
+  const button = useRef<HTMLButtonElement>(null)
+  const [at, setAt] = useState<{ x: number; y: number } | null>(null)
+  const name = folderName(path)
+
+  const open = (): void => {
+    const r = button.current?.getBoundingClientRect()
+    setAt({ x: r?.left ?? 0, y: r?.bottom ?? 0 })
+  }
+  const items: ContextMenuItem[] = [
+    {
+      id: 'reveal',
+      label: t('revealInFolder'),
+      icon: <Icon name="folder" size={14} />,
+      run: () => void api.revealPath(path).catch(() => {})
+    },
+    ...enabled.flatMap((p) =>
+      (p.slots.fileMenuItems ?? []).map((it) => ({
+        id: `${p.manifest.id}:${it.id}`,
+        label: it.label[lang],
+        icon: it.icon ? <SlotBoundary pluginId={p.manifest.id}>{it.icon}</SlotBoundary> : undefined,
+        run: () => runPluginItem(p.manifest.id, () => it.run({ sessionId, path }))
+      }))
+    )
+  ]
+  return (
+    <>
+      <button
+        ref={button}
+        type="button"
+        className="file-more"
+        aria-haspopup="menu"
+        aria-expanded={at !== null}
+        aria-label={t('fileMenuFor', { name })}
+        title={t('fileMenu')}
+        onClick={open}
+      >
+        <Icon name="more" size={14} />
+      </button>
+      {at && (
+        <ContextMenu
+          items={items}
+          position={at}
+          label={t('fileMenuFor', { name })}
+          onClose={() => setAt(null)}
+        />
+      )}
+    </>
   )
 }

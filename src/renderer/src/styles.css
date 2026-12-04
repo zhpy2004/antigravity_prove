@@ -1896,6 +1896,28 @@ body.resizing .sidebar-resize {
 .file-badge.changed {
   color: var(--ok);
 }
+/* hidden by opacity, not display, so it stays reachable with Tab */
+.file-more {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 5px;
+  color: var(--muted);
+  opacity: 0;
+}
+.rail-files li:hover .file-more,
+.rail-files li:focus-within .file-more,
+.file-more[aria-expanded='true'] {
+  opacity: 1;
+}
+.file-more:hover,
+.file-more:focus-visible {
+  background: var(--hover);
+  color: var(--text);
+  outline: none;
+}
 .rail-card-headrow {
   display: flex;
   align-items: center;

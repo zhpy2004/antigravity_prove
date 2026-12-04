@@ -10,6 +10,7 @@ import type { PluginInfo } from '../../src/shared/plugin-api'
 import type { RendererPlugin } from '../../src/renderer/src/plugins/api'
 import { PluginProvider } from '../../src/renderer/src/plugins/PluginProvider'
 import { TitleBar } from '../../src/renderer/src/components/TitleBar'
+import { FilesCard } from '../../src/renderer/src/components/RailCards'
 import { fakeApi } from './helpers'
 import { fakeRenderer, throwingRenderer } from '../fixtures/plugins/fake.renderer'
 
@@ -446,4 +447,71 @@ test('ContextMenu is reusable on its own', async () => {
   await userEvent.click(screen.getByRole('menuitem', { name: 'Alpha' }))
   expect(run).toHaveBeenCalledTimes(1)
   expect(onClose).toHaveBeenCalled()
+})
+
+// --- Files card file menu (Task 9) ---
+
+const FILE = 'E:\proj\src\app.ts'
+
+function filesView(): SessionView {
+  return applyUpdate(emptyView('s1'), {
+    sessionUpdate: 'tool_call',
+    toolCallId: 't1',
+    title: 'Edit app.ts',
+    kind: 'edit',
+    status: 'completed',
+    locations: [{ path: FILE }]
+  })
+}
+
+test('file row menu has reveal and plugin items', async () => {
+  const fileRun = vi.fn()
+  const plugin: RendererPlugin = {
+    ...fakeRenderer,
+    slots: {
+      ...fakeRenderer.slots,
+      fileMenuItems: [{ ...fakeRenderer.slots.fileMenuItems![0], run: fileRun }]
+    }
+  }
+  const api = fakeApi()
+  api.pluginList.mockResolvedValue([info(plugin)])
+  render(
+    <PluginProvider api={api} plugins={[plugin]} activeSession={() => null} openSettings={() => {}}>
+      <FilesCard view={filesView()} sessionId="s1" api={api} />
+    </PluginProvider>
+  )
+  await act(async () => {})
+  const more = screen.getByRole('button', { name: /app\.ts/ })
+  expect(more).toHaveAttribute('aria-haspopup', 'menu')
+  await userEvent.click(more)
+  const menu = screen.getByRole('menu')
+  expect(
+    within(menu)
+      .getAllByRole('menuitem')
+      .map((i) => i.textContent)
+  ).toEqual(['Show in file manager', 'Fake file'])
+  expect(within(menu).getByTestId('fake-fileMenuItems')).toBeInTheDocument()
+  await userEvent.click(within(menu).getByRole('menuitem', { name: 'Show in file manager' }))
+  expect(api.revealPath).toHaveBeenCalledWith(FILE)
+  expect(screen.queryByRole('menu')).toBeNull()
+  await userEvent.click(screen.getByRole('button', { name: /app\.ts/ }))
+  await userEvent.click(screen.getByRole('menuitem', { name: 'Fake file' }))
+  expect(fileRun).toHaveBeenCalledWith({ sessionId: 's1', path: FILE })
+})
+
+test('file row menu without plugins only reveals', async () => {
+  const api = fakeApi()
+  api.pluginList.mockResolvedValue([])
+  render(
+    <PluginProvider api={api} plugins={[]} activeSession={() => null} openSettings={() => {}}>
+      <FilesCard view={filesView()} sessionId="s1" api={api} />
+    </PluginProvider>
+  )
+  await act(async () => {})
+  await userEvent.click(screen.getByRole('button', { name: /app\.ts/ }))
+  expect(
+    within(screen.getByRole('menu'))
+      .getAllByRole('menuitem')
+      .map((i) => i.textContent)
+  ).toEqual(['Show in file manager'])
 })
