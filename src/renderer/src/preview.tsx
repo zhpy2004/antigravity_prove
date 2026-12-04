@@ -3,6 +3,7 @@
 // http://localhost:5173/preview.html while `npm run dev` runs. Never touches agy.
 //   ?view=welcome   no session opened (welcome screen)
 //   ?view=idle      finished turn with recap instead of a live one
+//   ?page=plugins   every plugin slot filled by the test plugin, menus open (&empty=1: no plugins)
 import './styles.css'
 
 import { createRoot } from 'react-dom/client'
@@ -33,6 +34,7 @@ import { Pet } from './components/Pet'
 import type { PetMood } from './pet'
 import type { UsageEntry } from '../../shared/usage-summary'
 import type { UsageSnapshot } from '../../shared/usage-snapshot'
+import { renderPluginsPreview } from './preview-plugins'
 
 const params = new URLSearchParams(location.search)
 // The host adds the full-access mode to agy's list (src/main/full-access.ts): show it here too.
@@ -451,7 +453,13 @@ const api: AgyApi = {
   }
 }
 
-if (params.get('page') === 'pet') {
+const page = params.get('page')
+if (page === 'plugins') {
+  renderPluginsPreview(
+    api,
+    previewOptions.find((o) => o.id === 'mode')
+  )
+} else if (page === 'pet') {
   // ?page=pet[&scheme=...]: every pet pose in both coats, sitting on composer-shaped boxes, so the
   // real CSS (position, animation, bubble) can be screenshotted without driving a session.
   const MOODS: PetMood[] = ['idle', 'work', 'wait', 'error', 'done']
@@ -503,7 +511,7 @@ if (params.get('page') === 'settings') {
     pickTab()
   }
   openSettings()
-} else if (view !== 'welcome') {
+} else if (view !== 'welcome' && page !== 'plugins' && page !== 'pet') {
   // Open the first session the way a user would.
   const tryOpen = (): void => {
     const item = document.querySelector<HTMLButtonElement>('.sidebar-item')

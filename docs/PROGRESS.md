@@ -1,6 +1,6 @@
 # 进度记录：Antigravity Desktop
 
-> 最后更新：2026-12-02 夜（视觉改版第 1–3 段全部做完、第 1、2 段用户已通过，在分支 `redesign`，26 个提交未合并进 `main`；另加了完全权限、K/M 数字、单实例锁、系统托盘、欢迎页宠物，最新提交 `0204cb3`，当前版本已打包安装；剩余工作见 Next steps 第 4 条末尾的"新会话从这里接着做"。此前：Claude Code 做了生态调研和视觉改版设计；第 2 块 19 个任务在分支 `block2` 上全部完成，2 个 Important 已修，真机验收 16 项全部通过，结果见 `docs/block2-acceptance.md`；12-01 已快进合并进 `main`（`block2` 分支已删除），下一步是第 3 块（面板）。验收时发现 3 个不阻塞合并的小问题：欢迎页"最近文件夹"混进 worktree 目录、Diff 面板打开时输入框模型按钮被裁、agy 1.5.18 拒绝加载反重力桌面端旧会话时没有友好提示。账号现在只有 Gemini 组，没有 Claude 组）。状态：M1 Task 1–11 完成，界面已按 CCD 改版、打磨并汉化；Task 12 真机验收 8 项全部通过（第 2 项的带 diff 审批卡片未在真机出现过，见验收记录）；第 1 块（设置 / 账户 / 用量 / 输入框，加应用内 Google 登录）已实现、真机验收、最终审查的 Critical/Important 已修完，用户在场的确认（系统通知、退出登录、应用内登录）也都通过。M1 和第 1 块已于 11-27 快进合并进 `main`（`m1`、`block1` 分支已删除），下一步是第 2 块（Git）。
+> 最后更新：2026-12-04（插件宿主 Task 1–12 的实现部分做完，在分支 `plugin-host`（从 `redesign` 拉出），未合并、未推送；剩下：预览页截图等用户确认、不耗额度的重新加载探针等用户同意、整分支审查。详见 Done so far 第 9 条和 Next steps 第 5 条。）以下为 12-02 的记录：2026-12-02 夜（视觉改版第 1–3 段全部做完、第 1、2 段用户已通过，在分支 `redesign`，26 个提交未合并进 `main`；另加了完全权限、K/M 数字、单实例锁、系统托盘、欢迎页宠物，最新提交 `0204cb3`，当前版本已打包安装；剩余工作见 Next steps 第 4 条末尾的"新会话从这里接着做"。此前：Claude Code 做了生态调研和视觉改版设计；第 2 块 19 个任务在分支 `block2` 上全部完成，2 个 Important 已修，真机验收 16 项全部通过，结果见 `docs/block2-acceptance.md`；12-01 已快进合并进 `main`（`block2` 分支已删除），下一步是第 3 块（面板）。验收时发现 3 个不阻塞合并的小问题：欢迎页"最近文件夹"混进 worktree 目录、Diff 面板打开时输入框模型按钮被裁、agy 1.5.18 拒绝加载反重力桌面端旧会话时没有友好提示。账号现在只有 Gemini 组，没有 Claude 组）。状态：M1 Task 1–11 完成，界面已按 CCD 改版、打磨并汉化；Task 12 真机验收 8 项全部通过（第 2 项的带 diff 审批卡片未在真机出现过，见验收记录）；第 1 块（设置 / 账户 / 用量 / 输入框，加应用内 Google 登录）已实现、真机验收、最终审查的 Critical/Important 已修完，用户在场的确认（系统通知、退出登录、应用内登录）也都通过。M1 和第 1 块已于 11-27 快进合并进 `main`（`m1`、`block1` 分支已删除），下一步是第 2 块（Git）。
 > 每完成一个任务或会话结束前，更新本文件的 “Done so far / Current state / Next steps” 三节。
 
 ## Goal
@@ -98,7 +98,14 @@
    - 临时文件在 `.superpowers/gallery/`（图集页、设计稿的生成脚本 `build-a2.mjs`，已被 git 忽略；设计稿的成品已存进 `docs/spec/`，生成脚本不必保留）。我起的三个预览服务（5199、5301、5302）已全部停掉。
    - 已知问题：用户那边 5173 端口上跑着的 `npm run dev` 缓存过期，`preview.html` 打不开（`App.tsx` 被当成空模块），重启 `npm run dev` 即可。
 
+9. **插件宿主（2026-12-03 – 12-04，分支 `plugin-host`）**：设计 `docs/superpowers/specs/2026-12-02-plugin-host-design.md`（用户 12-03 批准），计划 `docs/superpowers/plans/2026-12-03-plugin-host.md`，执行记录（全部 Ruling、每个任务的提交和审查结论）在 git 忽略的 `.superpowers/sdd/2026-12-03-plugin-host/progress.md`，**恢复时先读它**。插件开发说明 `docs/plugins.md`。
+   - Task 1–8 由子代理实现并逐个审查（12-03）。Task 8 审查剩的 2 个 Important 12-04 处理：① 右键菜单的 `.context-menu` 和后面的 `.menu` 同优先级，被盖掉了固定定位、层级和最小宽度，改成 `.menu.context-menu`，加了 CSS 回归测试（先红后绿）；② "测试里 console.error 的 spy 没还原、错误路径测试可能无效"经核实不成立：测试文件顶部早有 `afterEach(() => vi.restoreAllMocks())`，探针测试确认 vitest 5.1.2 会还原 spy，把 `runPluginItem` 故意改成不记日志后 3 个错误路径测试都失败，所以没改。
+   - 12-04 在同一会话里接着做完 Task 9–12（没再派子代理、没做逐任务独立审查）：Task 9 右栏"文件"卡片每行的 `⋯` 菜单（在文件管理器中显示 + 插件项）；Task 10 输入框的插件提示条、模式菜单里的"技能"分组（按会话开关，欢迎页里作为新会话初始值）、参考块（`src/shared/prompt-blocks.ts`、`references-store.ts`，发送时放在正文前，失败保留）和用户消息里交给插件渲染、"正在应用设置…"状态行；Task 11 插件工具调用显示成插件卡片（内置三个宿主工具照旧在普通视图隐藏，插件工具不再被隐藏）；Task 12 `docs/plugins.md`、`scripts/check-private-leak.mjs`（词表从环境变量 `AGY_PRIVATE_TERMS` 读，不进仓库）、预览页 `?page=plugins`（`&empty=1` 空状态、`&lang=zh`）、截图 `docs/plugin-shots/`。
+   - 实跑（12-04）：`npx vitest run` 102 个文件 1145 个测试通过；`npm run typecheck` 0 错误；`npm run lint` 0 错误 55 警告（和基线一样）；不设 `AGY_PRIVATE_PLUGINS` 时 `npx electron-vite build` 成功，产物里搜不到测试插件和插件预览页；泄漏检查脚本跑过一次，0 命中。
+   - 截图是用 Chrome 无头模式对 `.superpowers/vite.preview.config.mjs` 起的预览服务（5199 端口，已停）拍的，不是 Electron 窗口；**还没交给用户确认样式**。
+
 ## Current state
+- **分支 `plugin-host`（12-04）**：在 `redesign` 之上，插件宿主 Task 1–12 的代码和文档都已提交，未合并、未推送；本仓库自带的插件清单为空，开源构建里只多出设置 › 插件（空状态）、回复悬停工具条和选中文字右键菜单（复制）、文件卡片的 `⋯` 菜单（在文件管理器中显示）。`redesign` 也还没合并进 `main`（见 Next steps 第 4 条），合并顺序见执行记录 Ruling R1。
 - **`main` 现在包含 M1、第 1 块、第 2 块（Git）**（第 2 块 12-01 合并，`block2` 分支已删）。2026-12-01 实测：`npx vitest run` → 77 个文件、809 个测试通过；`npm run typecheck` 退出码 0。工作区里除本次的文档改动外没有未提交的产品代码。
 - 代码在 `main`（M1 和第 1 块已合并，代码结构如下；第 2 块新增 `src/main/git/` 和 `src/renderer/src/components/diff/`）。结构按计划的 File Structure：`src/shared`（types、paths、transcript reducer、ipc-contract）、`src/main`（agy 定位、JSON-RPC、ACP 客户端、宿主桥、权限、队列、SessionManager、入口）、`src/preload`、`src/renderer/src`（store + 组件 + styles.css）、`resources/agyhost-mcp.mjs`、`test/`（fixtures + `fake-agy.mjs` 替身）。
 - 依赖版本跟模板走：Electron 44、React 19、Vite 8、Vitest 5（计划写的是 React 18，已记 Ruling）。
@@ -149,6 +156,13 @@
    - **12-02 23:06 重新打包（用户要"把目前稳定的应用做成安装包"）**：基于 `redesign` 的 `1abb636`（代码同 `0204cb3`），打包前 `npx vitest run` 90 个文件 972 个测试通过、lint 0 错误 55 警告；Terminal 面板里 `npm run build:win` 成功，`dist/antigravity-desktop-1.0.0-setup.exe` 120,979,553 字节，SHA-256 `00000002…0e14`，未签名；asar 里没有 docs/test/scripts，`agyhost-mcp.mjs` 在 `app.asar.unpacked/resources`。这次没有安装、没有启动。
    - **已知问题 / 提醒**：① agy 1.5.22 的 `session/list` 不再返回反重力桌面端的会话，`session/load` 也拒绝（"belongs to another app"），所以这些会话在侧栏里看不到，暂时没办法，也没有友好提示；应用自己建过的会话靠 `own-sessions.json` + 启动时从 `usage-log.jsonl`、`session-config.json` 补全。② `own-sessions.json` 之前漏记的原因没查出来（`recordOwn` 代码看着没问题），补全只是兜底。③ 开着托盘时，点 ✕ 和普通 `taskkill` 都不会退出应用，要从托盘右键"退出"；安装程序能否自己关掉托盘中的旧版没验证。④ **不要用 Bash / PowerShell 工具启动应用或查真实 userData**（AppData 被沙箱重定向）；构建、安装、启动都用 Terminal 面板。⑤ 安装：`npm run build:win` 出 `dist/antigravity-desktop-1.0.0-setup.exe`，装之前先退出应用，静默安装用 `Start-Process -FilePath .\dist\antigravity-desktop-1.0.0-setup.exe -ArgumentList /S -Wait`，装完应用不会自动启动。⑥ 截图办法：Terminal 面板里 `& .\.superpowers\dev-cdp.ps1`，再 `node scripts/dev-shot.mjs <out.png> --url "http://localhost:5173/preview.html?view=welcome|idle|running|?page=pet|?page=settings" --width 1300 --height 900 --scheme dark|light [--eval "<js>"]`。
    **规划第 3 块及之后的功能前（用户 12-01 要求）**：先读 `docs/spec/ecosystem-survey.md`（GitHub 上其他 agy 前端和 Antigravity 插件的调研，10 条借鉴候选，都未排期）。用户对当前 UI 不太满意，且还没系统用过各功能，所以：**凡是涉及 UI 前端的设计，先出可视化设计稿（预览页截图或 HTML 稿）和用户对齐，通过后再写实现**；功能的"是否合理"也要和用户一起走查，不能只按自己的判断推进。
+
+5. **插件宿主收尾（分支 `plugin-host`）**，按顺序：
+   1. 用户看 `docs/plugin-shots/` 的截图（深色、浅色、空状态、中文），确认回复工具条、右键菜单、文件菜单、提示条、技能分组、参考药丸、"正在应用设置…"、插件卡片、设置 › 插件的样式；有意见先改再继续。也可以 `npm run dev` 后打开 `http://localhost:5173/preview.html?page=plugins` 自己看。
+   2. 计划 Task 12 Step 4 的探针：直接起 `agy acp`，新建会话（agyhost 不带额外工具）→ 带一个额外工具重新 `session/load` 同一会话，看新的 agyhost 进程收到的 `tools/list`；不发 prompt、不耗额度，但会在 `~/.gemini` 下留一个会话，**先征得用户同意**再跑。
+   3. 整分支审查（独立审查员，opus），执行记录里的 `minor (deferred)` 行统一分拣；Task 9–12 没有逐任务审查，这次要重点看。
+   4. `npm run dev` 冒烟（日志里 `window.agy` 的方法数应比之前多 5），以及审查修完后问用户是否合并（要先合 `redesign`）。
+   - 本次 12-04 决定（都记在执行记录里）：R12 用户消息里先认开头的插件块、再认评论、再认插件块（发送顺序是评论在前）；R13 模式菜单里的技能分组是复选项，点了菜单会关；R14 `toolCards` 的键用 `toolNameFor(id, tool)`，只写工具名也认。
 
 ## Key files & references
 - `docs/superpowers/plans/2026-11-26-antigravity-desktop-m1.md`：**M1 实施计划，开工从这里读起**。内含 Global Constraints、Review Focus 和全部任务接口。

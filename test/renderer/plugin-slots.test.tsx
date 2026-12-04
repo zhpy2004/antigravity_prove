@@ -559,9 +559,9 @@ test('plugin tool cards show in normal view', async () => {
 })
 
 test('card gets args without toolSummary', async () => {
-  const card = vi.fn((_: { args: Record<string, unknown>; sessionId: string }) => (
-    <div data-testid="spy-card" />
-  ))
+  const card = vi.fn<
+    (p: { args: Record<string, unknown>; sessionId: string }) => React.JSX.Element
+  >(() => <div data-testid="spy-card" />)
   const plugin: RendererPlugin = {
     ...fakeRenderer,
     slots: { ...fakeRenderer.slots, toolCards: { note: card } }
@@ -578,7 +578,9 @@ test('card gets args without toolSummary', async () => {
 })
 
 test('a card with non-object input gets empty args', async () => {
-  const card = vi.fn((_: { args: Record<string, unknown> }) => <div data-testid="spy-card" />)
+  const card = vi.fn<(p: { args: Record<string, unknown> }) => React.JSX.Element>(() => (
+    <div data-testid="spy-card" />
+  ))
   const plugin: RendererPlugin = {
     ...fakeRenderer,
     slots: { ...fakeRenderer.slots, toolCards: { note: card } }
