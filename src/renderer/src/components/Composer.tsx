@@ -20,6 +20,15 @@ import type { AgyCliResult } from '../../../shared/agy-cli-data'
 import { useI18n } from '../i18n'
 import { getComments, removeComments, requestOpenDiff, useComments } from '../comments-store'
 import { withComments } from '../../../shared/review-comments'
+import { withBlocks } from '../../../shared/prompt-blocks'
+import { SlotBoundary, usePlugins, useToast } from '../plugins/PluginProvider'
+import {
+  dropReferences,
+  getReferences,
+  removeReference,
+  useReferences
+} from '../plugins/references-store'
+import { useSessionFeatures } from '../plugins/use-session-features'
 
 const draftKey = (sessionId: string): string => `draft.${sessionId}`
 function readDraft(sessionId: string): string {
@@ -116,7 +125,7 @@ export function Composer({
   const mode = opt('mode')
   const model = opt('model')
   const thought = opt('thought_level')
-  const { t, optionName } = useI18n()
+  const { t, optionName, lang } = useI18n()
   const nameOf = (o: typeof mode): string | undefined =>
     o && optionName(o.id, o.currentValue, o.options.find((x) => x.value === o.currentValue)?.name)
   const localized = (o: NonNullable<typeof mode>): NonNullable<typeof mode>['options'] =>
@@ -161,6 +170,27 @@ export function Composer({
     return () => window.removeEventListener('keydown', onKey)
   }, [running, api, sessionId])
 
+  // Plugins: banners above the input, text references sent in front of the message, and the
+  // per-session switches in the mode menu.
+  const { enabled: plugins, hostFor } = usePlugins()
+  const toast = useToast()
+  const refs = useReferences(sessionId)
+  const skills = useSessionFeatures(api, sessionId)
+  const toggleFeature = (key: string): void => {
+    const f = skills.features.find((x) => x.key === key)
+    if (!f) return
+    api.setSessionFeature(sessionId, key, !f.on).then(
+      (r) => {
+        if (r === 'deferred') toast({ text: t('featureDeferred') })
+        skills.refresh()
+      },
+      (e: unknown) => {
+        setError(e instanceof Error ? e.message : String(e))
+        skills.refresh()
+      }
+    )
+  }
+
   // Comments written in the diff pane go out with the next message; they are cleared once it is accepted.
   const pending = useComments(sessionId)
   const sending = useRef(new Set<string>())
@@ -175,9 +205,14 @@ export function Composer({
     const files = att.items
     // Read the store now: a comment saved a moment ago (Ctrl+Enter in its box) is not in this render yet.
     const cs = getComments(sessionId).filter((c) => !sending.current.has(c.id))
-    if ((!sent.trim() && files.length === 0 && cs.length === 0) || blockedReason || worktreeCleaned)
+    const blocks = getReferences(sessionId)
+    if (
+      (!sent.trim() && files.length === 0 && cs.length === 0 && blocks.length === 0) ||
+      blockedReason ||
+      worktreeCleaned
+    )
       return
-    const out = withComments(cs, sent)
+    const out = withComments(cs, withBlocks(blocks, sent))
     const ids = cs.map((c) => c.id)
     track(ids, true)
     setText('')
@@ -187,6 +222,7 @@ export function Composer({
       () => {
         track(ids, false)
         removeComments(sessionId, ids)
+        dropReferences(sessionId, blocks)
       },
       (e: unknown) => {
         track(ids, false)
@@ -219,7 +255,7 @@ export function Composer({
   }
 
   const sendable = pending.comments.filter((c) => !inflight.has(c.id)).length
-  const empty = !text.trim() && att.items.length === 0 && sendable === 0
+  const empty = !text.trim() && att.items.length === 0 && sendable === 0 && refs.length === 0
   const showStop = running && empty
 
   const modelName = model?.options.find((x) => x.value === model.currentValue)?.name
@@ -243,6 +279,13 @@ export function Composer({
         models={model?.options ?? []}
         onPick={(value) => void api.setConfig(sessionId, 'model', value)}
       />
+      {plugins.flatMap((p) =>
+        (p.slots.composerBanners ?? []).map((Banner, i) => (
+          <SlotBoundary key={`${p.manifest.id}:${i}`} pluginId={p.manifest.id}>
+            <Banner host={hostFor(p.manifest.id)} sessionId={sessionId} />
+          </SlotBoundary>
+        ))
+      )}
       <QueueList
         sessionId={sessionId}
         items={queue}
@@ -279,6 +322,31 @@ export function Composer({
         </div>
       )}
       <AttachmentChips items={att.items} onRemove={att.remove} />
+      {refs.length > 0 && (
+        <ul className="attachments references" aria-label={t('references')}>
+          {refs.map((r, i) => (
+            <li key={i} className="attachment reference" title={r.label}>
+              <Icon name="file" size={14} />
+              <span className="attachment-name">
+                {t('referenceChip', { label: r.label, n: r.text.length.toLocaleString() })}
+              </span>
+              <button
+                type="button"
+                className="icon-button"
+                aria-label={`${t('removeReference')}: ${r.label}`}
+                onClick={() => removeReference(sessionId, i)}
+              >
+                <Icon name="x" size={12} />
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {view.applying && (
+        <div className="composer-status" role="status">
+          {t('applyingSettings')}
+        </div>
+      )}
       {mention.open && (
         <MentionMenu items={mention.items} index={mention.index} onPick={pickMention} />
       )}
@@ -370,8 +438,8 @@ export function Composer({
           tone={mode && mode.currentValue !== 'default' ? mode.currentValue : undefined}
           open={menu?.which === 'mode'}
           onOpenChange={(o) => setMenu(o ? { which: 'mode' } : null)}
-          groups={
-            mode
+          groups={[
+            ...(mode
               ? [
                   {
                     id: 'mode',
@@ -380,8 +448,23 @@ export function Composer({
                     onPick: guard(setConfig('mode'))
                   }
                 ]
-              : []
-          }
+              : []),
+            ...(skills.features.length > 0
+              ? [
+                  {
+                    id: 'skills',
+                    label: t('skills'),
+                    toggles: true,
+                    options: skills.features.map((f) => ({
+                      value: f.key,
+                      name: f.label[lang],
+                      checked: f.on
+                    })),
+                    onPick: toggleFeature
+                  }
+                ]
+              : [])
+          ]}
         >
           <span className="label">{nameOf(mode) ?? t('mode')}</span>
         </PillMenu>

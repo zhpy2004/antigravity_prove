@@ -5,6 +5,7 @@ import { folderName, normalizeCwd } from '../../../shared/paths'
 import type { ConfigOption, SessionInit, SessionSummary } from '../../../shared/types'
 import { Icon } from './Icon'
 import { PillMenu } from './PillMenu'
+import { useSessionFeatures } from '../plugins/use-session-features'
 import { useFullAccessGuard, withDanger } from './use-full-access-guard'
 import { QuotaBanner, ringStatus } from './QuotaHint'
 import { Pet } from './Pet'
@@ -102,6 +103,11 @@ export function Welcome({
   const [localChoice, setLocalChoice] = useState<Record<string, string>>(() => defaults ?? {})
   const choice = onDefaultsChange ? (defaults ?? {}) : localChoice
   const [menu, setMenu] = useState<null | 'mode' | 'model'>(null)
+  // Plugin switches for the session about to be made: the defaults, changed only here until
+  // the first message creates the session with them.
+  const skills = useSessionFeatures(api, null)
+  const [skillChoice, setSkillChoice] = useState<Record<string, boolean>>({})
+  const skillOn = (key: string, fallback: boolean): boolean => skillChoice[key] ?? fallback
   const [text, setText] = useState('')
   const slash = useSlash(text, commands)
   const att = useAttachments(api, imagesAllowed)
@@ -199,7 +205,7 @@ export function Welcome({
     inputRef.current?.focus()
   }
 
-  const { t, optionName } = useI18n()
+  const { t, optionName, lang } = useI18n()
   const opt = (id: string): ConfigOption | undefined => configOptions.find((o) => o.id === id)
   const valueOf = (id: string): string | undefined => {
     const o = opt(id)
@@ -282,7 +288,10 @@ export function Welcome({
         worktreeId = made.id
         sessionCwd = made.cwd
       }
-      const created = await api.newSession(sessionCwd)
+      const features = Object.fromEntries(skills.features.map((f) => [f.key, skillOn(f.key, f.on)]))
+      const created = skills.features.length
+        ? await api.newSession(sessionCwd, features)
+        : await api.newSession(sessionCwd)
       if (worktreeId) {
         try {
           await api.attachWorktreeSession(worktreeId, created.sessionId)
@@ -485,24 +494,46 @@ export function Welcome({
               <span className="label">{folder ? folderName(folder) : t('chooseFolder')}</span>
               <Icon name="chevronDown" size={12} />
             </button>
-            {mode && (
+            {(mode || skills.features.length > 0) && (
               <PillMenu
                 control="mode"
                 label={t('permissionMode')}
                 icon="shield"
-                tone={valueOf('mode') !== 'default' ? valueOf('mode') : undefined}
+                tone={mode && valueOf('mode') !== 'default' ? valueOf('mode') : undefined}
                 open={menu === 'mode'}
                 onOpenChange={(o) => setMenu(o ? 'mode' : null)}
                 groups={[
-                  {
-                    id: 'mode',
-                    options: withDanger(localized(mode)),
-                    current: valueOf('mode'),
-                    onPick: guard(pick('mode'))
-                  }
+                  ...(mode
+                    ? [
+                        {
+                          id: 'mode',
+                          options: withDanger(localized(mode)),
+                          current: valueOf('mode'),
+                          onPick: guard(pick('mode'))
+                        }
+                      ]
+                    : []),
+                  ...(skills.features.length > 0
+                    ? [
+                        {
+                          id: 'skills',
+                          label: t('skills'),
+                          toggles: true,
+                          options: skills.features.map((f) => ({
+                            value: f.key,
+                            name: f.label[lang],
+                            checked: skillOn(f.key, f.on)
+                          })),
+                          onPick: (key: string) => {
+                            const f = skills.features.find((x) => x.key === key)
+                            if (f) setSkillChoice((c) => ({ ...c, [key]: !skillOn(key, f.on) }))
+                          }
+                        }
+                      ]
+                    : [])
                 ]}
               >
-                <span className="label">{nameOf('mode')}</span>
+                <span className="label">{mode ? nameOf('mode') : t('mode')}</span>
               </PillMenu>
             )}
             {model && (

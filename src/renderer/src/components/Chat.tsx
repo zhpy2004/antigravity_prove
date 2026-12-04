@@ -13,6 +13,9 @@ import { MessageActions } from './MessageActions'
 import { SelectionMenu } from './SelectionMenu'
 import { PrCard } from './PrCard'
 import { splitReviewComments } from '../../../shared/review-comments'
+import { splitBlocks, type PromptBlock } from '../../../shared/prompt-blocks'
+import { SlotBoundary, usePlugins } from '../plugins/PluginProvider'
+import type { RendererPlugin } from '../plugins/api'
 import { findPrUrls, parseActionMarker } from '../../../shared/agent-actions'
 import { useI18n, type Translate } from '../i18n'
 
@@ -35,7 +38,38 @@ function UserMessage({
   text: string
   attachments?: Attachment[]
 }): React.JSX.Element {
-  const split = useMemo(() => splitReviewComments(text), [text])
+  const { enabled } = usePlugins()
+  // Each enabled plugin's block tags (only tags under its own id prefix), tag → plugin.
+  const owners = useMemo(() => {
+    const m = new Map<string, { plugin: RendererPlugin; render: BlockRender }>()
+    for (const p of enabled)
+      for (const b of p.slots.promptBlocks ?? [])
+        if (b.tag.startsWith(`${p.manifest.id}-`) && !m.has(b.tag))
+          m.set(b.tag, { plugin: p, render: b.render })
+    return m
+  }, [enabled])
+  // The composer sends review comments first, then plugin blocks, then the text; blocks on their
+  // own (or before comments) are read too.
+  const parsed = useMemo(() => {
+    const tags = new Set(owners.keys())
+    let blocks: PromptBlock[] = []
+    let body = text
+    const lead = tags.size ? splitBlocks(body, tags) : null
+    if (lead) {
+      blocks = lead.blocks
+      body = lead.rest
+    }
+    const split = splitReviewComments(body)
+    if (split) {
+      body = split.rest
+      const after = tags.size ? splitBlocks(body, tags) : null
+      if (after) {
+        blocks = [...blocks, ...after.blocks]
+        body = after.rest
+      }
+    }
+    return { blocks, comments: split?.comments ?? [], body }
+  }, [text, owners])
   const action = useMemo(() => parseActionMarker(text), [text])
   if (action) {
     const label =
@@ -48,12 +82,24 @@ function UserMessage({
   }
   return (
     <div className="msg user">
-      {split && split.comments.length > 0 && <ReviewCommentCards comments={split.comments} />}
-      {split ? split.rest : text}
+      {parsed.comments.length > 0 && <ReviewCommentCards comments={parsed.comments} />}
+      {parsed.blocks.map((b, i) => {
+        const owner = owners.get(b.tag)
+        if (!owner) return null
+        const Render = owner.render
+        return (
+          <SlotBoundary key={i} pluginId={owner.plugin.manifest.id}>
+            <Render label={b.label} text={b.text} />
+          </SlotBoundary>
+        )
+      })}
+      {parsed.body}
       {attachments && <AttachmentChips items={attachments} />}
     </div>
   )
 }
+
+type BlockRender = NonNullable<RendererPlugin['slots']['promptBlocks']>[number]['render']
 
 const PR_TAG = /<pr-created>([\s\S]*?)<\/pr-created>/g
 

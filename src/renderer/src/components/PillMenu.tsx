@@ -1,12 +1,23 @@
 import { Fragment, useEffect, useRef } from 'react'
 import { Icon, type IconName } from './Icon'
 
+const ITEMS = '[role="menuitemradio"], [role="menuitemcheckbox"]'
+
 export interface MenuGroup {
   id: string
   label?: string
   /** `danger` options sit below a separator and are drawn in the warning colour. */
-  options: { value: string; name: string; description?: string; danger?: boolean }[]
+  options: {
+    value: string
+    name: string
+    description?: string
+    danger?: boolean
+    /** On/off state of an option in a `toggles` group. */
+    checked?: boolean
+  }[]
   current?: string
+  /** Independent on/off switches (checkboxes) instead of one radio choice. */
+  toggles?: boolean
   onPick: (value: string) => void
 }
 
@@ -48,7 +59,7 @@ export function PillMenu({
     const target =
       menuRef.current.querySelector<HTMLElement>(`[data-group="${group}"][aria-checked="true"]`) ??
       menuRef.current.querySelector<HTMLElement>(`[data-group="${group}"]`) ??
-      menuRef.current.querySelector<HTMLElement>('[role="menuitemradio"]')
+      menuRef.current.querySelector<HTMLElement>(ITEMS)
     target?.focus()
   }, [open, focusGroup, groups])
 
@@ -63,9 +74,7 @@ export function PillMenu({
   }, [open, onOpenChange])
 
   const onMenuKey = (e: React.KeyboardEvent): void => {
-    const items = [
-      ...(menuRef.current?.querySelectorAll<HTMLElement>('[role="menuitemradio"]') ?? [])
-    ]
+    const items = [...(menuRef.current?.querySelectorAll<HTMLElement>(ITEMS) ?? [])]
     const i = items.indexOf(document.activeElement as HTMLElement)
     if (e.key === 'Escape') {
       // Handled here so the composer's window-level Esc (interrupt) does not fire.
@@ -108,14 +117,14 @@ export function PillMenu({
               {gi > 0 && <div className="menu-sep" role="separator" />}
               {g.label && <div className="menu-label">{g.label}</div>}
               {g.options.map((o) => {
-                const checked = o.value === g.current
+                const checked = g.toggles ? !!o.checked : o.value === g.current
                 return (
                   <Fragment key={o.value}>
                     {o.danger && <div className="menu-sep" role="separator" />}
                     <button
                       type="button"
                       className={o.danger ? 'menu-item danger' : 'menu-item'}
-                      role="menuitemradio"
+                      role={g.toggles ? 'menuitemcheckbox' : 'menuitemradio'}
                       aria-checked={checked}
                       data-group={g.id}
                       tabIndex={-1}

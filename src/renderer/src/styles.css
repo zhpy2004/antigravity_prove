@@ -3106,6 +3106,12 @@ body.resizing .diff-resize {
   font-size: 12.5px;
   color: var(--faint);
 }
+/* "Applying settings…" while a session reloads after a plugin switch changed */
+.composer-status {
+  padding: 0 16px 4px;
+  font-size: 12.5px;
+  color: var(--faint);
+}
 .dp-plus::before {
   content: '+';
 }

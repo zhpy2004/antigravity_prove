@@ -17,6 +17,7 @@ import type { AgyApi } from '../../../shared/ipc-contract'
 import type { PluginInfo } from '../../../shared/plugin-api'
 import { useI18n } from '../i18n'
 import type { RendererHost, RendererPlugin } from './api'
+import { addReference } from './references-store'
 
 type ToastSpec = { text: string; action?: { label: string; run(): void } }
 type ActiveSession = () => { sessionId: string; cwd?: string } | null
@@ -181,8 +182,17 @@ export function PluginProvider({
         toast: (spec) => {
           if (on()) toast(spec)
         },
-        // Placeholder: the per-session reference store arrives with the composer work.
-        addReference: () => {},
+        // A plugin's blocks are recognised by tag, so it may only use tags that start with its id.
+        addReference: (sessionId, ref) => {
+          if (!on()) return
+          if (!ref.tag.startsWith(`${id}-`)) {
+            console.warn(
+              `[plugins] plugin "${id}" used tag "${ref.tag}"; tags must start with "${id}-"`
+            )
+            return
+          }
+          addReference(sessionId, ref)
+        },
         onEvent(cb) {
           let set = subs.current.get(id)
           if (!set) subs.current.set(id, (set = new Set()))
