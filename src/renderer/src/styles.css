@@ -938,6 +938,42 @@ body.resizing .sidebar-resize {
 .status-failed .tool-state {
   color: var(--danger);
 }
+/* the check / cross pops in when a running tool finishes (the spinner is replaced by it) */
+.status-completed .tool-state,
+.status-failed .tool-state {
+  animation: tool-done 0.22s ease-out;
+}
+@keyframes tool-done {
+  0% {
+    opacity: 0;
+    transform: scale(0.4);
+  }
+  70% {
+    opacity: 1;
+    transform: scale(1.15);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+/* a running tool's line has a slow sheen passing over it */
+.status-in_progress .tool-summary,
+.status-pending .tool-summary {
+  background: linear-gradient(90deg, var(--muted) 0%, var(--text) 50%, var(--muted) 100%) 0 0 /
+    200% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: tool-sheen 1.6s linear infinite;
+}
+@keyframes tool-sheen {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: -100% 0;
+  }
+}
 .tool-detail {
   margin: 4px 0 8px 24px;
   padding: 10px 12px;
@@ -947,6 +983,23 @@ body.resizing .sidebar-resize {
   display: flex;
   flex-direction: column;
   gap: 8px;
+  overflow: hidden;
+  animation: tool-open 0.18s ease-out;
+}
+@keyframes tool-open {
+  from {
+    opacity: 0;
+    max-height: 0;
+    padding-block: 0;
+  }
+  to {
+    opacity: 1;
+    max-height: 640px;
+  }
+}
+/* new transcript entries (messages, tool lines, cards, "Working…") ease in */
+.chat .column > * {
+  animation: rise 0.18s ease-out both;
 }
 .tool-paths {
   margin: 0;

@@ -18,6 +18,7 @@ import { SlotBoundary, usePlugins } from '../plugins/PluginProvider'
 import type { RendererPlugin } from '../plugins/api'
 import { findPrUrls, parseActionMarker } from '../../../shared/agent-actions'
 import { useI18n, type Translate } from '../i18n'
+import { useSmoothText } from '../smooth-text'
 
 /** The reducer writes these notices in English; show them in the UI language. */
 function noticeText(text: string, t: Translate, resetAt?: number): string {
@@ -107,8 +108,20 @@ type BlockRender = NonNullable<RendererPlugin['slots']['promptBlocks']>[number][
 
 const PR_TAG = /<pr-created>([\s\S]*?)<\/pr-created>/g
 
-/** Agent text with each valid `<pr-created>URL</pr-created>` turned into a PR card. */
-function AgentText({ text, api }: { text: string; api: AgyApi }): React.JSX.Element {
+/**
+ * Agent text with each valid `<pr-created>URL</pr-created>` turned into a PR card. While `live`
+ * (the reply still streaming) new text is eased in rather than pasted a batch at a time.
+ */
+function AgentText({
+  text: full,
+  api,
+  live = false
+}: {
+  text: string
+  api: AgyApi
+  live?: boolean
+}): React.JSX.Element {
+  const text = useSmoothText(full, live)
   const parts = useMemo(() => {
     const out: Array<{ md: string } | { pr: ReturnType<typeof findPrUrls>[number] }> = []
     let at = 0
@@ -137,12 +150,15 @@ function Item({
   item,
   mode,
   sessionId,
-  api
+  api,
+  live = false
 }: {
   item: TranscriptItem
   mode: ViewMode
   sessionId: string
   api: AgyApi
+  /** The reply that is still streaming. */
+  live?: boolean
 }): React.JSX.Element | null {
   const { t } = useI18n()
   switch (item.type) {
@@ -151,7 +167,7 @@ function Item({
     case 'agent':
       return (
         <div className="msg agent">
-          <AgentText text={item.text} api={api} />
+          <AgentText text={item.text} api={api} live={live} />
           <MessageActions sessionId={sessionId} text={item.text} />
         </div>
       )
@@ -167,6 +183,9 @@ function Item({
       return <div className="notice">{noticeText(item.text, t, item.resetAt)}</div>
   }
 }
+
+/** Within this many pixels of the end, the chat counts as "at the bottom" and follows new output. */
+const STICK_PX = 40
 
 const HOST_PREFIX = 'mcp_agyhost_'
 type ToolCard = NonNullable<RendererPlugin['slots']['toolCards']>[string]
@@ -245,17 +264,48 @@ export function Chat({
   const { t } = useI18n()
   const endRef = useRef<HTMLDivElement>(null)
   const chatRef = useRef<HTMLDivElement>(null)
-  // Follow new items and text streaming into the last one.
+  const columnRef = useRef<HTMLDivElement>(null)
+  // Follow new items and text streaming into the last one, but only while the view is at the
+  // bottom: scrolling up to read stops following, coming back (or sending) resumes it.
+  const stick = useRef(true)
   const last = view.items.at(-1)
   const tail = `${view.items.length}:${last && 'text' in last ? last.text.length : 0}`
+  const users = view.items.reduce((n, i) => (i.type === 'user' ? n + 1 : n), 0)
+  const seenUsers = useRef(users)
   useEffect(() => {
-    endRef.current?.scrollIntoView?.({ block: 'end' })
+    const el = chatRef.current
+    if (!el) return
+    const onScroll = (): void => {
+      stick.current = el.scrollHeight - el.scrollTop - el.clientHeight <= STICK_PX
+    }
+    el.addEventListener('scroll', onScroll)
+    return () => el.removeEventListener('scroll', onScroll)
+  }, [])
+  useEffect(() => {
+    stick.current = true // another session opens at its end
+  }, [view.sessionId])
+  useEffect(() => {
+    if (users > seenUsers.current) stick.current = true // the user just sent something
+    seenUsers.current = users
+  }, [users])
+  useEffect(() => {
+    if (stick.current) endRef.current?.scrollIntoView?.({ block: 'end' })
   }, [tail])
+  // A reply eased in after its batch arrived grows the page without a new tail: follow that too.
+  useEffect(() => {
+    const col = columnRef.current
+    if (!col || typeof ResizeObserver === 'undefined') return
+    const ro = new ResizeObserver(() => {
+      if (stick.current) endRef.current?.scrollIntoView?.({ block: 'end' })
+    })
+    ro.observe(col)
+    return () => ro.disconnect()
+  }, [])
 
   return (
     <div className="chat" role="log" aria-live="polite" ref={chatRef}>
       <SelectionMenu container={chatRef} sessionId={view.sessionId} />
-      <div className="column">
+      <div className="column" ref={columnRef}>
         {view.source === 'desktop' && (
           <div className="notice desktop-note" role="note">
             {t('desktopNote')}
@@ -269,7 +319,14 @@ export function Chat({
         {view.items
           .filter((item) => mode === 'verbose' || !isHostTool(item))
           .map((item) => (
-            <Item key={item.id} item={item} mode={mode} sessionId={view.sessionId} api={api} />
+            <Item
+              key={item.id}
+              item={item}
+              mode={mode}
+              sessionId={view.sessionId}
+              api={api}
+              live={view.running && item === last && item.type === 'agent'}
+            />
           ))}
         {view.loading && view.items.length === 0 && (
           <div className="notice" role="status">
