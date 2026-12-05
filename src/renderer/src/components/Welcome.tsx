@@ -15,6 +15,8 @@ import { SlashMenu } from './SlashMenu'
 import { useSlash, type SlashCommand } from '../slash'
 import { useAttachments } from '../attachments'
 import { AttachmentChips } from './AttachmentTray'
+import { DropVeil } from './FileDrop'
+import { useFileDrop } from '../file-drop'
 import { MentionMenu } from './MentionMenu'
 import { useMention } from '../mention'
 import type { AgyCliResult } from '../../../shared/agy-cli-data'
@@ -187,6 +189,12 @@ export function Welcome({
   }, [text])
   const [error, setError] = useState<string | null>(null)
   const inputRef = useRef<HTMLTextAreaElement>(null)
+  const boxRef = useRef<HTMLDivElement>(null)
+  // Files dragged over this box show a veil and are attached when dropped.
+  const dropZone = useFileDrop(
+    () => boxRef.current,
+    (files) => void att.addDropped(files)
+  )
   const [recent, setRecent] = useState<string[]>([])
 
   useEffect(() => {
@@ -465,17 +473,8 @@ export function Welcome({
         </div>
       )}
       <div className="welcome-compose column">
-        <div
-          className="composer"
-          data-testid="composer"
-          onDragOver={(e) => e.preventDefault()}
-          onDrop={(e) => {
-            const files = [...(e.dataTransfer?.files ?? [])]
-            if (!files.length) return
-            e.preventDefault()
-            void att.addDropped(files)
-          }}
-        >
+        <div className="composer" data-testid="composer" ref={boxRef}>
+          <DropVeil zone={dropZone} />
           <QuotaBanner
             usage={usage}
             modelName={nameOf('model')}

@@ -14,6 +14,8 @@ import { SlashMenu } from './SlashMenu'
 import { useSlash } from '../slash'
 import { useAttachments } from '../attachments'
 import { AttachmentChips } from './AttachmentTray'
+import { DropVeil } from './FileDrop'
+import { useFileDrop } from '../file-drop'
 import { MentionMenu } from './MentionMenu'
 import { mentionPath, useMention } from '../mention'
 import type { AgyCliResult } from '../../../shared/agy-cli-data'
@@ -103,6 +105,12 @@ export function Composer({
   const [error, setError] = useState<string | null>(null)
   const [menu, setMenu] = useState<OpenMenu>(null)
   const inputRef = useRef<HTMLTextAreaElement>(null)
+  const boxRef = useRef<HTMLDivElement>(null)
+  // Files dragged over the chat and this box (the main area) show a veil and are attached when dropped.
+  const dropZone = useFileDrop(
+    () => boxRef.current?.closest<HTMLElement>('.main') ?? boxRef.current,
+    (files) => void att.addDropped(files)
+  )
   useAutosize(inputRef, text)
 
   const opt = (id: string): SessionView['configOptions'][number] | undefined =>
@@ -247,17 +255,8 @@ export function Composer({
   const petMoodNow = usePetMood(view, usage, modelName)
 
   return (
-    <div
-      className="composer"
-      data-testid="composer"
-      onDragOver={(e) => e.preventDefault()}
-      onDrop={(e) => {
-        const files = [...(e.dataTransfer?.files ?? [])]
-        if (!files.length) return
-        e.preventDefault()
-        void att.addDropped(files)
-      }}
-    >
+    <div className="composer" data-testid="composer" ref={boxRef}>
+      <DropVeil zone={dropZone} />
       <QuotaBanner
         usage={usage}
         modelName={modelName}

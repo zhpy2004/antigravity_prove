@@ -351,11 +351,55 @@ body.resizing {
   display: flex;
 }
 .main {
+  position: relative;
   flex: 1;
   min-width: 0;
   display: flex;
   flex-direction: column;
   background: transparent;
+}
+
+/* files dragged over the chat (or the welcome input): covers the drop zone, lets events through */
+.drop-veil {
+  position: absolute;
+  inset: 6px;
+  z-index: 30;
+  display: grid;
+  place-items: center;
+  border: 1.5px dashed var(--accent);
+  border-radius: var(--radius-lg);
+  background: color-mix(in srgb, var(--bg) 55%, transparent);
+  backdrop-filter: blur(2px);
+  pointer-events: none;
+  animation: veil-in 0.12s ease-out both;
+}
+.drop-veil::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--accent-soft);
+}
+.drop-veil-text {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  text-align: center;
+  color: var(--text);
+}
+.drop-veil-text span {
+  color: var(--muted);
+  font-size: 12.5px;
+}
+.composer > .drop-veil {
+  inset: 0;
+}
+@keyframes veil-in {
+  from {
+    opacity: 0;
+  }
 }
 .column {
   width: 100%;
