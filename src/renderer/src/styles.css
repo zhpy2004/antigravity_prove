@@ -1001,6 +1001,55 @@ body.resizing .sidebar-resize {
 .chat .column > * {
   animation: rise 0.18s ease-out both;
 }
+
+/* "back to bottom": a zero-height strip stuck to the scroller's bottom edge holds the button */
+.to-bottom-dock {
+  position: sticky;
+  bottom: 12px;
+  height: 0;
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
+  z-index: 5;
+}
+.to-bottom {
+  position: relative;
+  transform: translateY(-100%);
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-2);
+  color: var(--text);
+  display: grid;
+  place-items: center;
+  box-shadow: var(--shadow);
+  pointer-events: auto;
+  animation: to-bottom-in 0.15s ease-out;
+}
+.to-bottom:hover {
+  background: color-mix(in srgb, var(--bg-2) 80%, var(--accent));
+}
+.to-bottom:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.to-bottom-dot {
+  position: absolute;
+  top: 1px;
+  right: 1px;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--accent-strong);
+  border: 2px solid var(--bg-2);
+}
+@keyframes to-bottom-in {
+  from {
+    opacity: 0;
+    transform: translateY(calc(-100% + 6px));
+  }
+}
 .tool-paths {
   margin: 0;
   padding: 0;

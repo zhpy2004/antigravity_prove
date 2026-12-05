@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { AgyApi } from '../../../shared/ipc-contract'
 import type { Attachment, SessionView, ToolItem, TranscriptItem } from '../../../shared/types'
 import type { ViewMode } from '../store'
@@ -18,6 +18,7 @@ import { SlotBoundary, usePlugins } from '../plugins/PluginProvider'
 import type { RendererPlugin } from '../plugins/api'
 import { findPrUrls, parseActionMarker } from '../../../shared/agent-actions'
 import { useI18n, type Translate } from '../i18n'
+import { Icon } from './Icon'
 import { useSmoothText } from '../smooth-text'
 
 /** The reducer writes these notices in English; show them in the UI language. */
@@ -186,6 +187,8 @@ function Item({
 
 /** Within this many pixels of the end, the chat counts as "at the bottom" and follows new output. */
 const STICK_PX = 40
+/** Further than this from the end, the "back to bottom" button shows. */
+const AWAY_PX = 200
 
 const HOST_PREFIX = 'mcp_agyhost_'
 type ToolCard = NonNullable<RendererPlugin['slots']['toolCards']>[string]
@@ -272,15 +275,30 @@ export function Chat({
   const tail = `${view.items.length}:${last && 'text' in last ? last.text.length : 0}`
   const users = view.items.reduce((n, i) => (i.type === 'user' ? n + 1 : n), 0)
   const seenUsers = useRef(users)
+  // Where the reader is, per session: far enough up to offer "back to bottom", and the output
+  // (tail) on screen when they last scrolled, so output arriving below marks the button.
+  const [pos, setPos] = useState<{ sid: string; away: boolean; seen: string } | null>(null)
+  const current = useRef({ sid: view.sessionId, tail })
+  useLayoutEffect(() => {
+    current.current = { sid: view.sessionId, tail }
+  })
+  // Set while the button's smooth scroll runs, so its in-between positions don't stop following.
+  const jumping = useRef(false)
   useEffect(() => {
     const el = chatRef.current
     if (!el) return
     const onScroll = (): void => {
-      stick.current = el.scrollHeight - el.scrollTop - el.clientHeight <= STICK_PX
+      const gap = el.scrollHeight - el.scrollTop - el.clientHeight
+      if (jumping.current && gap > STICK_PX) return
+      jumping.current = false
+      stick.current = gap <= STICK_PX
+      setPos({ sid: current.current.sid, away: gap > AWAY_PX, seen: current.current.tail })
     }
     el.addEventListener('scroll', onScroll)
     return () => el.removeEventListener('scroll', onScroll)
   }, [])
+  const away = !!pos && pos.sid === view.sessionId && pos.away
+  const unseen = away && pos.seen !== tail
   useEffect(() => {
     stick.current = true // another session opens at its end
   }, [view.sessionId])
@@ -291,6 +309,14 @@ export function Chat({
   useEffect(() => {
     if (stick.current) endRef.current?.scrollIntoView?.({ block: 'end' })
   }, [tail])
+  const backToBottom = (): void => {
+    const el = chatRef.current
+    if (!el) return
+    jumping.current = true
+    stick.current = true
+    setPos((p) => p && { ...p, seen: tail })
+    el.scrollTo?.({ top: el.scrollHeight, behavior: 'smooth' })
+  }
   // A reply eased in after its batch arrived grows the page without a new tail: follow that too.
   useEffect(() => {
     const col = columnRef.current
@@ -349,6 +375,21 @@ export function Chat({
         )}
         <div ref={endRef} />
       </div>
+      {away && (
+        // A zero-height sticky strip at the end of the scroller keeps the button above the input.
+        <div className="to-bottom-dock">
+          <button
+            type="button"
+            className="to-bottom"
+            aria-label={unseen ? t('backToBottomNew') : t('backToBottom')}
+            title={unseen ? t('backToBottomNew') : t('backToBottom')}
+            onClick={backToBottom}
+          >
+            <Icon name="arrowDown" size={16} />
+            {unseen && <span className="to-bottom-dot" aria-hidden="true" />}
+          </button>
+        </div>
+      )}
     </div>
   )
 }
