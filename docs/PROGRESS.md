@@ -1,6 +1,6 @@
 # 进度记录：Antigravity Desktop
 
-> 最后更新：2026-12-05（界面小问题一批在分支 `ui-polish`（worktree `E:\demo-workspace-wt\ui-polish`，从 `integration` 拉出），6 个提交，见 Done so far 第 11 条和 Next steps 第 7 条；未推送、未合并。此前：agy 1.5.24 兼容两处修复在分支 `agy-1525-compat`（worktree `E:\demo-workspace-wt\agy-1525-compat`），敏感路径不进会话白名单、插件工具名 64 字符校验，见 Done so far 第 10 条和 Next steps 第 6 条；用户同意后已快进合并进 `main`（`de61e18`），未推送。此前：视觉改版第 1–3 段真机验收 13 项全部通过，见 `docs/redesign-acceptance.md`；`redesign` 已快进合并进 `main`，随后插件宿主 `plugin-host` 也快进合并进 `main`。此前：修了整分支审查的两条：插件工具放行收窄、插件 activate 加 10 秒超时，见 Done so far 第 9 条最后一点；此前核对无新改动；插件宿主 Task 1–12 的实现部分做完，在分支 `plugin-host`（从 `redesign` 拉出），未合并、未推送；剩下：预览页截图等用户确认、不耗额度的重新加载探针等用户同意、整分支审查。详见 Done so far 第 9 条和 Next steps 第 5 条。）以下为 12-02 的记录：2026-12-02 夜（视觉改版第 1–3 段全部做完、第 1、2 段用户已通过，在分支 `redesign`，26 个提交未合并进 `main`；另加了完全权限、K/M 数字、单实例锁、系统托盘、欢迎页宠物，最新提交 `0204cb3`，当前版本已打包安装；剩余工作见 Next steps 第 4 条末尾的"新会话从这里接着做"。此前：Claude Code 做了生态调研和视觉改版设计；第 2 块 19 个任务在分支 `block2` 上全部完成，2 个 Important 已修，真机验收 16 项全部通过，结果见 `docs/block2-acceptance.md`；12-01 已快进合并进 `main`（`block2` 分支已删除），下一步是第 3 块（面板）。验收时发现 3 个不阻塞合并的小问题：欢迎页"最近文件夹"混进 worktree 目录、Diff 面板打开时输入框模型按钮被裁、agy 1.5.18 拒绝加载反重力桌面端旧会话时没有友好提示。账号现在只有 Gemini 组，没有 Claude 组）。状态：M1 Task 1–11 完成，界面已按 CCD 改版、打磨并汉化；Task 12 真机验收 8 项全部通过（第 2 项的带 diff 审批卡片未在真机出现过，见验收记录）；第 1 块（设置 / 账户 / 用量 / 输入框，加应用内 Google 登录）已实现、真机验收、最终审查的 Critical/Important 已修完，用户在场的确认（系统通知、退出登录、应用内登录）也都通过。M1 和第 1 块已于 11-27 快进合并进 `main`（`m1`、`block1` 分支已删除），下一步是第 2 块（Git）。
+> 最后更新：2026-12-05（界面小问题一批在分支 `ui-polish`（worktree `E:\demo-workspace-wt\ui-polish`，从 `integration` 拉出），9 项全部实现，见 Done so far 第 11 条和 Next steps 第 7 条；未推送、未合并。此前：agy 1.5.24 兼容两处修复在分支 `agy-1525-compat`（worktree `E:\demo-workspace-wt\agy-1525-compat`），敏感路径不进会话白名单、插件工具名 64 字符校验，见 Done so far 第 10 条和 Next steps 第 6 条；用户同意后已快进合并进 `main`（`de61e18`），未推送。此前：视觉改版第 1–3 段真机验收 13 项全部通过，见 `docs/redesign-acceptance.md`；`redesign` 已快进合并进 `main`，随后插件宿主 `plugin-host` 也快进合并进 `main`。此前：修了整分支审查的两条：插件工具放行收窄、插件 activate 加 10 秒超时，见 Done so far 第 9 条最后一点；此前核对无新改动；插件宿主 Task 1–12 的实现部分做完，在分支 `plugin-host`（从 `redesign` 拉出），未合并、未推送；剩下：预览页截图等用户确认、不耗额度的重新加载探针等用户同意、整分支审查。详见 Done so far 第 9 条和 Next steps 第 5 条。）以下为 12-02 的记录：2026-12-02 夜（视觉改版第 1–3 段全部做完、第 1、2 段用户已通过，在分支 `redesign`，26 个提交未合并进 `main`；另加了完全权限、K/M 数字、单实例锁、系统托盘、欢迎页宠物，最新提交 `0204cb3`，当前版本已打包安装；剩余工作见 Next steps 第 4 条末尾的"新会话从这里接着做"。此前：Claude Code 做了生态调研和视觉改版设计；第 2 块 19 个任务在分支 `block2` 上全部完成，2 个 Important 已修，真机验收 16 项全部通过，结果见 `docs/block2-acceptance.md`；12-01 已快进合并进 `main`（`block2` 分支已删除），下一步是第 3 块（面板）。验收时发现 3 个不阻塞合并的小问题：欢迎页"最近文件夹"混进 worktree 目录、Diff 面板打开时输入框模型按钮被裁、agy 1.5.18 拒绝加载反重力桌面端旧会话时没有友好提示。账号现在只有 Gemini 组，没有 Claude 组）。状态：M1 Task 1–11 完成，界面已按 CCD 改版、打磨并汉化；Task 12 真机验收 8 项全部通过（第 2 项的带 diff 审批卡片未在真机出现过，见验收记录）；第 1 块（设置 / 账户 / 用量 / 输入框，加应用内 Google 登录）已实现、真机验收、最终审查的 Critical/Important 已修完，用户在场的确认（系统通知、退出登录、应用内登录）也都通过。M1 和第 1 块已于 11-27 快进合并进 `main`（`m1`、`block1` 分支已删除），下一步是第 2 块（Git）。
 > 每完成一个任务或会话结束前，更新本文件的 “Done so far / Current state / Next steps” 三节。
 
 ## Goal
@@ -127,10 +127,12 @@
    - **拖文件悬停提示**（`f01b4fd`）：`src/renderer/src/file-drop.ts` 的 `useFileDrop` + `components/FileDrop.tsx` 的 `DropVeil`。会话页的放置区是整个 `.main`（对话区 + 输入框），欢迎页是输入框；只认带文件的拖动，拖文字、排队消息排序不触发。
    - **状态过渡**（`b000534`）：流式回复每批文字约 300ms 内匀速出现（`src/renderer/src/smooth-text.ts`，回合结束或非最后一条立即显示全文）；新条目淡入上移；运行中的工具行有流光、完成时 ✓ 弹出；展开详情有高度过渡；**跟随滚动改为只在停在底部时跟随**，往上翻不再被拉回，发消息或切会话恢复跟随。
    - 实跑（Windows 本机，worktree，带私有插件 `AGY_PRIVATE_PLUGINS=private-plugins`）：`npx vitest run` 122 个文件 1425 个测试通过；`npm run typecheck` 退出码 0；`npm run lint` 无问题。中途一次全量跑有 1 个 `git-service` 超时（"in-flight calls are shared"，5 秒），单独重跑通过。界面只在 Vite 预览页（`.superpowers/vite.preview.mts`，端口 5181）里看过，**没在真 Electron 应用里看过**。
-   - 等用户确认：第 5 项"选中 agent 文字回复"第二版（评论框，A 写成 `>` 引用文字 / B 回复卡片，待选），第 9 项"一键回到底部"按钮。
+   - **一键回到底部**（`66ffd4d`）：离底部超过 200px 时对话区底部正中出现圆形按钮（`.to-bottom-dock` 是滚动区里 sticky 的零高度条），下面有新输出时亮紫点，点击平滑滚到底并恢复跟随。
+   - **选中 agent 文字回复**（`edf1660`，用户选了设计稿 B，照 Claude Code Desktop 的样子）：agent 回复里选中文字，上方出现"回复"气泡（右键菜单第一项也是"回复"，只对 agent 回复）；点开在选区下方的评论框（`components/ReplyBox.tsx`）里写，回车后变成输入框里和附件排在一起的回复卡片（`src/renderer/src/replies-store.ts`，按会话、只在内存），可点开修改、可删；发送时以 `<reply>\n<quote>…</quote>\n回复\n</reply>` 块放在正文前（`src/shared/reply-blocks.ts`，在评审评论和插件参考块之后），用户消息里显示成引用样式，重新加载也认得。和截图的差别：卡片里显示原句文字，不是选区截图。
+   - 第 5、9 项实现完后再跑：带私有插件 `npx vitest run` 125 个文件 1436 个测试通过，`npm run typecheck` 退出码 0，lint 无问题。全量跑时偶发一个 `i18n.test.tsx` 超时，单独跑通过。
 
 ## Current state
-- **分支 `ui-polish`（12-05）**：见 Done so far 第 11 条，从 `integration`（`bd712bd`）拉出，6 个提交，未推送、未合并；完整测试、类型检查、lint 通过，界面只在预览页看过。
+- **分支 `ui-polish`（12-05）**：见 Done so far 第 11 条，从 `integration`（`bd712bd`）拉出，9 项全部实现，未推送、未合并；完整测试、类型检查、lint 通过，界面只在预览页看过。
 - **分支 `agy-1525-compat`（12-05）**：见 Done so far 第 10 条，worktree 在 `E:\demo-workspace-wt\agy-1525-compat`，已快进合并进 `main`（`de61e18`），未推送。`integration` 还停在 `03afb33`，不含这两处修复。
 - **分支 `plugin-host`（12-04）**：在 `redesign` 之上，插件宿主 Task 1–12 的代码和文档都已提交，未合并、未推送；本仓库自带的插件清单为空，开源构建里只多出设置 › 插件（空状态）、回复悬停工具条和选中文字右键菜单（复制）、文件卡片的 `⋯` 菜单（在文件管理器中显示）。`redesign` 也还没合并进 `main`（见 Next steps 第 4 条），合并顺序见执行记录 Ruling R1。
 - **`main` 现在包含 M1、第 1 块、第 2 块（Git）**（第 2 块 12-01 合并，`block2` 分支已删）。2026-12-01 实测：`npx vitest run` → 77 个文件、809 个测试通过；`npm run typecheck` 退出码 0。工作区里除本次的文档改动外没有未提交的产品代码。
@@ -192,7 +194,7 @@
    - 本次 12-04 决定（都记在执行记录里）：R12 用户消息里先认开头的插件块、再认评论、再认插件块（发送顺序是评论在前）；R13 模式菜单里的技能分组是复选项，点了菜单会关；R14 `toolCards` 的键用 `toolNameFor(id, tool)`，只写工具名也认。
 
 6. **agy 1.5.24 兼容（分支 `agy-1525-compat`）收尾**：① （12-05 已完成：快进合并进 `main`，`de61e18`；`integration` 要用上需再合 `main`）；② 用新版 agy 真机看一次 `.env` 写入的卡片是否每次都弹（耗额度，先问用户）；③ 审批卡片对敏感路径隐藏或说明"本会话始终允许"不生效（UI 改动，先出设计稿）；④ 删 worktree 时先删 `node_modules` junction，见 Done so far 第 10 条最后一点。
-7. **界面小问题收尾（分支 `ui-polish`）**：① 用户确认第 5 项选 A 还是 B、第 9 项回到底部按钮后实现（设计稿同上，主目录 `.superpowers/ui-polish/design.html`）；② 用户在 Windows 上用开发版实际看一遍（启动视图、拖放、动效、开关、复制按钮），开发模式控制台看 `[welcome]` 每步耗时；③ 合并前问用户；删 worktree 前先删 `node_modules` junction。
+7. **界面小问题收尾（分支 `ui-polish`）**：① （12-05 已完成：第 5 项按 B、第 9 项照设计稿实现）；② 用户在 Windows 上用开发版实际看一遍（启动视图、拖放、动效、开关、复制按钮、选中回复、回到底部），开发模式控制台看 `[welcome]` 每步耗时；③ 合并前问用户；删 worktree 前先删 `node_modules` junction。
 
 ## Key files & references
 - `docs/superpowers/plans/2026-11-26-antigravity-desktop-m1.md`：**M1 实施计划，开工从这里读起**。内含 Global Constraints、Review Focus 和全部任务接口。
