@@ -100,3 +100,56 @@ test('without known options the welcome shows no mode/model pills', () => {
   render(<Welcome api={fakeApi()} onCreated={vi.fn()} />)
   expect(screen.queryByRole('button', { name: /^Model/ })).toBeNull()
 })
+
+/** A promise to resolve by hand, for holding agy's session/new open. */
+function held<T>(): { promise: Promise<T>; resolve(v: T): void; reject(e: Error): void } {
+  let resolve!: (v: T) => void
+  let reject!: (e: Error) => void
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res
+    reject = rej
+  })
+  return { promise, resolve, reject }
+}
+
+test('sending shows the message and the start-up steps at once, before agy has made the session', async () => {
+  const api = fakeApi()
+  const made = held<{ sessionId: string; configOptions: typeof OPTIONS }>()
+  api.newSession.mockReturnValue(made.promise)
+  localStorage.setItem('welcome.lastFolder', 'C:\\proj')
+  const onCreated = vi.fn()
+  render(<Welcome api={api} onCreated={onCreated} configOptions={OPTIONS} />)
+  await userEvent.type(screen.getByRole('textbox', { name: 'Message' }), 'read the parser{Enter}')
+
+  const launch = await screen.findByRole('log', { name: 'Starting the session' })
+  expect(launch.querySelector('.msg.user')).toHaveTextContent('read the parser')
+  expect(screen.getByRole('status')).toHaveTextContent('Starting the session…')
+  expect(screen.queryByRole('heading', { name: /Welcome|What/ })).toBeNull()
+  // the box is free for the next message; it cannot be sent yet
+  const box = screen.getByRole('textbox', { name: 'Message' })
+  expect(box).toHaveValue('')
+  expect(box).toBeEnabled()
+  expect(onCreated).not.toHaveBeenCalled()
+
+  // what is typed meanwhile becomes the new session's draft
+  await userEvent.type(box, 'and then the tests{Enter}')
+  expect(api.newSession).toHaveBeenCalledTimes(1)
+  made.resolve({ sessionId: 'n1', configOptions: OPTIONS })
+  await waitFor(() => expect(onCreated).toHaveBeenCalled())
+  expect(localStorage.getItem('draft.n1')).toBe('and then the tests')
+  await waitFor(() => expect(api.send).toHaveBeenCalledWith('n1', 'read the parser'))
+})
+
+test('when the session cannot start, the welcome comes back with the draft and the reason', async () => {
+  const api = fakeApi()
+  const made = held<{ sessionId: string; configOptions: typeof OPTIONS }>()
+  api.newSession.mockReturnValue(made.promise)
+  localStorage.setItem('welcome.lastFolder', 'C:\\proj')
+  render(<Welcome api={api} onCreated={vi.fn()} configOptions={OPTIONS} />)
+  await userEvent.type(screen.getByRole('textbox', { name: 'Message' }), 'read the parser{Enter}')
+  await screen.findByRole('log', { name: 'Starting the session' })
+  made.reject(new Error('agy is not signed in'))
+  expect(await screen.findByRole('alert')).toHaveTextContent('agy is not signed in')
+  expect(screen.queryByRole('log', { name: 'Starting the session' })).toBeNull()
+  expect(screen.getByRole('textbox', { name: 'Message' })).toHaveValue('read the parser')
+})

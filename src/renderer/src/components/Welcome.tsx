@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { RepoState, BranchList, WorktreeStep } from '../../../shared/git-types'
 import type { AgyApi } from '../../../shared/ipc-contract'
 import { folderName, normalizeCwd } from '../../../shared/paths'
-import type { ConfigOption, SessionInit, SessionSummary } from '../../../shared/types'
+import type { Attachment, ConfigOption, SessionInit, SessionSummary } from '../../../shared/types'
 import { Icon } from './Icon'
 import { PillMenu } from './PillMenu'
 import { useSessionFeatures } from '../plugins/use-session-features'
@@ -18,7 +18,8 @@ import { AttachmentChips } from './AttachmentTray'
 import { MentionMenu } from './MentionMenu'
 import { useMention } from '../mention'
 import type { AgyCliResult } from '../../../shared/agy-cli-data'
-import { useI18n } from '../i18n'
+import { useI18n, type MessageKey } from '../i18n'
+import { writeDraft } from '../drafts'
 import { WorktreeControls, WorktreeProgress } from './WorktreeControls'
 
 const LAST_FOLDER = 'welcome.lastFolder'
@@ -54,6 +55,65 @@ function recentFolders(sessions: SessionSummary[], max = 4): string[] {
     .sort((a, b) => b.at - a.at)
     .slice(0, max)
     .map((f) => f.path)
+}
+
+/** Milliseconds, for the dev-only start-up timings. */
+const clock = (): number => performance.now()
+
+type LaunchStep = 'worktree' | 'session' | 'config'
+interface Launch {
+  message: string
+  files: Attachment[]
+  worktree: boolean
+  step: LaunchStep
+}
+
+/** The first message and the start-up steps, shown in place of the welcome content. */
+function LaunchView({ launch }: { launch: Launch }): React.JSX.Element {
+  const { t } = useI18n()
+  const order: LaunchStep[] = [
+    ...(launch.worktree ? ['worktree' as const] : []),
+    'session',
+    'config'
+  ]
+  const at = order.indexOf(launch.step)
+  const label: Record<LaunchStep, [MessageKey, MessageKey]> = {
+    worktree: ['launchWorktree', 'launchWorktreeDone'],
+    session: ['launchSession', 'launchSessionDone'],
+    config: ['launchConfig', 'launchConfig']
+  }
+  return (
+    <div className="chat welcome-launch" role="log" aria-label={t('launchLabel')}>
+      <div className="column">
+        <div className="user-row">
+          <div className="msg user">
+            {launch.message}
+            {launch.files.length > 0 && <AttachmentChips items={launch.files} />}
+          </div>
+        </div>
+        <ol className="launch-steps">
+          {order.map((step, i) => {
+            const state = i < at ? 'done' : i === at ? 'active' : 'todo'
+            return (
+              <li
+                key={step}
+                className={`launch-step ${state}`}
+                // the worktree step is announced by the progress line in the composer
+                role={state === 'active' && step !== 'worktree' ? 'status' : undefined}
+              >
+                {state === 'done' ? (
+                  <Icon name="check" size={13} />
+                ) : (
+                  <span className="launch-dot" aria-hidden="true" />
+                )}
+                <span>{t(label[step][state === 'done' ? 1 : 0])}</span>
+              </li>
+            )
+          })}
+        </ol>
+      </div>
+    </div>
+  )
 }
 
 /**
@@ -119,6 +179,12 @@ export function Welcome({
     att.add(r.attachment)
   }
   const [busy, setBusy] = useState(false)
+  // The first message while agy makes the session (see start()).
+  const [launch, setLaunch] = useState<Launch | null>(null)
+  const textRef = useRef(text)
+  useEffect(() => {
+    textRef.current = text
+  }, [text])
   const [error, setError] = useState<string | null>(null)
   const inputRef = useRef<HTMLTextAreaElement>(null)
   const [recent, setRecent] = useState<string[]>([])
@@ -253,10 +319,30 @@ export function Welcome({
     const cwd = folder ?? (await choose())
     if (!cwd) return // picker cancelled: keep the draft
     setBusy(true)
+    // Show the message and the start-up steps right away; agy's session/new and the config
+    // round trips take a few seconds. The box is free meanwhile; what is typed there becomes the
+    // new session's draft, or is put back after the message if the start fails.
+    const usesWorktree = !!(wtOn && repoRoot)
+    setLaunch({
+      message,
+      files,
+      worktree: usesWorktree,
+      step: usesWorktree ? 'worktree' : 'session'
+    })
+    setText('')
+    att.clear()
+    let opened = false
+    let lapAt = clock()
+    const lap = (step: string): void => {
+      if (!import.meta.env.DEV) return
+      const now = clock()
+      console.debug(`[welcome] ${step}: ${Math.round(now - lapAt)} ms`)
+      lapAt = now
+    }
     try {
       let sessionCwd = cwd
       let worktreeId: string | null = null
-      if (wtOn && repoRoot) {
+      if (usesWorktree) {
         let made = madeRef.current
         // Reuse only for the same folder and source branch; anything else starts afresh.
         if (made && (made.folder !== cwd || made.source !== wtSource)) made = null
@@ -287,11 +373,15 @@ export function Welcome({
         }
         worktreeId = made.id
         sessionCwd = made.cwd
+        lap('worktree')
+        setLaunch((l) => l && { ...l, step: 'session' })
       }
       const features = Object.fromEntries(skills.features.map((f) => [f.key, skillOn(f.key, f.on)]))
       const created = skills.features.length
         ? await api.newSession(sessionCwd, features)
         : await api.newSession(sessionCwd)
+      lap('session/new')
+      setLaunch((l) => l && { ...l, step: 'config' })
       if (worktreeId) {
         try {
           await api.attachWorktreeSession(worktreeId, created.sessionId)
@@ -313,9 +403,11 @@ export function Welcome({
         const next = await api.setConfig(created.sessionId, id, want)
         options = next ?? options.map((x) => (x.id === id ? { ...x, currentValue: want } : x))
       }
+      lap('config')
+      writeDraft(created.sessionId, textRef.current)
+      opened = true
       onCreated({ ...created, configOptions: options }, sessionCwd)
       setText('')
-      att.clear()
       await (files.length
         ? api.send(created.sessionId, message, files)
         : api.send(created.sessionId, message))
@@ -324,6 +416,12 @@ export function Welcome({
     } finally {
       wtRun.current = null
       setBusy(false)
+      setLaunch(null)
+      if (!opened) {
+        // Back to the welcome screen with the message (and anything typed since) in the box.
+        setText((typed) => (typed.trim() ? `${message}\n\n${typed}` : message))
+        for (const f of files) att.add(f)
+      }
     }
   }
 
@@ -333,35 +431,39 @@ export function Welcome({
 
   return (
     <div className="welcome">
-      <div className="welcome-main column">
-        <h1 className="welcome-title">{t('welcomeTitle')}</h1>
-        <UsageOverview
-          api={api}
-          usage={usage}
-          modelName={nameOf('model')}
-          onOpenUsage={onOpenUsage}
-        />
-        {recent.length > 0 && (
-          <div className="recent-folders" role="group" aria-label={t('recentFolders')}>
-            {recent.map((path) => {
-              const on = !!folder && normalizeCwd(folder).toLowerCase() === path.toLowerCase()
-              return (
-                <button
-                  type="button"
-                  key={path}
-                  className={`chip${on ? ' on' : ''}`}
-                  aria-pressed={on}
-                  title={path}
-                  onClick={() => applyFolder(path)}
-                >
-                  <Icon name="folder" size={13} />
-                  {folderName(path)}
-                </button>
-              )
-            })}
-          </div>
-        )}
-      </div>
+      {launch ? (
+        <LaunchView launch={launch} />
+      ) : (
+        <div className="welcome-main column">
+          <h1 className="welcome-title">{t('welcomeTitle')}</h1>
+          <UsageOverview
+            api={api}
+            usage={usage}
+            modelName={nameOf('model')}
+            onOpenUsage={onOpenUsage}
+          />
+          {recent.length > 0 && (
+            <div className="recent-folders" role="group" aria-label={t('recentFolders')}>
+              {recent.map((path) => {
+                const on = !!folder && normalizeCwd(folder).toLowerCase() === path.toLowerCase()
+                return (
+                  <button
+                    type="button"
+                    key={path}
+                    className={`chip${on ? ' on' : ''}`}
+                    aria-pressed={on}
+                    title={path}
+                    onClick={() => applyFolder(path)}
+                  >
+                    <Icon name="folder" size={13} />
+                    {folderName(path)}
+                  </button>
+                )
+              })}
+            </div>
+          )}
+        </div>
+      )}
       <div className="welcome-compose column">
         <div
           className="composer"
@@ -401,10 +503,10 @@ export function Welcome({
               void att.addPasted(files)
             }}
             aria-label={t('message')}
-            placeholder={t('welcomePlaceholder')}
+            placeholder={launch ? t('launchPlaceholder') : t('welcomePlaceholder')}
             value={text}
             rows={3}
-            disabled={busy}
+            disabled={busy && !launch}
             onChange={(e) => setText(e.target.value)}
             onKeyDown={(e) => {
               if (mention.open && !e.nativeEvent.isComposing) {

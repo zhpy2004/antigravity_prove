@@ -30,23 +30,7 @@ import {
   useReferences
 } from '../plugins/references-store'
 import { useSessionFeatures } from '../plugins/use-session-features'
-
-const draftKey = (sessionId: string): string => `draft.${sessionId}`
-function readDraft(sessionId: string): string {
-  try {
-    return localStorage.getItem(draftKey(sessionId)) ?? ''
-  } catch {
-    return ''
-  }
-}
-function writeDraft(sessionId: string, text: string): void {
-  try {
-    if (text) localStorage.setItem(draftKey(sessionId), text)
-    else localStorage.removeItem(draftKey(sessionId))
-  } catch {
-    /* storage unavailable: the draft just isn't kept */
-  }
-}
+import { readDraft, writeDraft } from '../drafts'
 
 type OpenMenu = null | { which: 'mode' } | { which: 'model'; focus: 'model' | 'thought' }
 
