@@ -114,45 +114,53 @@ export function GeneralSection({
 
       <h3>{t('notificationsLabel')}</h3>
       {notify.map(({ key, label }) => (
-        <label className="settings-row check" key={key}>
+        <label className="settings-row toggle-row" key={key}>
+          <span>{t(label)}</span>
           <input
             type="checkbox"
+            role="switch"
+            className="switch"
             checked={settings.notifications[key]}
             onChange={(e) =>
               save({ notifications: { ...settings.notifications, [key]: e.target.checked } })
             }
           />
-          <span>{t(label)}</span>
         </label>
       ))}
 
       <h3>{t('windowHeading')}</h3>
-      <label className="settings-row check">
+      <label className="settings-row toggle-row">
+        <span>{t('closeToTray')}</span>
         <input
           type="checkbox"
+          role="switch"
+          className="switch"
           checked={settings.closeToTray}
           onChange={(e) => save({ closeToTray: e.target.checked })}
         />
-        <span>{t('closeToTray')}</span>
       </label>
 
       <h3>{t('appearance')}</h3>
-      <label className="settings-row check">
+      <label className="settings-row toggle-row">
+        <span>{t('starfield')}</span>
         <input
           type="checkbox"
+          role="switch"
+          className="switch"
           checked={settings.appearance.starfield}
           onChange={(e) => save({ appearance: { starfield: e.target.checked } })}
         />
-        <span>{t('starfield')}</span>
       </label>
       <p className="settings-note">{t('starfieldLightNote')}</p>
-      <label className="settings-row check">
+      <label className="settings-row toggle-row">
+        <span>{t('pet')}</span>
         <input
           type="checkbox"
+          role="switch"
+          className="switch"
           checked={settings.appearance.pet}
           onChange={(e) => save({ appearance: { pet: e.target.checked } })}
         />
-        <span>{t('pet')}</span>
       </label>
       <div
         className="settings-row coat-pick"

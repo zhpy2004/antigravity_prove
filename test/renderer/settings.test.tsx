@@ -68,13 +68,27 @@ test('general preferences save through updateSettings', async () => {
   expect(api.updateSettings).toHaveBeenCalledWith({ defaultView: 'verbose' })
   await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Model' }), 'gemini-3.8-flash')
   expect(api.updateSettings).toHaveBeenCalledWith({ newSession: { model: 'gemini-3.8-flash' } })
-  await userEvent.click(screen.getByRole('checkbox', { name: 'Agent asks a question' }))
+  await userEvent.click(screen.getByRole('switch', { name: 'Agent asks a question' }))
   expect(api.updateSettings).toHaveBeenCalledWith({
     notifications: { permission: true, ask: false, turnEnd: true }
   })
   await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Language' }), 'zh')
   expect(api.updateSettings).toHaveBeenCalledWith({ lang: 'zh' })
   expect(await screen.findByRole('tablist', { name: '设置' })).toBeInTheDocument()
+})
+
+test('on/off preferences are toggle switches, label first', async () => {
+  localStorage.setItem('agy.configOptions', JSON.stringify(OPTIONS))
+  render(<App api={fakeApi()} />)
+  await userEvent.click(screen.getByRole('button', { name: 'Settings' }))
+  expect(screen.queryAllByRole('checkbox')).toEqual([])
+  const switches = screen.getAllByRole('switch')
+  expect(switches.length).toBeGreaterThanOrEqual(6)
+  for (const s of switches) {
+    expect(s).toHaveClass('switch')
+    // the text comes before the switch in its row
+    expect(s.parentElement?.lastElementChild).toBe(s)
+  }
 })
 
 test('without a known option list the new-session pickers explain why', async () => {

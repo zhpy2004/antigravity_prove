@@ -44,7 +44,7 @@ Antigravity Desktop 有一个插件宿主：插件在**构建时**加入应用�
 
 ### 参考块（`addReference` + `promptBlocks`）
 
-`host.addReference(sessionId, { tag, label, text })` 往该会话的输入框里加一个"参考"药丸（"label · 约 N 字"，可删除）。发送时参考块按下面的格式放在消息正文前面，发送成功后清掉，失败时保留：
+`host.addReference(sessionId, { tag, label, text, chars? })` 往该会话的输入框里加一个"参考"药丸（"label · 约 N 字"，可删除）。N 默认是 `text` 的长度；`text` 开头带了插件自己加的说明时，可以用 `chars`（非负整数）只算用户的内容，说明照样发出去。发送时参考块按下面的格式放在消息正文前面，发送成功后清掉，失败时保留：
 
 ```
 <tag label="...">

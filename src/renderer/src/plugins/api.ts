@@ -17,7 +17,11 @@ export interface RendererHost {
   call<T = unknown>(method: string, ...args: unknown[]): Promise<T>
   send(sessionId: string, text: string): Promise<'sent' | 'queued'>
   toast(t: { text: string; action?: { label: string; run(): void } }): void
-  addReference(sessionId: string, ref: { tag: string; label: string; text: string }): void
+  /** `chars`: what the chip counts when `text` holds more than the user's content (a lead-in note). */
+  addReference(
+    sessionId: string,
+    ref: { tag: string; label: string; text: string; chars?: number }
+  ): void
   onEvent(cb: (event: string, data: unknown) => void): () => void
   revealPath(path: string): Promise<void>
   activeSession(): { sessionId: string; cwd?: string } | null

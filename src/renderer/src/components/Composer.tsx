@@ -25,6 +25,7 @@ import { SlotBoundary, usePlugins, useToast } from '../plugins/PluginProvider'
 import {
   dropReferences,
   getReferences,
+  referenceChars,
   removeReference,
   useReferences
 } from '../plugins/references-store'
@@ -328,7 +329,7 @@ export function Composer({
             <li key={i} className="attachment reference" title={r.label}>
               <Icon name="file" size={14} />
               <span className="attachment-name">
-                {t('referenceChip', { label: r.label, n: r.text.length.toLocaleString() })}
+                {t('referenceChip', { label: r.label, n: referenceChars(r).toLocaleString() })}
               </span>
               <button
                 type="button"

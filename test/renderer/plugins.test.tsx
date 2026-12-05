@@ -132,6 +132,9 @@ test('settings lists a plugin with its toggle and section', async () => {
   await openPluginsSettings()
   const toggle = await screen.findByRole('switch', { name: 'Fake' })
   expect(toggle).toBeChecked()
+  // drawn as a toggle switch after its "Enabled" text, like the other settings
+  expect(toggle).toHaveClass('switch')
+  expect(toggle.parentElement?.lastElementChild).toBe(toggle)
   expect(screen.getByText('For tests only')).toBeInTheDocument()
   expect(screen.getByText('Private')).toBeInTheDocument()
   expect(screen.getByText('v0.0.0')).toBeInTheDocument()

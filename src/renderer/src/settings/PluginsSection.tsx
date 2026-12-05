@@ -41,16 +41,17 @@ export function PluginsSection({ api }: { api: AgyApi }): React.JSX.Element {
                     <span className="plugin-version">v{info.version}</span>
                   </div>
                   <label className="plugin-switch">
+                    <span aria-hidden="true">
+                      {info.enabled ? t('pluginEnabled') : t('pluginDisabled')}
+                    </span>
                     <input
                       type="checkbox"
                       role="switch"
+                      className="switch"
                       aria-label={name}
                       checked={info.enabled}
                       onChange={(e) => setEnabled(info.id, e.target.checked)}
                     />
-                    <span aria-hidden="true">
-                      {info.enabled ? t('pluginEnabled') : t('pluginDisabled')}
-                    </span>
                   </label>
                 </div>
                 <p className="settings-note">{info.description[lang]}</p>

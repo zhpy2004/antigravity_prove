@@ -212,7 +212,7 @@ describe('tray setting', () => {
       updateSettings: vi.fn(async () => {})
     } as never
     render(<GeneralSection host={h} api={fakeApi()} configOptions={[]} />)
-    const box = screen.getByRole('checkbox', { name: /Keep running in the tray/ })
+    const box = screen.getByRole('switch', { name: /Keep running in the tray/ })
     expect(box).toBeChecked()
     await userEvent.click(box)
     expect(h.updateSettings).toHaveBeenCalledWith({ closeToTray: false })

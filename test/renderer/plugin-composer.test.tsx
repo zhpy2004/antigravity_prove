@@ -78,6 +78,22 @@ test('a reference becomes a chip and is sent as a block', async () => {
   expect(screen.queryByText('notes.md · 6 chars')).toBeNull()
 })
 
+test('a reference may say how many characters its chip counts', async () => {
+  const api = await renderComposer()
+  // A note the plugin put in front of the pasted text is sent but not counted.
+  act(() =>
+    addReference('s1', { tag: 'fake-note', label: 'pasted', text: 'Note.\n\nabcdef', chars: 6 })
+  )
+  expect(screen.getByText('pasted · 6 chars')).toBeInTheDocument()
+  // A bad count falls back to the text length.
+  act(() => addReference('s1', { tag: 'fake-note', label: 'bad', text: 'abc', chars: -1 }))
+  expect(screen.getByText('bad · 3 chars')).toBeInTheDocument()
+  await userEvent.type(screen.getByRole('textbox', { name: 'Message' }), 'look{Enter}')
+  await waitFor(() => expect(api.send).toHaveBeenCalled())
+  const sent = api.send.mock.calls[0][1] as string
+  expect(sent.startsWith('<fake-note label="pasted">\nNote.\n\nabcdef\n</fake-note>')).toBe(true)
+})
+
 test('a reference alone can be sent, and a chip can be removed', async () => {
   const api = await renderComposer()
   act(() => {

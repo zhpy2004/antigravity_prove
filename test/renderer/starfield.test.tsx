@@ -37,7 +37,7 @@ test('the starfield switch hides it', async () => {
   expect(await screen.findByRole('button', { name: 'Settings' })).toBeInTheDocument()
   expect(container.querySelector('svg.starfield')).not.toBeNull()
   await userEvent.click(screen.getByRole('button', { name: 'Settings' }))
-  await userEvent.click(screen.getByRole('checkbox', { name: /Starfield background/ }))
+  await userEvent.click(screen.getByRole('switch', { name: /Starfield background/ }))
   expect(api.updateSettings).toHaveBeenCalledWith({ appearance: { starfield: false } })
   expect(container.querySelector('svg.starfield')).toBeNull()
 })
