@@ -1,6 +1,6 @@
 # 进度记录：Antigravity Desktop
 
-> 最后更新：2026-12-05（核对无新改动；插件宿主 Task 1–12 的实现部分做完，在分支 `plugin-host`（从 `redesign` 拉出），未合并、未推送；剩下：预览页截图等用户确认、不耗额度的重新加载探针等用户同意、整分支审查。详见 Done so far 第 9 条和 Next steps 第 5 条。）以下为 12-02 的记录：2026-12-02 夜（视觉改版第 1–3 段全部做完、第 1、2 段用户已通过，在分支 `redesign`，26 个提交未合并进 `main`；另加了完全权限、K/M 数字、单实例锁、系统托盘、欢迎页宠物，最新提交 `0204cb3`，当前版本已打包安装；剩余工作见 Next steps 第 4 条末尾的"新会话从这里接着做"。此前：Claude Code 做了生态调研和视觉改版设计；第 2 块 19 个任务在分支 `block2` 上全部完成，2 个 Important 已修，真机验收 16 项全部通过，结果见 `docs/block2-acceptance.md`；12-01 已快进合并进 `main`（`block2` 分支已删除），下一步是第 3 块（面板）。验收时发现 3 个不阻塞合并的小问题：欢迎页"最近文件夹"混进 worktree 目录、Diff 面板打开时输入框模型按钮被裁、agy 1.5.18 拒绝加载反重力桌面端旧会话时没有友好提示。账号现在只有 Gemini 组，没有 Claude 组）。状态：M1 Task 1–11 完成，界面已按 CCD 改版、打磨并汉化；Task 12 真机验收 8 项全部通过（第 2 项的带 diff 审批卡片未在真机出现过，见验收记录）；第 1 块（设置 / 账户 / 用量 / 输入框，加应用内 Google 登录）已实现、真机验收、最终审查的 Critical/Important 已修完，用户在场的确认（系统通知、退出登录、应用内登录）也都通过。M1 和第 1 块已于 11-27 快进合并进 `main`（`m1`、`block1` 分支已删除），下一步是第 2 块（Git）。
+> 最后更新：2026-12-05（修了整分支审查的两条：插件工具放行收窄、插件 activate 加 10 秒超时，见 Done so far 第 9 条最后一点；此前核对无新改动；插件宿主 Task 1–12 的实现部分做完，在分支 `plugin-host`（从 `redesign` 拉出），未合并、未推送；剩下：预览页截图等用户确认、不耗额度的重新加载探针等用户同意、整分支审查。详见 Done so far 第 9 条和 Next steps 第 5 条。）以下为 12-02 的记录：2026-12-02 夜（视觉改版第 1–3 段全部做完、第 1、2 段用户已通过，在分支 `redesign`，26 个提交未合并进 `main`；另加了完全权限、K/M 数字、单实例锁、系统托盘、欢迎页宠物，最新提交 `0204cb3`，当前版本已打包安装；剩余工作见 Next steps 第 4 条末尾的"新会话从这里接着做"。此前：Claude Code 做了生态调研和视觉改版设计；第 2 块 19 个任务在分支 `block2` 上全部完成，2 个 Important 已修，真机验收 16 项全部通过，结果见 `docs/block2-acceptance.md`；12-01 已快进合并进 `main`（`block2` 分支已删除），下一步是第 3 块（面板）。验收时发现 3 个不阻塞合并的小问题：欢迎页"最近文件夹"混进 worktree 目录、Diff 面板打开时输入框模型按钮被裁、agy 1.5.18 拒绝加载反重力桌面端旧会话时没有友好提示。账号现在只有 Gemini 组，没有 Claude 组）。状态：M1 Task 1–11 完成，界面已按 CCD 改版、打磨并汉化；Task 12 真机验收 8 项全部通过（第 2 项的带 diff 审批卡片未在真机出现过，见验收记录）；第 1 块（设置 / 账户 / 用量 / 输入框，加应用内 Google 登录）已实现、真机验收、最终审查的 Critical/Important 已修完，用户在场的确认（系统通知、退出登录、应用内登录）也都通过。M1 和第 1 块已于 11-27 快进合并进 `main`（`m1`、`block1` 分支已删除），下一步是第 2 块（Git）。
 > 每完成一个任务或会话结束前，更新本文件的 “Done so far / Current state / Next steps” 三节。
 
 ## Goal
@@ -104,6 +104,10 @@
    - 实跑（12-04）：`npx vitest run` 102 个文件 1145 个测试通过；`npm run typecheck` 0 错误；`npm run lint` 0 错误 55 警告（和基线一样）；不设 `AGY_PRIVATE_PLUGINS` 时 `npx electron-vite build` 成功，产物里搜不到测试插件和插件预览页；泄漏检查脚本跑过一次，0 命中。
    - 12-04 的提交（`plugin-host`，最新 `68b4cf8`）：`61906e3` Task 8 修复、`7243090` + `afb6efa` Task 9、`7009ec1` Task 10、`d0e8126` Task 11、`68b4cf8` Task 12。12-05 核对：工作区干净（只有未跟踪的 `tsconfig.node.tsbuildinfo`），没有新的改动，用户还没回复截图确认和探针。
    - 截图是用 Chrome 无头模式对 `.superpowers/vite.preview.config.mjs` 起的预览服务（5199 端口，已停）拍的，不是 Electron 窗口；**还没交给用户确认样式**。
+   - **12-05 整分支只读审查（plugin-host@8bb9546）后修了两条**（各先写失败测试，确认红了再改）：
+     - 权限：`routePermission` 不再按 `mcp_agyhost_` 前缀放行所有工具，只放行内置三个工具和已打开插件注册的工具（新增第 4 个参数 `isPluginTool`，`SessionManager` 传 `FeatureService.hasTool`）。用户自己配的 `agyhost_*` MCP 服务器会照常弹审批卡片。
+     - 超时：`PluginHost` 的 `activate` 最多等 `ACTIVATE_TIMEOUT_MS`（10 秒，可用 `activateTimeoutMs` 覆盖），超时标记为失败并继续下一个插件，所以 `pluginsReady` 不会被卡住；之后才完成的 activate 会被 `deactivate()` 收拾，它的 `host` 失效；关掉再打开会重试。`docs/plugins.md` 同步写了这两点。
+     - 实跑：因为 Windows 原生包在 Linux 下用不了，测试在云端 Linux 副本里装依赖后跑：`npx vitest run` 1152 个里 1142 通过，10 个失败都在 `git-service` / `safe-remove` / `worktree-create` / `minor-fixes`（M7 进程树），改动前在同一环境也是这 10 个失败，属于 Linux 与 Windows 路径和进程差异；`npm run typecheck` 0 错误；`npx eslint .` 0 错误。**还没在 Windows 本机跑过完整测试**，`npm run dev` 冒烟也还没跑。
 
 ## Current state
 - **分支 `plugin-host`（12-04）**：在 `redesign` 之上，插件宿主 Task 1–12 的代码和文档都已提交，未合并、未推送；本仓库自带的插件清单为空，开源构建里只多出设置 › 插件（空状态）、回复悬停工具条和选中文字右键菜单（复制）、文件卡片的 `⋯` 菜单（在文件管理器中显示）。`redesign` 也还没合并进 `main`（见 Next steps 第 4 条），合并顺序见执行记录 Ruling R1。
@@ -161,7 +165,7 @@
 5. **插件宿主收尾（分支 `plugin-host`）**，按顺序：
    1. 用户看 `docs/plugin-shots/` 的截图（深色、浅色、空状态、中文），确认回复工具条、右键菜单、文件菜单、提示条、技能分组、参考药丸、"正在应用设置…"、插件卡片、设置 › 插件的样式；有意见先改再继续。也可以 `npm run dev` 后打开 `http://localhost:5173/preview.html?page=plugins` 自己看。
    2. 计划 Task 12 Step 4 的探针：直接起 `agy acp`，新建会话（agyhost 不带额外工具）→ 带一个额外工具重新 `session/load` 同一会话，看新的 agyhost 进程收到的 `tools/list`；不发 prompt、不耗额度，但会在 `~/.gemini` 下留一个会话，**先征得用户同意**再跑。
-   3. 整分支审查（独立审查员，opus），执行记录里的 `minor (deferred)` 行统一分拣；Task 9–12 没有逐任务审查，这次要重点看。
+   3. 整分支审查（独立审查员，opus），执行记录里的 `minor (deferred)` 行统一分拣；Task 9–12 没有逐任务审查，这次要重点看。12-05 已做只读审查，合并前要修的两条（权限前缀、activate 超时）已修；`private-plugins/` 还没加进 `.git/info/exclude`。
    4. `npm run dev` 冒烟（日志里 `window.agy` 的方法数应比之前多 5），以及审查修完后问用户是否合并（要先合 `redesign`）。
    - 本次 12-04 决定（都记在执行记录里）：R12 用户消息里先认开头的插件块、再认评论、再认插件块（发送顺序是评论在前）；R13 模式菜单里的技能分组是复选项，点了菜单会关；R14 `toolCards` 的键用 `toolNameFor(id, tool)`，只写工具名也认。
 

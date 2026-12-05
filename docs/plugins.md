@@ -17,6 +17,7 @@ Antigravity Desktop 有一个插件宿主：插件在**构建时**加入应用�
   - `store`：插件自己的目录 `userData/plugins/<id>/` 里的 JSON 读写（`read(name, fallback)` / `write(name, value)`，原子写）。插件不得写这个目录以外的应用数据。
   - `broadcast(event, data)`：发给渲染进程半边（`RendererHost.onEvent` 收到）。
   - `onWindowFocus(cb)`、`appWindow()`、`sessionCwd(sessionId)`、`send(sessionId, text)`（走正常的发送 / 排队）。
+  - `activate` 最多等 10 秒（`ACTIVATE_TIMEOUT_MS`）。超时的插件在设置 › 插件里标为失败，不算打开，发送、新建、加载会话不再等它；它之后才完成的话，宿主会调一次 `deactivate()` 收拾，期间它拿到的 `host` 失效（`broadcast` 不发、`onWindowFocus` 不订阅、`send` 被拒绝）。关掉再打开会重试。
 - `deactivate()`：插件被关掉时调用。
 - `methods`：渲染进程用 `host.call(method, ...args)` 调用；只有已打开的插件的方法会被放行。
 - `features`：按会话开关的功能。每个功能有 `id`、`label`、`defaultOn()`、`prompt`（追加到系统提示词）、`tools`（宿主工具定义）。
@@ -88,7 +89,7 @@ agy 只在 `session/new` / `session/load` 时接收系统提示词和宿主工�
 - 不读 `~/.gemini/oauth_creds.json`、`~/.gemini/google_accounts.json`。
 - 不写 `~/.gemini/config/mcp_config.json`、`~/.gemini/antigravity/mcp_config.json`。
 - 会消耗 agy 额度的操作，先征得用户同意。
-- 插件工具和内置宿主工具一样由宿主自动放行（不弹审批卡片），所以工具处理函数只做插件自己的事。
+- 插件工具和内置宿主工具一样由宿主自动放行（不弹审批卡片），所以工具处理函数只做插件自己的事。只放行已打开的插件实际注册的工具名（`FeatureService.hasTool`），不是所有 `mcp_agyhost_` 开头的名字：用户自己配的、名字以 `agyhost_` 开头的 MCP 服务器照常弹审批卡片。
 - 外部程序由插件自己启动（参数数组、不经 shell），宿主不代管。
 
 ## 检查私有内容没有进仓库
