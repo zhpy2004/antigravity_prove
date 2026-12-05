@@ -35,14 +35,33 @@ test('the three agyhost tools are auto-allowed with the allow_once option id', (
   })
 })
 
-test('plugin tools on the agyhost server are auto-allowed, other MCP servers still ask', () => {
-  expect(routePermission(req('mcp_agyhost_fake_note'), new Set())).toEqual({
+test('only tools a running plugin registered are auto-allowed on the agyhost server', () => {
+  const isPluginTool = (t: string): boolean => t === 'fake_note'
+  expect(routePermission(req('mcp_agyhost_fake_note'), new Set(), false, isPluginTool)).toEqual({
     action: 'auto',
     outcome: { outcome: { outcome: 'selected', optionId: 'allow' } }
   })
-  expect(routePermission(req('mcp_other_x'), new Set())).toEqual({ action: 'ask' })
-  expect(routePermission(req('mcp_agyhostile_x'), new Set())).toEqual({ action: 'ask' })
-  expect(routePermission(req('agyhost_fake_note'), new Set())).toEqual({ action: 'ask' })
+  // Same prefix, but no plugin registered it (e.g. a user MCP server named agyhost_*): ask.
+  expect(routePermission(req('mcp_agyhost_other_x'), new Set(), false, isPluginTool)).toEqual({
+    action: 'ask'
+  })
+  expect(routePermission(req('mcp_agyhost_fake_note'), new Set())).toEqual({ action: 'ask' })
+  expect(routePermission(req('mcp_other_x'), new Set(), false, isPluginTool)).toEqual({
+    action: 'ask'
+  })
+  expect(routePermission(req('mcp_agyhostile_x'), new Set(), false, () => true)).toEqual({
+    action: 'ask'
+  })
+  expect(routePermission(req('fake_note'), new Set(), false, () => true)).toEqual({ action: 'ask' })
+  expect(routePermission(req('agyhost_fake_note'), new Set(), false, () => true)).toEqual({
+    action: 'ask'
+  })
+})
+
+test('the plugin check only sees the name after the agyhost prefix', () => {
+  const seen: string[] = []
+  routePermission(req('mcp_agyhost_fake_note'), new Set(), false, (t) => (seen.push(t), false))
+  expect(seen).toEqual(['fake_note'])
 })
 
 test('write_file asks with an empty allowlist, auto-allows when allowlisted', () => {

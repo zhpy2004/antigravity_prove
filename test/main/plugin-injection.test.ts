@@ -9,7 +9,11 @@ import type { MainPlugin } from '../../src/main/plugins/types'
 import { SYSTEM_PROMPT_APPEND, buildAgyhostServer } from '../../src/main/bridge/system-prompt'
 import { SessionManager } from '../../src/main/session-manager'
 import { fakeMain, resetFakeCalls } from '../fixtures/plugins/fake.main'
-import type { McpServerSpec } from '../../src/shared/types'
+import type {
+  McpServerSpec,
+  PermissionOutcome,
+  RequestPermissionParams
+} from '../../src/shared/types'
 
 /** A plugin whose tool handler throws. */
 const throwingMain: MainPlugin = {
@@ -46,6 +50,7 @@ let store: SessionFeatureStore
 let service: FeatureService
 let manager: SessionManager
 let nextId: number
+let permHandler: (p: RequestPermissionParams) => Promise<PermissionOutcome>
 
 async function setup(plugins: MainPlugin[] = [fakeMain]): Promise<void> {
   const dir = mkdtempSync(join(tmpdir(), 'plugin-injection-'))
@@ -67,7 +72,9 @@ async function setup(plugins: MainPlugin[] = [fakeMain]): Promise<void> {
   loadCalls = []
   nextId = 1
   acp = Object.assign(new EventEmitter(), {
-    onPermissionRequest: () => {},
+    onPermissionRequest: (fn: typeof permHandler) => {
+      permHandler = fn
+    },
     newSession: async (cwd: string, servers: McpServerSpec[], prompt: string) => {
       newCalls.push({ cwd, servers, prompt })
       return { sessionId: `s${nextId++}`, configOptions: [] }
@@ -336,5 +343,33 @@ describe('FeatureService', () => {
     await setup()
     expect(service.hasTool('fake_note')).toBe(true)
     expect(service.hasTool('note')).toBe(false)
+  })
+})
+
+describe('permission requests for agyhost tools', () => {
+  const ask = (sessionId: string, name: string): Promise<PermissionOutcome> =>
+    permHandler({
+      sessionId,
+      toolCall: { toolCallId: 't', name },
+      options: [
+        { optionId: 'allow', name: 'Allow', kind: 'allow_once' },
+        { optionId: 'deny', name: 'Deny', kind: 'reject_once' }
+      ]
+    })
+  const allowed = { outcome: { outcome: 'selected', optionId: 'allow' } }
+
+  test('a tool a running plugin registered is allowed without asking', async () => {
+    await setup()
+    const { sessionId } = await manager.newSession('C:/p', { 'fake.note': true })
+    await expect(ask(sessionId, 'mcp_agyhost_fake_note')).resolves.toEqual(allowed)
+  })
+
+  test('an agyhost-prefixed tool no plugin registered is asked about', async () => {
+    await setup()
+    const { sessionId } = await manager.newSession('C:/p', { 'fake.note': true })
+    let settled = false
+    void ask(sessionId, 'mcp_agyhost_stranger_x').then(() => (settled = true))
+    await new Promise((r) => setTimeout(r, 20))
+    expect(settled).toBe(false) // waiting on the user, not auto-allowed
   })
 })

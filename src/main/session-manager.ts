@@ -813,9 +813,10 @@ export class SessionManager extends EventEmitter {
 
   private async onPermissionRequest(p: RequestPermissionParams): Promise<PermissionOutcome> {
     const s = this.sessions.get(p.sessionId)
-    const decision = routePermission(p, s?.allow ?? new Set(), s?.fullAccess === true)
+    const isPluginTool = (tool: string): boolean => this.deps.plugins?.hasTool(tool) === true
+    const decision = routePermission(p, s?.allow ?? new Set(), s?.fullAccess === true, isPluginTool)
     if (decision.action === 'auto') {
-      if (s?.fullAccess && routePermission(p, s.allow).action !== 'auto') {
+      if (s?.fullAccess && routePermission(p, s.allow, false, isPluginTool).action !== 'auto') {
         // Only full access let this through (host UI tools and session-allowed tools stay
         // silent as before). Leave a record: nothing was asked, so show what was allowed.
         const requestKey = randomUUID()
