@@ -3,6 +3,27 @@ import { copyText, runPluginItem } from '../menu-actions'
 import { SlotBoundary, usePlugins, useToast } from '../plugins/PluginProvider'
 import { Icon } from './Icon'
 
+/** Copy for one of the user's own messages: shown below the bubble when its row is hovered. */
+export function UserMessageActions({ text }: { text: string }): React.JSX.Element | null {
+  const { t } = useI18n()
+  const toast = useToast()
+  if (!text.trim()) return null
+  return (
+    <div className="msg-actions user-actions" role="group" aria-label={t('userMessageActions')}>
+      <button
+        type="button"
+        className="msg-action"
+        onClick={() =>
+          void copyText(text).then((ok) => toast({ text: ok ? t('copied') : t('copyTextFailed') }))
+        }
+      >
+        <Icon name="copy" size={14} />
+        <span>{t('copy')}</span>
+      </button>
+    </div>
+  )
+}
+
 /**
  * The small bar at the top-right of an agent reply: the built-in Copy, then each enabled
  * plugin's message actions. CSS shows it on hover and while any button in it has focus, so it

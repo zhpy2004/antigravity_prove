@@ -9,7 +9,7 @@ import { ToolRow } from './ToolRow'
 import { AttachmentChips } from './AttachmentTray'
 import { ReviewCommentCards } from './ReviewCommentCards'
 import { ActionChip } from './ActionChip'
-import { MessageActions } from './MessageActions'
+import { MessageActions, UserMessageActions } from './MessageActions'
 import { SelectionMenu } from './SelectionMenu'
 import { PrCard } from './PrCard'
 import { splitReviewComments } from '../../../shared/review-comments'
@@ -80,21 +80,25 @@ function UserMessage({
       </div>
     )
   }
+  // The full-width row lets the Copy below the bubble show when the pointer is anywhere near it.
   return (
-    <div className="msg user">
-      {parsed.comments.length > 0 && <ReviewCommentCards comments={parsed.comments} />}
-      {parsed.blocks.map((b, i) => {
-        const owner = owners.get(b.tag)
-        if (!owner) return null
-        const Render = owner.render
-        return (
-          <SlotBoundary key={i} pluginId={owner.plugin.manifest.id}>
-            <Render label={b.label} text={b.text} />
-          </SlotBoundary>
-        )
-      })}
-      {parsed.body}
-      {attachments && <AttachmentChips items={attachments} />}
+    <div className="user-row">
+      <div className="msg user">
+        {parsed.comments.length > 0 && <ReviewCommentCards comments={parsed.comments} />}
+        {parsed.blocks.map((b, i) => {
+          const owner = owners.get(b.tag)
+          if (!owner) return null
+          const Render = owner.render
+          return (
+            <SlotBoundary key={i} pluginId={owner.plugin.manifest.id}>
+              <Render label={b.label} text={b.text} />
+            </SlotBoundary>
+          )
+        })}
+        {parsed.body}
+        {attachments && <AttachmentChips items={attachments} />}
+      </div>
+      <UserMessageActions text={parsed.body.trim()} />
     </div>
   )
 }
