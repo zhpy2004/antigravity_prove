@@ -33,6 +33,16 @@ import {
 } from '../plugins/references-store'
 import { useSessionFeatures } from '../plugins/use-session-features'
 import { readDraft, writeDraft } from '../drafts'
+import {
+  dropReplies,
+  getReplies,
+  removeReply,
+  REPLY_ADDED_EVENT,
+  updateReply,
+  useReplies
+} from '../replies-store'
+import { withReplies } from '../../../shared/reply-blocks'
+import { ReplyBox, type Anchor } from './ReplyBox'
 
 type OpenMenu = null | { which: 'mode' } | { which: 'model'; focus: 'model' | 'thought' }
 
@@ -168,6 +178,17 @@ export function Composer({
   const { enabled: plugins, hostFor } = usePlugins()
   const toast = useToast()
   const refs = useReferences(sessionId)
+  // Replies to selected agent text, as cards; one may be open in the reply box for editing.
+  const replies = useReplies(sessionId)
+  const [editing, setEditing] = useState<{ id: string; anchor: Anchor } | null>(null)
+  useEffect(() => {
+    const onAdded = (e: Event): void => {
+      if ((e as CustomEvent<{ sessionId: string }>).detail?.sessionId === sessionId)
+        inputRef.current?.focus()
+    }
+    window.addEventListener(REPLY_ADDED_EVENT, onAdded)
+    return () => window.removeEventListener(REPLY_ADDED_EVENT, onAdded)
+  }, [sessionId])
   const skills = useSessionFeatures(api, sessionId)
   const toggleFeature = (key: string): void => {
     const f = skills.features.find((x) => x.key === key)
@@ -199,13 +220,18 @@ export function Composer({
     // Read the store now: a comment saved a moment ago (Ctrl+Enter in its box) is not in this render yet.
     const cs = getComments(sessionId).filter((c) => !sending.current.has(c.id))
     const blocks = getReferences(sessionId)
+    const rs = getReplies(sessionId)
     if (
-      (!sent.trim() && files.length === 0 && cs.length === 0 && blocks.length === 0) ||
+      (!sent.trim() &&
+        files.length === 0 &&
+        cs.length === 0 &&
+        blocks.length === 0 &&
+        rs.length === 0) ||
       blockedReason ||
       worktreeCleaned
     )
       return
-    const out = withComments(cs, withBlocks(blocks, sent))
+    const out = withComments(cs, withBlocks(blocks, withReplies(rs, sent)))
     const ids = cs.map((c) => c.id)
     track(ids, true)
     setText('')
@@ -216,6 +242,7 @@ export function Composer({
         track(ids, false)
         removeComments(sessionId, ids)
         dropReferences(sessionId, blocks)
+        dropReplies(sessionId, rs)
       },
       (e: unknown) => {
         track(ids, false)
@@ -248,7 +275,12 @@ export function Composer({
   }
 
   const sendable = pending.comments.filter((c) => !inflight.has(c.id)).length
-  const empty = !text.trim() && att.items.length === 0 && sendable === 0 && refs.length === 0
+  const empty =
+    !text.trim() &&
+    att.items.length === 0 &&
+    sendable === 0 &&
+    refs.length === 0 &&
+    replies.length === 0
   const showStop = running && empty
 
   const modelName = model?.options.find((x) => x.value === model.currentValue)?.name
@@ -306,6 +338,57 @@ export function Composer({
         </div>
       )}
       <AttachmentChips items={att.items} onRemove={att.remove} />
+      {replies.length > 0 && (
+        <ul className="reply-cards" aria-label={t('replies')}>
+          {replies.map((r) => (
+            <li key={r.id} className="reply-card">
+              <button
+                type="button"
+                className="reply-card-body"
+                aria-label={t('editReply')}
+                title={t('editReply')}
+                onClick={(e) => {
+                  const b = e.currentTarget.getBoundingClientRect()
+                  setEditing({
+                    id: r.id,
+                    anchor: { left: b.left, right: b.right, top: b.top, bottom: b.bottom }
+                  })
+                }}
+              >
+                <span className="reply-quote">{r.quote}</span>
+                <span className="reply-text">{r.text}</span>
+                <span className="reply-tag">{t('reply')}</span>
+              </button>
+              <button
+                type="button"
+                className="icon-button reply-card-remove"
+                aria-label={t('removeReply')}
+                onClick={() => removeReply(sessionId, r.id)}
+              >
+                <Icon name="x" size={12} />
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {editing &&
+        (() => {
+          const r = replies.find((x) => x.id === editing.id)
+          if (!r) return null
+          return (
+            <ReplyBox
+              quote={r.quote}
+              initial={r.text}
+              anchor={editing.anchor}
+              onClose={() => setEditing(null)}
+              onSubmit={(next) => {
+                updateReply(sessionId, r.id, next)
+                setEditing(null)
+                inputRef.current?.focus()
+              }}
+            />
+          )
+        })()}
       {refs.length > 0 && (
         <ul className="attachments references" aria-label={t('references')}>
           {refs.map((r, i) => (

@@ -4,6 +4,8 @@ import { useI18n } from '../i18n'
 import { copyText, runPluginItem } from '../menu-actions'
 import { SlotBoundary, usePlugins, useToast } from '../plugins/PluginProvider'
 import { Icon } from './Icon'
+import { ReplyBox, type Anchor } from './ReplyBox'
+import { addReply, REPLY_ADDED_EVENT } from '../replies-store'
 
 export interface ContextMenuItem {
   id: string
@@ -155,10 +157,28 @@ export function ContextMenu({
   )
 }
 
+/** The agent reply a range sits in (only text of agent replies can be replied to), else null. */
+function replyOf(range: Range): Element | null {
+  const node = range.commonAncestorContainer
+  const el = node instanceof Element ? node : node.parentElement
+  const msg = el?.closest('.msg.agent') ?? null
+  if (!msg || el?.closest('.msg-actions')) return null
+  return msg
+}
+
+/** Where a range is on screen; without layout (tests) the point the pointer was at. */
+function rangeBox(range: Range, fallback: { x: number; y: number }): Anchor {
+  const r = typeof range.getBoundingClientRect === 'function' ? range.getBoundingClientRect() : null
+  if (r && (r.width || r.height))
+    return { left: r.left, right: r.right, top: r.top, bottom: r.bottom }
+  return { left: fallback.x, right: fallback.x, top: fallback.y, bottom: fallback.y }
+}
+
 /**
- * Right-click on selected text inside `container`: Copy, then the enabled plugins' selection
- * items. With nothing selected (or the selection outside the container) the browser's own menu
- * is left alone.
+ * Selected text inside `container`. In an agent reply a small "Reply" bubble shows above it,
+ * which opens the reply box (the reply then waits in the composer as a card). Right-click shows
+ * Reply (agent replies only), Copy, then the enabled plugins' selection items. With nothing
+ * selected (or the selection outside the container) the browser's own menu is left alone.
  */
 export function SelectionMenu({
   container,
@@ -175,7 +195,13 @@ export function SelectionMenu({
     y: number
     text: string
     sessionId: string
+    reply: Anchor | null
   } | null>(null)
+  const [bubble, setBubble] = useState<{ anchor: Anchor; text: string; sessionId: string } | null>(
+    null
+  )
+  const [box, setBox] = useState<{ anchor: Anchor; quote: string; sessionId: string } | null>(null)
+  const bubbleRef = useRef<HTMLButtonElement>(null)
 
   useEffect(() => {
     const el = container.current
@@ -191,19 +217,146 @@ export function SelectionMenu({
       let { clientX: x, clientY: y } = e
       // Opened from the keyboard (the Menu key): there is no pointer, so use the selection.
       if (x === 0 && y === 0 && typeof range.getBoundingClientRect === 'function') {
-        const box = range.getBoundingClientRect()
-        x = box.left
-        y = box.bottom
+        const r = range.getBoundingClientRect()
+        x = r.left
+        y = r.bottom
       }
-      setOpen({ x, y, text, sessionId })
+      setBubble(null)
+      setOpen({
+        x,
+        y,
+        text,
+        sessionId,
+        reply: replyOf(range) ? rangeBox(range, { x, y }) : null
+      })
+    }
+    // After a selection is made with the mouse (or Shift+arrows), offer Reply above it.
+    const offer = (e: MouseEvent | KeyboardEvent): void => {
+      if (e instanceof MouseEvent && e.button !== 0) return
+      // the selection is final only after this event
+      setTimeout(() => {
+        const sel = window.getSelection()
+        if (!sel || sel.rangeCount === 0 || sel.isCollapsed) return setBubble(null)
+        const range = sel.getRangeAt(0)
+        const text = sel.toString().trim()
+        if (!text || !el.contains(range.commonAncestorContainer) || !replyOf(range))
+          return setBubble(null)
+        const at = e instanceof MouseEvent ? { x: e.clientX, y: e.clientY } : { x: 0, y: 0 }
+        setBubble({ anchor: rangeBox(range, at), text, sessionId })
+      }, 0)
+    }
+    const onKeyUp = (e: KeyboardEvent): void => {
+      if (e.shiftKey) offer(e)
     }
     el.addEventListener('contextmenu', onContext)
-    return () => el.removeEventListener('contextmenu', onContext)
+    el.addEventListener('mouseup', offer)
+    el.addEventListener('keyup', onKeyUp)
+    return () => {
+      el.removeEventListener('contextmenu', onContext)
+      el.removeEventListener('mouseup', offer)
+      el.removeEventListener('keyup', onKeyUp)
+    }
   }, [container, sessionId])
 
-  if (!open || open.sessionId !== sessionId) return null
-  const { text } = open
+  // The bubble goes with a press elsewhere, Esc, or the selection going away; when the chat
+  // scrolls (the reader, or new output being followed) it moves along with the selection.
+  const shown = !!bubble
+  useEffect(() => {
+    if (!shown) return
+    const hide = (): void => setBubble(null)
+    const onDown = (e: MouseEvent): void => {
+      if (!bubbleRef.current?.contains(e.target as Node)) hide()
+    }
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.key === 'Escape') hide()
+    }
+    const onSel = (): void => {
+      if (window.getSelection()?.isCollapsed) hide()
+    }
+    const follow = (): void => {
+      const sel = window.getSelection()
+      if (!sel || sel.rangeCount === 0 || sel.isCollapsed) return hide()
+      const range = sel.getRangeAt(0)
+      if (!replyOf(range)) return hide()
+      setBubble(
+        (b) => b && { ...b, anchor: rangeBox(range, { x: b.anchor.left, y: b.anchor.top }) }
+      )
+    }
+    document.addEventListener('mousedown', onDown, true)
+    document.addEventListener('keydown', onKey, true)
+    document.addEventListener('selectionchange', onSel)
+    window.addEventListener('scroll', follow, true)
+    window.addEventListener('resize', follow)
+    return () => {
+      document.removeEventListener('mousedown', onDown, true)
+      document.removeEventListener('keydown', onKey, true)
+      document.removeEventListener('selectionchange', onSel)
+      window.removeEventListener('scroll', follow, true)
+      window.removeEventListener('resize', follow)
+    }
+  }, [shown])
+
+  const startReply = (quote: string, anchor: Anchor): void => {
+    setBubble(null)
+    setBox({ anchor, quote: quote.trim(), sessionId })
+  }
+
+  const bubbleEl =
+    bubble && bubble.sessionId === sessionId
+      ? createPortal(
+          <button
+            ref={bubbleRef}
+            type="button"
+            className="reply-bubble"
+            style={{
+              left: (bubble.anchor.left + bubble.anchor.right) / 2,
+              top: bubble.anchor.top
+            }}
+            // keep the selection: a press here must not collapse it before the click
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => startReply(bubble.text, bubble.anchor)}
+          >
+            <Icon name="reply" size={14} />
+            <span>{t('reply')}</span>
+          </button>,
+          document.body
+        )
+      : null
+
+  const boxEl =
+    box && box.sessionId === sessionId ? (
+      <ReplyBox
+        quote={box.quote}
+        anchor={box.anchor}
+        onClose={() => setBox(null)}
+        onSubmit={(text) => {
+          addReply(sessionId, { quote: box.quote, text })
+          setBox(null)
+          window.getSelection()?.removeAllRanges()
+          window.dispatchEvent(new CustomEvent(REPLY_ADDED_EVENT, { detail: { sessionId } }))
+        }}
+      />
+    ) : null
+
+  if (!open || open.sessionId !== sessionId)
+    return (
+      <>
+        {bubbleEl}
+        {boxEl}
+      </>
+    )
+  const { text, reply } = open
   const items: ContextMenuItem[] = [
+    ...(reply
+      ? [
+          {
+            id: 'reply',
+            label: t('reply'),
+            icon: <Icon name="reply" size={14} />,
+            run: () => startReply(text, reply)
+          }
+        ]
+      : []),
     {
       id: 'copy',
       label: t('copy'),
@@ -221,11 +374,14 @@ export function SelectionMenu({
     )
   ]
   return (
-    <ContextMenu
-      items={items}
-      position={{ x: open.x, y: open.y }}
-      label={t('selectionMenu')}
-      onClose={() => setOpen(null)}
-    />
+    <>
+      {boxEl}
+      <ContextMenu
+        items={items}
+        position={{ x: open.x, y: open.y }}
+        label={t('selectionMenu')}
+        onClose={() => setOpen(null)}
+      />
+    </>
   )
 }

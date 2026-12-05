@@ -14,6 +14,7 @@ import { SelectionMenu } from './SelectionMenu'
 import { PrCard } from './PrCard'
 import { splitReviewComments } from '../../../shared/review-comments'
 import { splitBlocks, type PromptBlock } from '../../../shared/prompt-blocks'
+import { splitReplies } from '../../../shared/reply-blocks'
 import { SlotBoundary, usePlugins } from '../plugins/PluginProvider'
 import type { RendererPlugin } from '../plugins/api'
 import { findPrUrls, parseActionMarker } from '../../../shared/agent-actions'
@@ -70,7 +71,10 @@ function UserMessage({
         body = after.rest
       }
     }
-    return { blocks, comments: split?.comments ?? [], body }
+    // Replies to selected agent text come last, right before what the user typed.
+    const replied = splitReplies(body)
+    if (replied) body = replied.rest
+    return { blocks, comments: split?.comments ?? [], replies: replied?.replies ?? [], body }
   }, [text, owners])
   const action = useMemo(() => parseActionMarker(text), [text])
   if (action) {
@@ -97,6 +101,12 @@ function UserMessage({
             </SlotBoundary>
           )
         })}
+        {parsed.replies.map((r, i) => (
+          <div key={i} className="reply-sent">
+            <div className="reply-quote">{r.quote}</div>
+            <div className="reply-text">{r.text}</div>
+          </div>
+        ))}
         {parsed.body}
         {attachments && <AttachmentChips items={attachments} />}
       </div>

@@ -1002,6 +1002,154 @@ body.resizing .sidebar-resize {
   animation: rise 0.18s ease-out both;
 }
 
+/* reply to selected agent text: the bubble above the selection, the comment box, the cards */
+.reply-bubble {
+  position: fixed;
+  z-index: 60;
+  transform: translate(-50%, calc(-100% - 8px));
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 11px;
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  background: var(--bg-2);
+  box-shadow: var(--shadow);
+  color: var(--text);
+  font-size: 13px;
+  white-space: nowrap;
+  user-select: none;
+  animation: bubble-in 0.14s ease-out;
+}
+.reply-bubble:hover {
+  background: color-mix(in srgb, var(--bg-2) 85%, var(--accent));
+}
+@keyframes bubble-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, calc(-100% - 2px));
+  }
+}
+.reply-box {
+  position: fixed;
+  z-index: 60;
+  width: min(360px, calc(100vw - 16px));
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: 12px;
+  background: var(--bg-2);
+  box-shadow: var(--shadow);
+  animation: rise 0.14s ease-out;
+}
+.reply-box-quote,
+.reply-quote {
+  border-left: 2px solid var(--border-strong);
+  padding-left: 9px;
+  color: var(--muted);
+  font-size: 13px;
+  overflow: hidden;
+}
+.reply-box-quote {
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.reply-box-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+}
+.reply-box-row textarea {
+  flex: 1;
+  min-width: 0;
+  resize: none;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--text);
+  font: 14px/1.5 var(--font);
+  field-sizing: content;
+  max-height: 160px;
+}
+.reply-box-row textarea::placeholder {
+  color: var(--faint);
+}
+.reply-box-go {
+  flex: none;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: var(--accent-strong);
+  color: var(--accent-text);
+}
+.reply-box-go:disabled {
+  background: var(--surface-2);
+  color: var(--faint);
+}
+.reply-cards {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+  padding: 10px 12px 0;
+  list-style: none;
+}
+.reply-card {
+  position: relative;
+  width: 200px;
+  animation: rise 0.16s ease-out;
+}
+.reply-card-body {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 26px 28px 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: 12px;
+  background: var(--surface-2);
+  text-align: left;
+  font-size: 12.5px;
+}
+.reply-card-body:hover {
+  background: var(--hover);
+}
+.reply-card .reply-quote,
+.reply-card .reply-text {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.reply-card .reply-quote {
+  font-size: 12.5px;
+}
+.reply-tag {
+  position: absolute;
+  left: 10px;
+  bottom: 7px;
+  padding: 1px 8px;
+  border-radius: 99px;
+  background: var(--hover);
+  color: var(--muted);
+  font-size: 11px;
+}
+.reply-card-remove {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+}
+.reply-sent {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-bottom: 8px;
+}
+
 /* "back to bottom": a zero-height strip stuck to the scroller's bottom edge holds the button */
 .to-bottom-dock {
   position: sticky;
