@@ -4,7 +4,7 @@ import type { AcpClient } from './agy/acp-client'
 import type { HostBridgeServer } from './bridge/bridge-server'
 import { SYSTEM_PROMPT_APPEND, buildAgyhostServer } from './bridge/system-prompt'
 import { FULL_ACCESS, FULL_ACCESS_BASE_MODE, withFullAccess } from './full-access'
-import { outcomeFor, permissionKey, routePermission } from './permissions'
+import { outcomeFor, permissionKey, rememberable, routePermission } from './permissions'
 import type { PromptQueue } from './queue'
 import { toPromptBlocks } from './attachments'
 import { normalizeCwd } from '../shared/paths'
@@ -440,8 +440,10 @@ export class SessionManager extends EventEmitter {
     const pending = s?.pendingPerms.get(requestKey)
     if (!s || !pending) return
     s.pendingPerms.delete(requestKey)
-    if (choice === 'allow' && rememberForSession)
-      s.allow.add(permissionKey(pending.params.toolCall))
+    const tc = pending.params.toolCall
+    // A sensitive path (.env, .git, …) is approved for this call only, whatever was ticked.
+    if (choice === 'allow' && rememberForSession && rememberable(tc, s.cwd))
+      s.allow.add(permissionKey(tc))
     pending.resolve(outcomeFor(pending.params, choice))
     this.emitHost(sessionId, {
       kind: 'permission_resolved',
@@ -814,9 +816,19 @@ export class SessionManager extends EventEmitter {
   private async onPermissionRequest(p: RequestPermissionParams): Promise<PermissionOutcome> {
     const s = this.sessions.get(p.sessionId)
     const isPluginTool = (tool: string): boolean => this.deps.plugins?.hasTool(tool) === true
-    const decision = routePermission(p, s?.allow ?? new Set(), s?.fullAccess === true, isPluginTool)
+    const cwd = s?.cwd ?? null
+    const decision = routePermission(
+      p,
+      s?.allow ?? new Set(),
+      s?.fullAccess === true,
+      isPluginTool,
+      cwd
+    )
     if (decision.action === 'auto') {
-      if (s?.fullAccess && routePermission(p, s.allow, false, isPluginTool).action !== 'auto') {
+      if (
+        s?.fullAccess &&
+        routePermission(p, s.allow, false, isPluginTool, cwd).action !== 'auto'
+      ) {
         // Only full access let this through (host UI tools and session-allowed tools stay
         // silent as before). Leave a record: nothing was asked, so show what was allowed.
         const requestKey = randomUUID()

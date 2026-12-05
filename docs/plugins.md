@@ -80,7 +80,7 @@ agy 只在 `session/new` / `session/load` 时接收系统提示词和宿主工�
 ## 命名规则
 
 - 插件 id：`^[a-z][a-z0-9]{1,30}$`（小写字母开头，不含连字符，因为它要拼进工具名）。
-- 工具名：`<id>_<tool>`（宿主自动加前缀），agy 侧为 `mcp_agyhost_<id>_<tool>`。
+- 工具名：`<id>_<tool>`（宿主自动加前缀），agy 侧为 `mcp_agyhost_<id>_<tool>`。agy 的工具名最长 64 字符，所以 `<tool>` 最多 `64 - 13 - id 长度` 个字符（id 31 字符时最多 20）。宿主启动插件前用 `pluginProblem` 检查 id 和每个工具的全名，不合规的插件不启动，设置 › 插件里显示失败原因。
 - 参考块标签：必须以 `<id>-` 开头（例如 `myplugin-note`）。不符合的 `addReference` 会被忽略并记一条警告，渲染时也不认。
 - 功能键：`<id>.<featureId>`（`featureKey`）。
 

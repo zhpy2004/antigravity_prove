@@ -99,7 +99,7 @@ test('session/new carries the agyhost server and the system prompt append', asyn
 
 test('needs-permission: card, allow for session, second time auto', async () => {
   const { sessionId } = await manager.newSession('C:\\w')
-  manager.send(sessionId, 'needs-permission')
+  manager.send(sessionId, 'needs-permission-project')
   const card = await waitFor(
     () => hostEvents('permission')[0] as Extract<HostEvent, { kind: 'permission' }>
   )
@@ -112,10 +112,37 @@ test('needs-permission: card, allow for session, second time auto', async () => 
     resolution: 'allowed'
   })
 
-  manager.send(sessionId, 'needs-permission')
+  manager.send(sessionId, 'needs-permission-project')
   await waitFor(() => turnEnds().length === 2)
   expect(hostEvents('permission')).toHaveLength(1)
   expect((hostEvents('permission_resolved').at(-1) as any).resolution).toBe('auto')
+})
+
+const permCards = (): Extract<HostEvent, { kind: 'permission' }>[] =>
+  hostEvents('permission') as Extract<HostEvent, { kind: 'permission' }>[]
+
+test('a sensitive path asks every time, even after "allow for session"', async () => {
+  const { sessionId } = await manager.newSession('C:\\w')
+  // Allowing the .env write "for the session" must not remember write_file at all.
+  manager.send(sessionId, 'needs-permission-dotenv')
+  let card = await waitFor(() => permCards()[0])
+  manager.resolvePermission(sessionId, card.requestKey, 'allow', true)
+  await waitFor(() => turnEnds().length === 1)
+  manager.send(sessionId, 'needs-permission-project')
+  card = await waitFor(() => permCards()[1])
+  // An ordinary write remembered for the session does not let the .env write through.
+  manager.resolvePermission(sessionId, card.requestKey, 'allow', true)
+  await waitFor(() => turnEnds().length === 2)
+  manager.send(sessionId, 'needs-permission-dotenv')
+  card = await waitFor(() => permCards()[2])
+  manager.resolvePermission(sessionId, card.requestKey, 'deny', false)
+  await waitFor(() => turnEnds().length === 3)
+  // The recorded write into ~/.gemini is sensitive too.
+  manager.send(sessionId, 'needs-permission')
+  card = await waitFor(() => permCards()[3])
+  manager.resolvePermission(sessionId, card.requestKey, 'allow', false)
+  await waitFor(() => turnEnds().length === 4)
+  expect(permCards()).toHaveLength(4)
 })
 
 test('deny resolves the card as denied', async () => {

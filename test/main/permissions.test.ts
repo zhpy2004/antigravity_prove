@@ -4,6 +4,7 @@ import {
   AUTO_ALLOW_TOOLS,
   outcomeFor,
   permissionKey,
+  rememberable,
   routePermission
 } from '../../src/main/permissions'
 import type { RequestPermissionParams } from '../../src/shared/types'
@@ -64,9 +65,20 @@ test('the plugin check only sees the name after the agyhost prefix', () => {
   expect(seen).toEqual(['fake_note'])
 })
 
+/** The recorded request wrote into agy's folder under ~/.gemini (sensitive): move it into a project. */
+function inProject(p: RequestPermissionParams): RequestPermissionParams {
+  const raw = JSON.stringify(p).replace(
+    /C:(\\\\|\/)Users\1demo\1\.gemini\1antigravity\1brain/g,
+    'E:$1proj'
+  )
+  expect(raw).not.toContain('.gemini')
+  return JSON.parse(raw)
+}
+
 test('write_file asks with an empty allowlist, auto-allows when allowlisted', () => {
-  expect(routePermission(PERM, new Set())).toEqual({ action: 'ask' })
-  expect(routePermission(PERM, new Set(['write_file']))).toMatchObject({ action: 'auto' })
+  const p = inProject(PERM)
+  expect(routePermission(p, new Set())).toEqual({ action: 'ask' })
+  expect(routePermission(p, new Set(['write_file']))).toMatchObject({ action: 'auto' })
 })
 
 test('execute tools are keyed by the first word of the command', () => {
@@ -102,5 +114,54 @@ test('never auto-allows when the request has no allow_once option', () => {
   })
   expect(routePermission(req('write_file', {}, noAllow), new Set(['write_file']))).toEqual({
     action: 'ask'
+  })
+})
+
+describe('sensitive paths (agy 1.5.24 asks for .env, .git, .vscode, ~/.gemini every time)', () => {
+  const edit = (path: string): RequestPermissionParams =>
+    req('edit_file', { kind: 'edit', args: { TargetFile: path } })
+
+  test('an allowlisted tool still asks when it touches a sensitive path', () => {
+    const allow = new Set(['edit_file'])
+    expect(
+      routePermission(edit('E:\\proj\\src\\a.ts'), allow, false, undefined, 'E:\\proj')
+    ).toMatchObject({
+      action: 'auto'
+    })
+    for (const p of ['.env', 'E:/proj/.GIT/config', '.\\.vscode\\settings.json', '~/.gemini/x'])
+      expect(routePermission(edit(p), allow, false, undefined, 'E:\\proj')).toEqual({
+        action: 'ask'
+      })
+  })
+
+  test('an allowlisted command still asks when its words name a sensitive path', () => {
+    const p = req('run_command', { kind: 'execute', args: { CommandLine: 'cat .env' } })
+    expect(routePermission(p, new Set(['run_command:cat']), false, undefined, 'E:\\proj')).toEqual({
+      action: 'ask'
+    })
+  })
+
+  test('the recorded write into ~/.gemini is not session-allowable', () => {
+    expect(routePermission(PERM, new Set(['write_file']))).toEqual({ action: 'ask' })
+    expect(rememberable(PERM.toolCall, null)).toBe(false)
+  })
+
+  test('rememberable is false for sensitive paths, true otherwise', () => {
+    expect(rememberable(edit('E:\\proj\\src\\a.ts').toolCall, 'E:\\proj')).toBe(true)
+    expect(rememberable(edit('.env').toolCall, 'E:\\proj')).toBe(false)
+    expect(rememberable(edit('a.txt').toolCall, 'E:\\proj\\.git')).toBe(false)
+  })
+
+  test('full access still allows sensitive paths', () => {
+    expect(routePermission(edit('.env'), new Set(), true, undefined, 'E:\\proj')).toMatchObject({
+      action: 'auto'
+    })
+  })
+
+  test('host UI tools stay auto-allowed whatever their arguments say', () => {
+    const plan = req('mcp_agyhost_update_plan', { args: { Path: '.env' } })
+    expect(routePermission(plan, new Set(), false, undefined, 'E:\\proj')).toMatchObject({
+      action: 'auto'
+    })
   })
 })

@@ -1,4 +1,5 @@
 import type { AcpToolCall, PermissionOutcome, RequestPermissionParams } from '../shared/types'
+import { touchesSensitivePath } from './sensitive-paths'
 
 /** Host-owned UI tools: approved silently (agy asks for them even in auto mode, Phase 1). */
 export const AUTO_ALLOW_TOOLS: ReadonlySet<string> = new Set([
@@ -30,6 +31,14 @@ export function permissionKey(tc: AcpToolCall): string {
   return `${name}:${first}`
 }
 
+/**
+ * May "allow for this session" remember this call? Not when it touches a path agy 1.5.24+ guards
+ * per call (.env, .git, .vscode, ~/.gemini): that approval must stay one-off.
+ */
+export function rememberable(tc: AcpToolCall, cwd: string | null | undefined): boolean {
+  return !touchesSensitivePath(tc, cwd)
+}
+
 export type PermissionDecision = { action: 'auto'; outcome: PermissionOutcome } | { action: 'ask' }
 
 export function routePermission(
@@ -38,7 +47,9 @@ export function routePermission(
   /** Full-access mode: allow everything that offers an allow option. */
   fullAccess = false,
   /** Is this (prefix-less) name a tool of a running plugin? Usually FeatureService.hasTool. */
-  isPluginTool: (tool: string) => boolean = () => false
+  isPluginTool: (tool: string) => boolean = () => false,
+  /** The session folder, for relative paths in the request. */
+  cwd: string | null = null
 ): PermissionDecision {
   const allow = p.options.find((o) => o.kind === 'allow_once')
   if (!allow) return { action: 'ask' }
@@ -47,7 +58,7 @@ export function routePermission(
     fullAccess ||
     AUTO_ALLOW_TOOLS.has(name) ||
     isRegisteredPluginTool(name, isPluginTool) ||
-    sessionAllow.has(permissionKey(p.toolCall))
+    (sessionAllow.has(permissionKey(p.toolCall)) && rememberable(p.toolCall, cwd))
   ) {
     return {
       action: 'auto',

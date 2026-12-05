@@ -57,6 +57,37 @@ describe('PluginHost', () => {
     await expect(host.call('bad', 'echo', [])).rejects.toThrow('unknown plugin method')
   })
 
+  test('a plugin whose tool name is too long for agy is not activated, with a clear error', async () => {
+    const logs: string[] = []
+    let activated = 0
+    const long: MainPlugin = {
+      ...fakeMain,
+      manifest: { ...fakeMain.manifest, id: 'longtools' },
+      activate: () => void activated++,
+      features: [
+        {
+          ...fakeMain.features![0],
+          tools: [{ name: 'x'.repeat(60), description: 'x', inputSchema: { type: 'object' } }]
+        }
+      ]
+    }
+    const host = makeHost([long, fakeMain], () => true, { log: (m) => logs.push(m) })
+    await host.start()
+    expect(activated).toBe(0)
+    expect(host.active()).toEqual([fakeMain])
+    const failed = host.list().find((p) => p.id === 'longtools')?.failed
+    expect(failed).toContain(`mcp_agyhost_longtools_${'x'.repeat(60)}`)
+    expect(failed).toContain('64')
+    expect(logs.some((l) => l.includes('longtools'))).toBe(true)
+  })
+
+  test('a plugin with an invalid id is not activated', async () => {
+    const host = makeHost([{ ...fakeMain, manifest: { ...fakeMain.manifest, id: 'a'.repeat(32) } }])
+    await host.start()
+    expect(fakeCalls.activate).toBe(0)
+    expect(host.list()[0].failed).toMatch(/plugin id/i)
+  })
+
   test('call routes to an active plugin method', async () => {
     const host = makeHost([fakeMain])
     await host.start()

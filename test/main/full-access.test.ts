@@ -148,6 +148,16 @@ describe('SessionManager full access', () => {
     ])
   })
 
+  test('sensitive paths (.env) are allowed too, and recorded as automatic', async () => {
+    const { sessionId } = await manager.newSession('C:\\w')
+    await manager.setConfig(sessionId, 'mode', FULL_ACCESS)
+    manager.send(sessionId, 'needs-permission-dotenv')
+    await waitFor(() => turnEnds() === 1)
+    expect(
+      hostEvents('permission_resolved').map((e) => (e as { resolution: string }).resolution)
+    ).toEqual(['auto'])
+  })
+
   test('picking another mode ends it', async () => {
     const { sessionId } = await manager.newSession('C:\\w')
     await manager.setConfig(sessionId, 'mode', FULL_ACCESS)

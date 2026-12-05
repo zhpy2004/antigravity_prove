@@ -13,6 +13,21 @@ const fixture = (name) => JSON.parse(readFileSync(join(here, name), 'utf8'))
 const SESSION_NEW = fixture('session-new.json')
 const TURN1 = fixture('turn1-updates.json')
 const PERM_WRITE = fixture('permission-write.json')
+/** PERM_WRITE aimed at another file (the recorded one writes into ~/.gemini, a sensitive path). */
+function permWriteAt(path) {
+  const tc = PERM_WRITE.toolCall
+  const args = { ...tc.args, Path: path }
+  const slashed = path.replace(/\\/g, '/')
+  const toolCall = {
+    ...tc,
+    args,
+    rawInput: args,
+    title: `File ${slashed}`,
+    locations: [{ path: slashed }],
+    content: [{ type: 'diff', path, newText: args.Content }]
+  }
+  return { ...PERM_WRITE, toolCall }
+}
 const LOG = process.env.FAKE_AGY_LOG
 
 let nextOutId = 1
@@ -143,6 +158,16 @@ const scripts = {
     const res = await requestClient('session/request_permission', { ...PERM_WRITE, sessionId })
     if (res?.outcome?.outcome === 'cancelled') return 'cancelled'
     return 'end_turn'
+  },
+  async 'needs-permission-project'(sessionId) {
+    const req = { ...permWriteAt('C:\\w\\out.txt'), sessionId }
+    const res = await requestClient('session/request_permission', req)
+    return res?.outcome?.outcome === 'cancelled' ? 'cancelled' : 'end_turn'
+  },
+  async 'needs-permission-dotenv'(sessionId) {
+    const req = { ...permWriteAt('C:\\w\\.env'), sessionId }
+    const res = await requestClient('session/request_permission', req)
+    return res?.outcome?.outcome === 'cancelled' ? 'cancelled' : 'end_turn'
   },
   async hang(sessionId) {
     await waitCancel(sessionId)

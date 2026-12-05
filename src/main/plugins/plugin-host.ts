@@ -1,6 +1,6 @@
 import { join } from 'node:path'
 import type { BrowserWindow } from 'electron'
-import type { PluginInfo } from '../../shared/plugin-api'
+import { pluginProblem, type PluginInfo } from '../../shared/plugin-api'
 import { PluginStore } from './plugin-store'
 import type { MainHost, MainPlugin } from './types'
 
@@ -124,6 +124,13 @@ export class PluginHost {
   private async activate(p: MainPlugin): Promise<void> {
     const id = p.manifest.id
     this.failed.delete(id)
+    // Tool names agy cannot load would just be missing in sessions: refuse to start instead.
+    const problem = pluginProblem(p)
+    if (problem) {
+      this.failed.set(id, problem)
+      this.o.log?.(`plugin ${id}: not started: ${problem}`)
+      return
+    }
     const ms = this.o.activateTimeoutMs ?? ACTIVATE_TIMEOUT_MS
     // Revoked on timeout, so a plugin that finishes late can no longer subscribe to anything.
     const live = { on: true }
