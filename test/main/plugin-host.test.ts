@@ -1,7 +1,7 @@
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { PluginHost } from '../../src/main/plugins/plugin-host'
+import { ACTIVATE_TIMEOUT_MS, PluginHost } from '../../src/main/plugins/plugin-host'
 import { PluginStore } from '../../src/main/plugins/plugin-store'
 import type { MainPlugin } from '../../src/main/plugins/types'
 import { badMain, fakeCalls, fakeMain, resetFakeCalls } from '../fixtures/plugins/fake.main'
@@ -16,7 +16,7 @@ function tmp(): string {
 function makeHost(
   plugins: MainPlugin[],
   isEnabled: (id: string) => boolean = () => true,
-  extra: { log?: (m: string) => void; dataDir?: string } = {}
+  extra: { log?: (m: string) => void; dataDir?: string; activateTimeoutMs?: number } = {}
 ): PluginHost {
   return new PluginHost({
     plugins,
@@ -26,7 +26,8 @@ function makeHost(
     send: async () => 'sent',
     appWindow: () => null,
     sessionCwd: () => null,
-    log: extra.log
+    log: extra.log,
+    activateTimeoutMs: extra.activateTimeoutMs
   })
 }
 
@@ -311,5 +312,66 @@ describe('PluginHost overlapping changes', () => {
     expect(counts.activate).toBe(2)
     expect(host.list()[0].failed).toBeUndefined()
     expect(host.active()).toEqual([plugin])
+  })
+  test('an activate that hangs times out: marked failed, the others still start', async () => {
+    const { plugin, counts } = slowPlugin()
+    const logs: string[] = []
+    const host = makeHost([plugin, fakeMain], () => true, {
+      log: (m) => logs.push(m),
+      activateTimeoutMs: 30
+    })
+    await expect(host.start()).resolves.toBeUndefined() // never settles the gate
+    expect(counts.activate).toBe(1)
+    expect(host.list().find((p) => p.id === 'slow')?.failed).toMatch(/timed out/)
+    expect(host.active()).toEqual([fakeMain])
+    expect(logs.some((l) => l.includes('slow') && l.includes('timed out'))).toBe(true)
+    await expect(host.call('slow', 'echo', [1])).rejects.toThrow('unknown plugin method')
+  })
+
+  test('a timed-out activate that finishes later is cleaned up and stays inactive', async () => {
+    let gate!: ReturnType<typeof deferred>
+    const counts = { deactivate: 0, focus: 0 }
+    const plugin: MainPlugin = {
+      manifest: { ...fakeMain.manifest, id: 'late' },
+      activate(h) {
+        gate = deferred()
+        return gate.promise.then(() => {
+          h.onWindowFocus(() => counts.focus++)
+        })
+      },
+      deactivate() {
+        counts.deactivate++
+      }
+    }
+    const host = makeHost([plugin], () => true, { activateTimeoutMs: 20 })
+    await host.start()
+    expect(host.list()[0].failed).toMatch(/timed out/)
+    gate.resolve()
+    await new Promise((r) => setTimeout(r, 10))
+    expect(host.active()).toEqual([])
+    expect(counts.deactivate).toBe(1)
+    host.windowFocus(true)
+    expect(counts.focus).toBe(0)
+    expect(host.list()[0].failed).toMatch(/timed out/)
+  })
+
+  test('turning a timed-out plugin off and on retries the activate', async () => {
+    const { plugin, gates, counts } = slowPlugin()
+    const host = makeHost([plugin], () => true, { activateTimeoutMs: 20 })
+    await host.start()
+    expect(host.list()[0].failed).toMatch(/timed out/)
+    await host.setEnabled('slow', false)
+    expect(host.list()[0].failed).toBeUndefined()
+    const on = host.setEnabled('slow', true)
+    await flush()
+    gates[1].resolve()
+    await on
+    expect(counts.activate).toBe(2)
+    expect(host.active()).toEqual([plugin])
+  })
+
+  test('the default activate timeout is a few seconds', () => {
+    expect(ACTIVATE_TIMEOUT_MS).toBeGreaterThanOrEqual(5_000)
+    expect(ACTIVATE_TIMEOUT_MS).toBeLessThanOrEqual(30_000)
   })
 })

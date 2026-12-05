@@ -14,7 +14,17 @@ export interface PluginHostOptions {
   appWindow(): BrowserWindow | null
   sessionCwd(sessionId: string): string | null
   log?(msg: string): void
+  /** How long one plugin's activate may take; defaults to ACTIVATE_TIMEOUT_MS. */
+  activateTimeoutMs?: number
 }
+
+/**
+ * Sending, opening and creating sessions wait for the plugins to start, so a plugin whose
+ * activate never settles must not hold the app: past this it is marked failed and skipped.
+ */
+export const ACTIVATE_TIMEOUT_MS = 10_000
+
+const TIMED_OUT = Symbol('timed out')
 
 function messageOf(e: unknown): string {
   return e instanceof Error ? e.message : String(e)
@@ -23,7 +33,7 @@ function messageOf(e: unknown): string {
 /**
  * Main-process side of the plugin system: activates the enabled plugins, gives each its own
  * storage, and routes renderer calls to plugin methods. A misbehaving plugin never takes the
- * host down: activate errors are recorded, method errors come back as rejections.
+ * host down: activate errors and timeouts are recorded, method errors come back as rejections.
  */
 export class PluginHost {
   private activated = new Set<string>()
@@ -114,13 +124,49 @@ export class PluginHost {
   private async activate(p: MainPlugin): Promise<void> {
     const id = p.manifest.id
     this.failed.delete(id)
+    const ms = this.o.activateTimeoutMs ?? ACTIVATE_TIMEOUT_MS
+    // Revoked on timeout, so a plugin that finishes late can no longer subscribe to anything.
+    const live = { on: true }
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const timeout = new Promise<typeof TIMED_OUT>((resolve) => {
+      timer = setTimeout(() => resolve(TIMED_OUT), ms)
+    })
+    const run = Promise.resolve().then(() => p.activate(this.hostFor(id, live)))
     try {
-      await p.activate(this.hostFor(id))
+      const r = await Promise.race([run, timeout])
+      if (r === TIMED_OUT) {
+        live.on = false
+        const msg = `activate timed out after ${ms} ms`
+        this.failed.set(id, msg)
+        this.focusSubs.delete(id)
+        this.o.log?.(`plugin ${id}: ${msg}`)
+        // It may still finish: undo whatever it set up, but keep it off and marked failed.
+        run.then(
+          () => this.cleanUpLate(p),
+          (e) => this.o.log?.(`plugin ${id}: late activate failed: ${messageOf(e)}`)
+        )
+        return
+      }
       this.activated.add(id)
     } catch (e) {
       this.failed.set(id, messageOf(e))
       this.focusSubs.delete(id)
       this.o.log?.(`plugin ${id}: activate failed: ${messageOf(e)}`)
+    } finally {
+      clearTimeout(timer)
+    }
+  }
+
+  /** A timed-out activate that finished after all: it never became active, so just tear down. */
+  private cleanUpLate(p: MainPlugin): void {
+    const id = p.manifest.id
+    // Turned off and on again meanwhile, and that activate worked: leave the new run alone.
+    if (this.activated.has(id)) return
+    this.o.log?.(`plugin ${id}: activate finished after timing out; deactivating`)
+    try {
+      p.deactivate?.()
+    } catch (e) {
+      this.o.log?.(`plugin ${id}: deactivate failed: ${messageOf(e)}`)
     }
   }
 
@@ -135,12 +181,15 @@ export class PluginHost {
     this.focusSubs.delete(id)
   }
 
-  private hostFor(id: string): MainHost {
+  private hostFor(id: string, live: { on: boolean }): MainHost {
     return {
       pluginId: id,
       store: new PluginStore(join(this.o.dataDir, id)),
-      broadcast: (event, data) => this.o.broadcast(id, event, data),
+      broadcast: (event, data) => {
+        if (live.on) this.o.broadcast(id, event, data)
+      },
       onWindowFocus: (cb) => {
+        if (!live.on) return () => {}
         let subs = this.focusSubs.get(id)
         if (!subs) this.focusSubs.set(id, (subs = new Set()))
         subs.add(cb)
@@ -148,7 +197,10 @@ export class PluginHost {
           this.focusSubs.get(id)?.delete(cb)
         }
       },
-      send: (sessionId, text) => this.o.send(sessionId, text),
+      send: (sessionId, text) =>
+        live.on
+          ? this.o.send(sessionId, text)
+          : Promise.reject(new Error(`plugin ${id} timed out while starting`)),
       appWindow: () => this.o.appWindow(),
       sessionCwd: (sessionId) => this.o.sessionCwd(sessionId)
     }
