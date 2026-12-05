@@ -361,7 +361,7 @@ const api: AgyApi = {
             inputTokens: input,
             outputTokens: output,
             cachedReadTokens: cached,
-            totalTokens: input + output,
+            totalTokens: input + cached + output,
             cwd: FOLDERS[Math.floor(rand() * FOLDERS.length)]
           })
         }

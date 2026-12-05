@@ -82,7 +82,7 @@ test('a finished turn logs agy token usage and the session folder', async () => 
     outputTokens: 300,
     cachedReadTokens: 800,
     thoughtTokens: 50,
-    totalTokens: 1550,
+    totalTokens: 2300,
     cwd: normalizeCwd('C:\\w')
   })
   expect(e).not.toHaveProperty('bogus')

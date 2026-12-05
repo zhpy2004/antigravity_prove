@@ -22,7 +22,10 @@ export interface UsageStats {
   tokens: number | null
   /** `at` of the earliest entry that carries totalTokens. */
   tokensSince: number | null
-  /** Σ cachedReadTokens ÷ Σ inputTokens over entries having both; null on a zero denominator. */
+  /**
+   * Σ cachedReadTokens ÷ Σ(inputTokens + cachedReadTokens) over entries having both (agy's
+   * inputTokens leaves out cache reads); null on a zero denominator.
+   */
   cacheHitRate: number | null
   /** Σ outputTokens ÷ Σ(durationMs / 1000) over entries having outputTokens; null on a zero denominator. */
   tokPerSec: number | null
@@ -89,7 +92,8 @@ export function computeUsageStats(
       if (tokensSince === null || e.at < tokensSince) tokensSince = e.at
     }
     if (e.inputTokens !== undefined && e.cachedReadTokens !== undefined) {
-      cacheInput += e.inputTokens
+      // agy's inputTokens counts only uncached input (totalTokens = input + cachedRead + output).
+      cacheInput += e.inputTokens + e.cachedReadTokens
       cached += e.cachedReadTokens
     }
     if (e.outputTokens !== undefined) {

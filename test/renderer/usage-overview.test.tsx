@@ -88,7 +88,7 @@ test('the footer and the note report what the log has', async () => {
     />
   )
   await screen.findByText('10K')
-  expect(stat('Cache hit rate')).toHaveTextContent('50%')
+  expect(stat('Cache hit rate')).toHaveTextContent('33%')
   expect(stat('Project folders')).toHaveTextContent('1')
   expect(screen.getByText(/tokens recorded since/)).toBeInTheDocument()
 })

@@ -107,8 +107,28 @@ test('cache hit rate and tok/s use only entries that have the fields', () => {
     NOW,
     7
   )
-  expect(s.cacheHitRate).toBeCloseTo(0.4)
+  // agy's inputTokens leaves out cache reads: (600 + 200) / (1000 + 1000 + 600 + 200)
+  expect(s.cacheHitRate).toBeCloseTo(800 / 2800)
   expect(s.tokPerSec).toBeCloseTo(100)
+})
+
+test('cache hit rate stays within 100% when cache reads exceed uncached input', () => {
+  // A real agy turn: totalTokens = inputTokens + cachedReadTokens + outputTokens.
+  const s = computeUsageStats(
+    [
+      e(day(1), {
+        inputTokens: 22444,
+        cachedReadTokens: 47141,
+        outputTokens: 1552,
+        totalTokens: 71137,
+        durationMs: 1000
+      })
+    ],
+    NOW,
+    7
+  )
+  expect(s.cacheHitRate).toBeCloseTo(47141 / (22444 + 47141))
+  expect(s.cacheHitRate).toBeLessThanOrEqual(1)
 })
 
 test('tokens sum totalTokens and tokensSince is the earliest entry carrying them', () => {

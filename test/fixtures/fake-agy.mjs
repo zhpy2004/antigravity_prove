@@ -148,7 +148,7 @@ const scripts = {
         outputTokens: 300,
         cachedReadTokens: 800,
         thoughtTokens: 50,
-        totalTokens: 1550,
+        totalTokens: 2300,
         bogus: 'x',
         nothing: null
       }
