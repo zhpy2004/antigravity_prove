@@ -1,7 +1,7 @@
 import { mkdtempSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
-import { previewFile } from '../../src/main/file-preview'
+import { join, sep } from 'node:path'
+import { explorePath, previewFile, previewPathInfo } from '../../src/main/file-preview'
 
 let base: string
 let cwd: string
@@ -13,6 +13,87 @@ beforeEach(() => {
 afterEach(() => rmSync(base, { recursive: true, force: true }))
 
 const id = '3894d47a-15ab-487d-81a7-8b5b6d5154f7'
+
+test('identifies directories by metadata, including workspace roots and names with extensions', async () => {
+  for (const name of ['模板材料', '归档 1.docx']) {
+    const path = join(cwd, name)
+    mkdirSync(path)
+    expect(await previewPathInfo(cwd, name + sep)).toEqual({ kind: 'directory', path })
+  }
+  expect(await previewPathInfo(cwd, '.')).toEqual({ kind: 'directory', path: cwd })
+  writeFileSync(join(cwd, 'LICENSE'), 'Example')
+  expect(await previewPathInfo(cwd, 'LICENSE')).toEqual({
+    kind: 'file',
+    path: join(cwd, 'LICENSE')
+  })
+  expect(await previewFile(cwd, 'LICENSE')).toEqual({ kind: 'text', text: 'Example' })
+})
+
+test('lists one level, sorts folders first and keeps parent navigation inside the root', async () => {
+  const folder = join(cwd, '模板材料')
+  mkdirSync(folder)
+  mkdirSync(join(folder, '子目录.docx'))
+  mkdirSync(join(folder, '.git'))
+  symlinkSync(base, join(folder, 'escape'), 'junction')
+  for (const name of ['10.txt', '2.txt', '.env.local', '子目录.docx/nested']) {
+    writeFileSync(join(folder, name), 'example')
+  }
+  expect(await previewFile(cwd, '模板材料')).toEqual({
+    kind: 'directory',
+    path: folder,
+    parent: cwd,
+    entries: [
+      { kind: 'directory', path: join(folder, '子目录.docx') },
+      { kind: 'file', path: join(folder, '2.txt') },
+      { kind: 'file', path: join(folder, '10.txt') }
+    ]
+  })
+  expect(await previewFile(cwd, cwd)).toMatchObject({ kind: 'directory', parent: null })
+  expect(await previewFile(cwd, '模板材料/escape')).toMatchObject({ reason: 'denied' })
+})
+
+test('does not expose hidden session internals or a link to the parent session directory', async () => {
+  const root = join(base, '.gemini', 'antigravity-cli', 'brain', id)
+  mkdirSync(join(root, 'scratch'), { recursive: true })
+  mkdirSync(join(root, '.system_generated'))
+  writeFileSync(join(root, '.private'), 'example')
+  expect(await previewFile('', root, { id, home: base })).toEqual({
+    kind: 'directory',
+    path: root,
+    parent: null,
+    entries: [{ kind: 'directory', path: join(root, 'scratch') }]
+  })
+})
+
+test('Explorer opens folders but only selects files, even for executable or unsupported types', async () => {
+  const shell = { openPath: vi.fn(async () => ''), showItemInFolder: vi.fn() }
+  const folder = join(cwd, '模板材料')
+  mkdirSync(folder)
+  writeFileSync(join(folder, 'app.exe'), Buffer.from([0, 1]))
+  await explorePath(shell, cwd, '模板材料')
+  expect(shell.openPath).toHaveBeenCalledExactlyOnceWith(folder + sep)
+  expect(shell.showItemInFolder).not.toHaveBeenCalled()
+  await explorePath(shell, cwd, '模板材料/app.exe')
+  expect(shell.showItemInFolder).toHaveBeenCalledExactlyOnceWith(join(folder, 'app.exe'))
+  expect(shell.openPath).toHaveBeenCalledOnce()
+  shell.openPath.mockResolvedValueOnce('OS error')
+  await expect(explorePath(shell, cwd, folder)).rejects.toThrow()
+})
+
+test('Explorer rechecks the session boundary and refuses missing, sensitive or redirected targets', async () => {
+  const shell = { openPath: vi.fn(async () => ''), showItemInFolder: vi.fn() }
+  const scratch = join(base, '.gemini', 'antigravity-cli', 'brain', id, 'scratch')
+  mkdirSync(scratch, { recursive: true })
+  mkdirSync(join(cwd, '.git'))
+  symlinkSync(scratch, join(cwd, 'escape'), 'junction')
+  for (const target of ['../', '.git', 'escape', 'gone', '//server/share', scratch]) {
+    await expect(explorePath(shell, cwd, target)).rejects.toThrow()
+  }
+  expect(shell.openPath).not.toHaveBeenCalled()
+  expect(shell.showItemInFolder).not.toHaveBeenCalled()
+  await explorePath(shell, '', scratch, { id, home: base })
+  expect(shell.openPath).toHaveBeenCalledExactlyOnceWith(scratch + sep)
+})
 
 test.each(['antigravity-cli', 'antigravity'])(
   'previews this %s session’s artifacts independently of the workspace',

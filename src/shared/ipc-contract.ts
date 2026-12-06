@@ -54,7 +54,13 @@ export type HostBroadcast =
       truncated?: boolean
     }
 
+/** Resolved by the main process, without reading file contents or converting Office documents. */
+export type PreviewEntry = { kind: 'file' | 'directory'; path: string }
+export type PreviewPathInfo =
+  PreviewEntry | { kind: 'error'; reason: 'denied' | 'unsupported' | 'unavailable' }
+
 export type FilePreview =
+  | { kind: 'directory'; path: string; parent: string | null; entries: PreviewEntry[] }
   | { kind: 'text' | 'markdown'; text: string }
   | { kind: 'image'; url: string }
   | { kind: 'pdf'; data: Uint8Array }
@@ -108,6 +114,8 @@ export type AgyMethod =
   | 'openCompare'
   | 'revealPath'
   | 'openPath'
+  | 'previewPathInfo'
+  | 'explorePath'
   | 'previewFile'
   | 'archiveSession'
   | 'unarchiveSession'
@@ -159,6 +167,8 @@ const METHODS: ReadonlySet<string> = new Set<AgyMethod>([
   'openCompare',
   'revealPath',
   'openPath',
+  'previewPathInfo',
+  'explorePath',
   'previewFile',
   'archiveSession',
   'unarchiveSession',
@@ -251,6 +261,9 @@ export interface AgyApi {
   /** Absolute paths inside a known session folder only; rejects otherwise. */
   revealPath(path: string): Promise<void>
   openPath(path: string): Promise<void>
+  /** Relative to this loaded session. Explorer opens directories and selects files. */
+  previewPathInfo(sessionId: string, path: string): Promise<PreviewPathInfo>
+  explorePath(sessionId: string, path: string): Promise<void>
   previewFile(sessionId: string, path: string): Promise<FilePreview>
   /**
    * Hides the session in this app's sidebar (agy's data is untouched). 'running': a turn is

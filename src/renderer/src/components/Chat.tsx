@@ -11,6 +11,7 @@ import { ReviewCommentCards } from './ReviewCommentCards'
 import { ActionChip } from './ActionChip'
 import { MessageActions, UserMessageActions } from './MessageActions'
 import { SelectionMenu } from './SelectionMenu'
+import { usePathMenu } from './use-path-menu'
 import { PrCard } from './PrCard'
 import { splitReviewComments } from '../../../shared/review-comments'
 import { splitBlocks, type PromptBlock } from '../../../shared/prompt-blocks'
@@ -284,6 +285,7 @@ export function Chat({
   const { t } = useI18n()
   const endRef = useRef<HTMLDivElement>(null)
   const chatRef = useRef<HTMLDivElement>(null)
+  const paths = usePathMenu(api, view.sessionId)
   const columnRef = useRef<HTMLDivElement>(null)
   // Follow new items and text streaming into the last one, but only while the view is at the
   // bottom: scrolling up to read stops following, coming back (or sending) resumes it.
@@ -396,7 +398,14 @@ export function Chat({
 
   return (
     <div className="chat-stage">
-      <div className="chat" role="log" aria-live="polite" ref={chatRef}>
+      {paths.popup}
+      <div
+        className="chat"
+        role="log"
+        aria-live="polite"
+        ref={chatRef}
+        onContextMenu={paths.context}
+      >
         <SelectionMenu container={chatRef} sessionId={view.sessionId} />
         <div className="column" ref={columnRef}>
           {view.source === 'desktop' && (

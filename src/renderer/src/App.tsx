@@ -147,6 +147,7 @@ function Shell({ api, host }: { api: AgyApi; host: HostState }): React.JSX.Eleme
     }
   }, [liveOptions])
   const view = s.activeId ? s.views[s.activeId] : undefined
+  const activeRow = view ? rows.find((r) => r.sessionId === view.sessionId) : undefined
   const [preview, setPreview] = useState<{
     sessionId: string
     target: FileTarget
@@ -177,9 +178,7 @@ function Shell({ api, host }: { api: AgyApi; host: HostState }): React.JSX.Eleme
     if (!railShown) toggleRail()
   }
   const worktreeCleaned =
-    !!view &&
-    (view.worktreeGone === true ||
-      rows.find((r) => r.sessionId === view.sessionId)?.worktree === 'removed')
+    !!view && (view.worktreeGone === true || activeRow?.worktree === 'removed')
   const [diff, setDiff] = useState<{ open: boolean; focusPath?: string; seq: number }>({
     open: false,
     seq: 0
@@ -272,7 +271,13 @@ function Shell({ api, host }: { api: AgyApi; host: HostState }): React.JSX.Eleme
       >
         {settings.appearance.starfield && <Starfield />}
         <TitleBar
-          title={inSettings ? t('settings') : view ? (view.title ?? t('newSession')) : undefined}
+          title={
+            inSettings
+              ? t('settings')
+              : view
+                ? activeRow?.title || view.title || t('newSession')
+                : undefined
+          }
           project={!inSettings && view?.cwd ? folderName(view.cwd) : undefined}
           sidebarOpen={sidebarOpen}
           onToggleSidebar={() => setSidebarOpen(!sidebarOpen)}
@@ -426,7 +431,7 @@ function Shell({ api, host }: { api: AgyApi; host: HostState }): React.JSX.Eleme
                 summary={summary}
                 onOpenDiff={openDiff}
                 pr={pr.state?.pr ?? null}
-                row={rows.find((r) => r.sessionId === view.sessionId)}
+                row={activeRow}
               />
             )}
             {preview && !inSettings && (

@@ -26,9 +26,63 @@ function setup(list: SessionSummary[], extra: Partial<Parameters<typeof Sidebar>
   })
   const onOpen = vi.fn()
   const onSelect = vi.fn()
-  render(<Sidebar api={api} activeId={null} onOpen={onOpen} onSelect={onSelect} {...extra} />)
-  return { api, onSelect, push: (e: HostBroadcast) => act(async () => push(e)) }
+  const { unmount } = render(
+    <Sidebar api={api} activeId={null} onOpen={onOpen} onSelect={onSelect} {...extra} />
+  )
+  return { api, unmount, onSelect, push: (e: HostBroadcast) => act(async () => push(e)) }
 }
+
+async function action(title: string, name: string): Promise<void> {
+  await userEvent.pointer({ keys: '[MouseRight]', target: await screen.findByText(title) })
+  await userEvent.click(screen.getByRole('menuitem', { name }))
+}
+
+test('pins from different projects share one top group, persist once, and unpin to their project', async () => {
+  const other = { ...LIVE, sessionId: 'c', title: 'Gamma', cwd: '/D%3A/other' }
+  const rows = [LIVE, other, { ...LIVE, sessionId: 'd', title: 'Delta' }]
+  const first = setup(rows)
+  await action('Alpha', 'Pin')
+  await action('Gamma', 'Pin')
+  expect(first.onSelect).not.toHaveBeenCalled()
+  first.unmount()
+  const { onSelect, api, push } = setup(rows)
+  const pinned = (await screen.findByText('Pinned')).closest<HTMLElement>('.sidebar-group')!
+  expect(pinned.previousElementSibling).toBeNull()
+  expect(
+    within(pinned)
+      .getAllByRole('button', { name: /Gamma|Alpha/ })
+      .map((b) => b.textContent)
+  ).toEqual(['Gamma', 'Alpha'])
+  expect(screen.getAllByText('Gamma')).toHaveLength(1)
+  await userEvent.click(screen.getByText('Gamma'))
+  expect(onSelect).toHaveBeenCalledWith(expect.objectContaining({ cwd: 'D:\\other' }))
+  await action('Gamma', 'Unpin')
+  expect(within(pinned).queryByText('Gamma')).toBeNull()
+  expect(screen.getByText('other').closest('.sidebar-group')).toHaveTextContent('Gamma')
+  api.listSessions.mockResolvedValue([{ ...LIVE, archivedAt: 1 }, other])
+  await push({ type: 'sessions' })
+  expect(screen.queryByText('Pinned')).toBeNull()
+})
+
+test('rename edits in place, cancels with Esc and survives list refresh and remount', async () => {
+  const onList = vi.fn()
+  const { unmount, push } = setup([LIVE], { onList })
+  await action('Alpha', 'Rename')
+  expect(screen.getByRole('textbox', { name: 'Session name' })).toHaveFocus()
+  await userEvent.keyboard('Discard{Escape}')
+  await action('Alpha', 'Rename')
+  await userEvent.keyboard('  New title  {Enter}')
+  await push({ type: 'sessions' })
+  expect(onList).toHaveBeenLastCalledWith([{ ...LIVE, title: 'New title' }])
+  unmount()
+  setup([LIVE])
+  await screen.findByText('New title')
+  await userEvent.type(screen.getByRole('searchbox'), 'new')
+  expect(screen.getByText('New title')).toBeInTheDocument()
+  await action('New title', 'Rename')
+  await userEvent.keyboard('  {Tab}')
+  expect(screen.getByText('New title')).toBeInTheDocument()
+})
 
 test('right-click opens the menu and Archive calls archiveSession', async () => {
   const { api } = setup([LIVE])

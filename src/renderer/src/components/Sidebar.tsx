@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
-import { createPortal } from 'react-dom'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { ContextMenu } from './SelectionMenu'
 import type { AgyApi } from '../../../shared/ipc-contract'
 import { folderName, normalizeCwd } from '../../../shared/paths'
 import type { SessionInit, SessionSummary, SessionView } from '../../../shared/types'
@@ -24,13 +24,22 @@ interface Section {
 }
 
 /** agy spells one folder several ways (E:/x, /E:/x, /E%3A/x): group on the normalized path. */
-function buildSections(sessions: SessionSummary[], t: Translate): Section[] {
+function buildSections(
+  sessions: SessionSummary[],
+  t: Translate,
+  pinOrder: Map<string, number>
+): Section[] {
   const groups = new Map<string, { path: string; list: SessionSummary[] }>()
+  const pinned: SessionSummary[] = []
   const loose: SessionSummary[] = []
   for (const raw of sessions) {
     // A worktree session sits with the folder it was made from.
     const home = raw.originFolder ?? raw.cwd
     const s = home ? { ...raw, cwd: normalizeCwd(home) } : raw
+    if (pinOrder.has(s.sessionId)) {
+      pinned.push(s)
+      continue
+    }
     // Desktop conversations outside any project go last, under "Conversations".
     if (s.inProject === false) {
       loose.push(s)
@@ -49,74 +58,35 @@ function buildSections(sessions: SessionSummary[], t: Translate): Section[] {
     tooltip: path || undefined,
     list
   }))
+  if (pinned.length) {
+    pinned.sort((a, b) => pinOrder.get(a.sessionId)! - pinOrder.get(b.sessionId)!)
+    sections.unshift({ key: ':pinned', title: t('pinnedSessions'), list: pinned })
+  }
   if (loose.length) sections.push({ key: ':conversations', title: t('conversations'), list: loose })
   return sections
 }
 
-/** The per-session menu: opened by right-click or by the hover "more" button. */
-function SessionMenu({
-  x,
-  y,
-  running,
-  opener,
-  onArchive,
-  onClose
-}: {
-  x: number
-  y: number
-  running: boolean
-  /** Clicks on it are the opener's own toggle, not an outside click. */
-  opener: HTMLElement | null
-  onArchive: () => void
-  onClose: () => void
-}): React.JSX.Element {
-  const { t } = useI18n()
-  const ref = useRef<HTMLDivElement>(null)
-  useEffect(() => {
-    const el = ref.current
-    el?.querySelector<HTMLElement>('[role="menuitem"]:not(:disabled)')?.focus()
-    if (el && !el.contains(document.activeElement)) el.focus()
-    const onKey = (e: KeyboardEvent): void => {
-      if (e.key === 'Escape') {
-        e.preventDefault()
-        e.stopPropagation()
-        onClose()
-      }
-    }
-    const onDown = (e: MouseEvent): void => {
-      const target = e.target as Node
-      if (!el?.contains(target) && !opener?.contains(target)) onClose()
-    }
-    document.addEventListener('keydown', onKey, true)
-    document.addEventListener('mousedown', onDown, true)
-    return () => {
-      document.removeEventListener('keydown', onKey, true)
-      document.removeEventListener('mousedown', onDown, true)
-    }
-  }, [onClose, opener])
-  return createPortal(
-    <div
-      ref={ref}
-      className="menu session-menu"
-      role="menu"
-      tabIndex={-1}
-      style={{ left: x, top: y }}
-    >
-      <button
-        type="button"
-        role="menuitem"
-        className="menu-item"
-        disabled={running}
-        title={running ? t('archiveRunning') : undefined}
-        onClick={onArchive}
-      >
-        <Icon name="archive" size={14} />
-        <span>{t('archive')}</span>
-        {running && <span className="desc">{t('archiveRunning')}</span>}
-      </button>
-    </div>,
-    document.body
-  )
+const PREFERENCES = 'sidebar.sessionPreferences'
+
+interface Preferences {
+  titles: Record<string, string>
+  pinned: string[]
+}
+
+// Display names and pin order belong to this app. Never rewrite agy's saved conversations.
+function readPreferences(): Preferences {
+  try {
+    const saved = JSON.parse(localStorage.getItem(PREFERENCES) ?? '{}')
+    const titles = Object.fromEntries(
+      Object.entries(saved.titles ?? {}).filter(([, name]) => typeof name === 'string')
+    )
+    const pinned = Array.isArray(saved.pinned)
+      ? saved.pinned.filter((id: unknown) => typeof id === 'string')
+      : []
+    return { titles: titles as Record<string, string>, pinned }
+  } catch {
+    return { titles: {}, pinned: [] }
+  }
 }
 
 /** Branch of a worktree session, or the note that its worktree was removed. */
@@ -173,7 +143,16 @@ export function Sidebar({
   settingsOpen?: boolean
 }): React.JSX.Element {
   const { t, lang } = useI18n()
-  const [sessions, setSessions] = useState<SessionSummary[]>([])
+  const [rawSessions, setSessions] = useState<SessionSummary[]>([])
+  const [prefs, setPrefs] = useState(readPreferences)
+  const [editing, setEditing] = useState<string | null>(null)
+  const sessions = useMemo(
+    () =>
+      rawSessions.map((s) =>
+        Object.hasOwn(prefs.titles, s.sessionId) ? { ...s, title: prefs.titles[s.sessionId] } : s
+      ),
+    [rawSessions, prefs.titles]
+  )
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [loaded, setLoaded] = useState(false)
@@ -247,12 +226,26 @@ export function Sidebar({
     [api, refresh]
   )
 
-  const closeMenu = useCallback(() => {
-    setMenu((m) => {
-      m?.opener?.focus()
-      return null
+  const savePrefs = (next: Preferences): void => {
+    try {
+      localStorage.setItem(PREFERENCES, JSON.stringify(next))
+      setPrefs(next)
+    } catch {
+      setError(t('sessionSaveFailed'))
+    }
+  }
+  const togglePin = (id: string): void => {
+    const pinned = prefs.pinned.includes(id)
+    savePrefs({
+      ...prefs,
+      pinned: pinned ? prefs.pinned.filter((p) => p !== id) : [id, ...prefs.pinned]
     })
-  }, [])
+    if (!pinned) {
+      if (collapsed.has(':pinned')) toggle(':pinned')
+      if (list.current) list.current.scrollTop = 0
+    }
+  }
+  const list = useRef<HTMLDivElement>(null)
 
   // The list is re-read by the `sessions` broadcast, not here.
   const archive = async (
@@ -358,7 +351,8 @@ export function Sidebar({
   const archivedList = matching
     .filter((s) => s.archivedAt !== undefined)
     .sort((a, b) => (b.archivedAt ?? 0) - (a.archivedAt ?? 0))
-  const sections = buildSections(shown, t)
+  const pinOrder = new Map(prefs.pinned.map((id, i) => [id, i]))
+  const sections = buildSections(shown, t, pinOrder)
 
   const resizeTo = (w: number): void => onResize?.(clampWidth(w))
   const onSeparatorKey = (e: React.KeyboardEvent): void => {
@@ -441,7 +435,7 @@ export function Sidebar({
           }}
         />
       )}
-      <div className="sidebar-list">
+      <div className="sidebar-list" ref={list}>
         {!loaded && <div className="sidebar-loading">{t('loadingSessions')}</div>}
         {loaded && needle && sections.length === 0 && (
           <div className="sidebar-loading">{t('noMatch', { query: query.trim() })}</div>
@@ -484,6 +478,35 @@ export function Sidebar({
                 list.map((s) => {
                   const v = views[s.sessionId]
                   const status = v?.running ? 'running' : v?.loading ? 'loading' : null
+                  if (editing === s.sessionId) {
+                    return (
+                      <input
+                        key={s.sessionId}
+                        className="session-rename"
+                        aria-label={t('sessionName')}
+                        autoFocus
+                        defaultValue={s.title ?? ''}
+                        onFocus={(e) => e.currentTarget.select()}
+                        onBlur={(e) => {
+                          const title = e.currentTarget.value.trim()
+                          if (title && title !== s.title)
+                            savePrefs({
+                              ...prefs,
+                              titles: { ...prefs.titles, [s.sessionId]: title }
+                            })
+                          setEditing(null)
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.nativeEvent.isComposing) return
+                          if (e.key !== 'Escape' && e.key !== 'Enter') return
+                          e.preventDefault()
+                          e.stopPropagation()
+                          if (e.key === 'Escape') e.currentTarget.value = s.title ?? ''
+                          e.currentTarget.blur()
+                        }}
+                      />
+                    )
+                  }
                   return (
                     <div
                       key={s.sessionId}
@@ -511,6 +534,8 @@ export function Sidebar({
                             role="img"
                             aria-label={status === 'running' ? t('running') : t('loading')}
                           />
+                        ) : key === ':pinned' ? (
+                          <Icon name="pin" size={13} className="item-pin" />
                         ) : (
                           <span className="item-status" aria-hidden="true" />
                         )}
@@ -533,7 +558,7 @@ export function Sidebar({
                         aria-label={t('sessionActions')}
                         onClick={(e) => {
                           if (menu?.opener === e.currentTarget) {
-                            closeMenu()
+                            setMenu(null)
                             return
                           }
                           const r = e.currentTarget.getBoundingClientRect()
@@ -590,13 +615,33 @@ export function Sidebar({
         )}
       </div>
       {menu && (
-        <SessionMenu
-          x={menu.x}
-          y={menu.y}
-          running={!!views[menu.s.sessionId]?.running}
-          opener={menu.opener}
-          onArchive={() => void archive(menu.s, menu.opener)}
-          onClose={closeMenu}
+        <ContextMenu
+          label={t('sessionActions')}
+          position={menu}
+          trigger={menu.opener}
+          onClose={() => setMenu(null)}
+          items={[
+            {
+              id: 'rename',
+              label: t('renameSession'),
+              icon: <Icon name="pencil" size={14} />,
+              run: () => setEditing(menu.s.sessionId)
+            },
+            {
+              id: 'pin',
+              label: t(pinOrder.has(menu.s.sessionId) ? 'unpinSession' : 'pinSession'),
+              icon: <Icon name="pin" size={14} />,
+              run: () => togglePin(menu.s.sessionId)
+            },
+            {
+              id: 'archive',
+              label: t('archive'),
+              icon: <Icon name="archive" size={14} />,
+              disabled: !!views[menu.s.sessionId]?.running,
+              description: views[menu.s.sessionId]?.running ? t('archiveRunning') : undefined,
+              run: () => void archive(menu.s, menu.opener)
+            }
+          ]}
         />
       )}
       {onSettings && (

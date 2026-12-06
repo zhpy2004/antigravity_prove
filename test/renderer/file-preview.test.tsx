@@ -22,6 +22,62 @@ test('recognizes file URLs, Windows paths and relative line references without h
   }
 })
 
+test('right-click offers Explorer without navigating, left-click browses folders and returns from files', async () => {
+  const api = fakeApi()
+  const user = userEvent.setup()
+  let emit: (event: ManagerEvent) => void
+  api.onEvent.mockImplementation((cb) => {
+    emit = cb
+    return () => {}
+  })
+  api.listSessions.mockResolvedValue([{ sessionId: 's', title: 'Project', cwd: 'C:\\work' }])
+  const folder = 'C:\\work\\docs'
+  const file = folder + '\\notes.txt'
+  api.previewPathInfo.mockResolvedValueOnce({ kind: 'directory', path: folder })
+  api.previewFile.mockImplementation(async (_id, path) =>
+    path === file
+      ? { kind: 'text', text: 'Sample text' }
+      : {
+          kind: 'directory',
+          path: folder,
+          parent: 'C:\\work',
+          entries: [{ kind: 'file', path: file }]
+        }
+  )
+  render(<App api={api} />)
+  await user.click(await screen.findByRole('button', { name: 'Project' }))
+  act(() => {
+    emit({ sessionId: 's', type: 'host', event: { kind: 'turn_start', text: 'go' } })
+    emit({
+      sessionId: 's',
+      type: 'update',
+      update: {
+        sessionUpdate: 'agent_message_chunk',
+        content: { type: 'text', text: '[Templates](docs)' }
+      }
+    })
+  })
+  const link = await screen.findByRole('link', { name: 'Templates' })
+  await user.pointer({ keys: '[MouseRight]', target: link })
+  expect(api.previewFile).not.toHaveBeenCalled()
+  expect(api.explorePath).not.toHaveBeenCalled()
+  await user.click(await screen.findByRole('menuitem', { name: 'Open in file manager' }))
+  expect(api.explorePath).toHaveBeenCalledWith('s', 'docs')
+  await user.click(screen.getByRole('link', { name: 'Templates' }))
+  expect(api.previewFile).toHaveBeenCalledWith('s', 'docs')
+  const entry = await screen.findByRole('button', { name: 'notes.txt' })
+  await user.pointer({ keys: '[MouseRight]', target: entry })
+  expect(api.previewPathInfo).toHaveBeenLastCalledWith('s', file)
+  expect(api.previewFile).toHaveBeenCalledTimes(1)
+  await user.keyboard('{Escape}')
+  await user.click(entry)
+  expect(await screen.findByText('Sample text')).toBeInTheDocument()
+  await user.click(screen.getByRole('button', { name: 'Up one folder' }))
+  expect(api.previewFile).toHaveBeenLastCalledWith('s', folder)
+  expect(await screen.findByRole('button', { name: 'notes.txt' })).toBeInTheDocument()
+  expect(api.cancel).not.toHaveBeenCalled()
+})
+
 test('links and rail open the same preview, ignore stale reads, and consume Escape before cancel', async () => {
   const api = fakeApi()
   const user = userEvent.setup()

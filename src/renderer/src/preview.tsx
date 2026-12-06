@@ -84,7 +84,7 @@ async function replay(): Promise<void> {
       sessionUpdate: 'agent_message_chunk',
       content: {
         type: 'text',
-        text: 'I checked [parser.ts:4](src/parser.ts:4) and [the notes](docs/notes.md).'
+        text: 'I checked [parser.ts:4](src/parser.ts:4) and [the notes](docs/notes.md) in [docs](docs).'
       }
     }
   })
@@ -425,7 +425,18 @@ const api: AgyApi = {
   },
   revealPath: ok,
   openPath: ok,
+  async previewPathInfo(_id, path) {
+    return { kind: path === 'docs' ? 'directory' : 'file', path }
+  },
+  explorePath: ok,
   async previewFile(_id, path) {
+    if (path === 'docs')
+      return {
+        kind: 'directory',
+        path,
+        parent: null,
+        entries: [{ kind: 'file', path: 'docs/notes.md' }]
+      }
     if (path.endsWith('.md'))
       return {
         kind: 'markdown',

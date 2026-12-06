@@ -30,6 +30,7 @@ export function Markdown({
                 href={local ? '#' : href}
                 title={local?.path ?? href}
                 className={local ? 'local-link' : undefined}
+                data-local-path={local?.path}
                 onClick={(e) => {
                   e.preventDefault()
                   if (local) open(local, e.currentTarget)

@@ -1,7 +1,8 @@
-import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { memo, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { AgyApi, FilePreview } from '../../../shared/ipc-contract'
 import { folderName } from '../../../shared/paths'
-import type { FileTarget } from '../file-links'
+import { FilePreviewContext, type FileTarget } from '../file-links'
+import { usePathMenu } from './use-path-menu'
 import { useI18n } from '../i18n'
 import { Icon } from './Icon'
 import { Markdown } from './Markdown'
@@ -78,6 +79,10 @@ export function FilePreviewPane({
   const [source, setSource] = useState(!!target.line)
   const close = useRef<HTMLButtonElement>(null)
   const { path, line } = target
+  const open = useContext(FilePreviewContext)
+  const paths = usePathMenu(api, sessionId)
+  const parent = result?.kind === 'directory' ? result.parent : target.parent
+  const exploreLabel = t(result?.kind === 'directory' ? 'openInExplorer' : 'revealInFolder')
   const name = folderName(path)
   useEffect(() => {
     close.current?.focus()
@@ -120,6 +125,27 @@ export function FilePreviewPane({
           </button>
         </div>
       )
+    if (result.kind === 'directory') {
+      if (!result.entries.length) return <p role="status">{t('previewFolderEmpty')}</p>
+      return (
+        <ul className="preview-directory">
+          {result.entries.map((entry) => (
+            <li key={entry.path}>
+              <button
+                type="button"
+                title={entry.path}
+                data-local-path={entry.path}
+                onClick={(e) => open({ path: entry.path, parent: result.path }, e.currentTarget)}
+              >
+                <Icon name={entry.kind === 'directory' ? 'folder' : 'file'} size={16} />
+                <span>{folderName(entry.path)}</span>
+                {entry.kind === 'directory' && <Icon name="chevronRight" size={15} />}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )
+    }
     if (result.kind === 'pdf') return <DocumentPages data={result.data} onError={documentFailed} />
     if (result.kind === 'image')
       return (
@@ -138,12 +164,23 @@ export function FilePreviewPane({
     <aside
       className={'file-preview' + (expanded || narrow ? ' full' : '')}
       aria-label={t('filePreview')}
+      onContextMenu={(e) => paths.context(e, path)}
     >
+      {paths.popup}
       <div className="preview-head">
-        <Icon name="file" />
+        <Icon name={result?.kind === 'directory' ? 'folder' : 'file'} />
         <strong className="file-name" title={path}>
           {name}
         </strong>
+        <button
+          type="button"
+          className="icon-button"
+          aria-label={exploreLabel}
+          title={exploreLabel}
+          onClick={() => paths.explore(path)}
+        >
+          <Icon name="folder" />
+        </button>
         {!narrow && (
           <button
             type="button"
@@ -167,6 +204,17 @@ export function FilePreviewPane({
         </button>
       </div>
       <div className="preview-path">
+        {parent && (
+          <button
+            type="button"
+            className="icon-button"
+            aria-label={t('previewParent')}
+            title={t('previewParent')}
+            onClick={(e) => open({ path: parent }, e.currentTarget)}
+          >
+            <Icon name="arrowUp" size={16} />
+          </button>
+        )}
         <span title={path}>{path}</span>
         {result?.kind === 'markdown' && (
           <button type="button" onClick={() => setSource(!source)}>

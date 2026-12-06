@@ -39,6 +39,8 @@ test('whitelisted methods pass', () => {
     'openCompare',
     'revealPath',
     'openPath',
+    'previewPathInfo',
+    'explorePath',
     'previewFile',
     'archiveSession',
     'unarchiveSession',

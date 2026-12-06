@@ -492,17 +492,17 @@ test('file row menu has reveal and plugin items', async () => {
     within(menu)
       .getAllByRole('menuitem')
       .map((i) => i.textContent)
-  ).toEqual(['Show in file manager', 'Fake file'])
+  ).toEqual(['Show in file manager', 'Copy path', 'Fake file'])
   expect(within(menu).getByTestId('fake-fileMenuItems')).toBeInTheDocument()
   await userEvent.click(within(menu).getByRole('menuitem', { name: 'Show in file manager' }))
-  expect(api.revealPath).toHaveBeenCalledWith(FILE)
+  expect(api.explorePath).toHaveBeenCalledWith('s1', FILE)
   expect(screen.queryByRole('menu')).toBeNull()
   await userEvent.click(more)
   await userEvent.click(screen.getByRole('menuitem', { name: 'Fake file' }))
   expect(fileRun).toHaveBeenCalledWith({ sessionId: 's1', path: FILE })
 })
 
-test('file row menu without plugins only reveals', async () => {
+test('file row menu without plugins offers reveal and copy path', async () => {
   const api = fakeApi()
   api.pluginList.mockResolvedValue([])
   render(
@@ -516,7 +516,7 @@ test('file row menu without plugins only reveals', async () => {
     within(screen.getByRole('menu'))
       .getAllByRole('menuitem')
       .map((i) => i.textContent)
-  ).toEqual(['Show in file manager'])
+  ).toEqual(['Show in file manager', 'Copy path'])
 })
 
 // --- Plugin tool cards (Task 11) ---

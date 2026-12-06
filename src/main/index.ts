@@ -18,7 +18,7 @@ import { AcpClient } from './agy/acp-client'
 import { HostBridgeServer } from './bridge/bridge-server'
 import { PromptQueue } from './queue'
 import { SessionManager } from './session-manager'
-import { previewFile } from './file-preview'
+import { explorePath, previewFile, previewPathInfo } from './file-preview'
 import {
   ArchivedSessions,
   OwnSessions,
@@ -387,10 +387,17 @@ async function setPluginEnabled(id: unknown, on: unknown): Promise<void> {
 }
 
 async function dispatch(method: string, args: unknown[]): Promise<unknown> {
-  if (method === 'previewFile') {
+  if (method === 'previewFile' || method === 'previewPathInfo' || method === 'explorePath') {
     const [id, path] = args
-    if (typeof id !== 'string') return { kind: 'error', reason: 'denied' }
-    return previewFile(manager?.cwdOf(id), path, { id, home: app.getPath('home') })
+    if (typeof id !== 'string' || !id) {
+      if (method === 'explorePath') throw new Error('denied')
+      return { kind: 'error', reason: 'denied' }
+    }
+    const cwd = manager?.cwdOf(id)
+    const session = { id, home: app.getPath('home') }
+    if (method === 'previewPathInfo') return previewPathInfo(cwd, path, session)
+    if (method === 'explorePath') return explorePath(shell, cwd, path, session)
+    return previewFile(cwd, path, session)
   }
   if (method === 'restartAgent') return restartAgent()
   if (method === 'pickFolder') {

@@ -46,6 +46,8 @@ const api: AgyApi = {
   openCompare: call('openCompare'),
   revealPath: call('revealPath'),
   openPath: call('openPath'),
+  previewPathInfo: call('previewPathInfo'),
+  explorePath: call('explorePath'),
   previewFile: call('previewFile'),
   archiveSession: call('archiveSession'),
   unarchiveSession: call('unarchiveSession'),

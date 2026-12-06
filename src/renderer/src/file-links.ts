@@ -4,6 +4,8 @@ import { fileUrlToPath, normalizeAgyPath } from '../../shared/paths'
 export interface FileTarget {
   path: string
   line?: number
+  /** The directory to return to after opening an entry in the preview pane. */
+  parent?: string
 }
 
 export const FilePreviewContext = createContext<(file: FileTarget, trigger: HTMLElement) => void>(

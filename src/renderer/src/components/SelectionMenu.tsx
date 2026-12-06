@@ -11,6 +11,8 @@ export interface ContextMenuItem {
   id: string
   label: string
   icon?: React.ReactNode
+  disabled?: boolean
+  description?: string
   run(): void
 }
 
@@ -28,11 +30,13 @@ const GUESS_ITEM_HEIGHT = 32
 export function ContextMenu({
   items,
   position,
+  trigger,
   onClose,
   label
 }: {
   items: ContextMenuItem[]
   position: { x: number; y: number }
+  trigger?: HTMLElement | null
   onClose(): void
   /** The menu's accessible name. */
   label?: string
@@ -54,12 +58,13 @@ export function ContextMenu({
     const h = r.height || items.length * GUESS_ITEM_HEIGHT + 10
     el.style.left = `${Math.max(EDGE, Math.min(position.x, window.innerWidth - w - EDGE))}px`
     el.style.top = `${Math.max(EDGE, Math.min(position.y, window.innerHeight - h - EDGE))}px`
-  }, [position.x, position.y, items.length])
+  }, [position.x, position.y, items])
 
   useEffect(() => {
     const el = menu.current
     const active = document.activeElement
-    opener.current = active instanceof HTMLElement && active !== document.body ? active : null
+    opener.current =
+      trigger ?? (active instanceof HTMLElement && active !== document.body ? active : null)
     const options = (): HTMLElement[] => [
       ...(el?.querySelectorAll<HTMLElement>('[role="menuitem"]:not(:disabled)') ?? [])
     ]
@@ -71,7 +76,7 @@ export function ContextMenu({
       onCloseRef.current()
     }
     const onDown = (e: MouseEvent): void => {
-      if (!el?.contains(e.target as Node)) close(false)
+      if (!el?.contains(e.target as Node) && !trigger?.contains(e.target as Node)) close(false)
     }
     const onKey = (e: KeyboardEvent): void => {
       if (e.key === 'Escape' || e.key === 'Tab') {
@@ -115,7 +120,7 @@ export function ContextMenu({
       window.removeEventListener('resize', dismiss)
       window.removeEventListener('blur', dismiss)
     }
-  }, [])
+  }, [trigger])
 
   const choose = (item: ContextMenuItem): void => {
     try {
@@ -144,12 +149,15 @@ export function ContextMenu({
           role="menuitem"
           tabIndex={-1}
           className="menu-item"
+          disabled={item.disabled}
+          title={item.description}
           onClick={() => choose(item)}
         >
           <span className="icon" aria-hidden="true">
             {item.icon}
           </span>
           <span>{item.label}</span>
+          {item.description && <span className="desc">{item.description}</span>}
         </button>
       ))}
     </div>,
@@ -207,6 +215,7 @@ export function SelectionMenu({
     const el = container.current
     if (!el) return
     const onContext = (e: MouseEvent): void => {
+      if (e.target instanceof Element && e.target.closest('[data-local-path]')) return
       const sel = window.getSelection()
       if (!sel || sel.rangeCount === 0 || sel.isCollapsed) return
       const text = sel.toString()
