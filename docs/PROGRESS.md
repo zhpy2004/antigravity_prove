@@ -195,6 +195,7 @@
 
 6. **agy 1.5.24 兼容（分支 `agy-1525-compat`）收尾**：① （12-05 已完成：快进合并进 `main`，`de61e18`；`integration` 要用上需再合 `main`）；② 用新版 agy 真机看一次 `.env` 写入的卡片是否每次都弹（耗额度，先问用户）；③ 审批卡片对敏感路径隐藏或说明"本会话始终允许"不生效（UI 改动，先出设计稿）；④ 删 worktree 时先删 `node_modules` junction，见 Done so far 第 10 条最后一点。
 7. **界面小问题收尾（分支 `ui-polish`）**：① （12-05 已完成：第 5 项按 B、第 9 项照设计稿实现，并快进合并进 `integration` 和 `main`）；② 用户在 Windows 上用开发版实际看一遍（启动视图、拖放、动效、开关、复制按钮、选中回复、回到底部），开发模式控制台看 `[welcome]` 每步耗时；③ worktree `E:\demo-workspace-wt\ui-polish`（内含私有插件 worktree）和 `E:\demo-workspace-wt\agy-1525-compat` 的内容都已在 `main` 里，可以清理，等用户决定；清理时先单独删各自的 `node_modules` junction（PowerShell `(Get-Item .\node_modules).Delete()`），再 `git worktree remove`，私有插件仓库那个 worktree 也要用它自己的 `git worktree remove`。
+8. **待改进：用户 2026-12-05 新记的两个体验问题（只记录，未动手）**：① 没有应用内预览：文件不能在应用里直接预览，agent 回复里给出的文件链接也点不开；② 问题卡片（agent 向用户提问的选择卡片）只有固定选项，缺少"其他 / 自己输入"一项，用户没法自由填写答案。改之前按 CLAUDE.md 先出设计稿。
 
 ## Key files & references
 - `docs/superpowers/plans/2026-11-26-antigravity-desktop-m1.md`：**M1 实施计划，开工从这里读起**。内含 Global Constraints、Review Focus 和全部任务接口。
