@@ -5,6 +5,10 @@ import { Icon } from './Icon'
 import { useI18n } from '../i18n'
 
 type AskItem = Extract<TranscriptItem, { type: 'ask' }>
+interface Draft {
+  selected: number[]
+  text: string
+}
 
 export function AskCard({
   item,
@@ -16,26 +20,43 @@ export function AskCard({
   api: AgyApi
 }): React.JSX.Element {
   const { t } = useI18n()
-  const [draft, setDraft] = useState<AskAnswers>({})
+  const [drafts, setDrafts] = useState<Draft[]>(() =>
+    item.questions.map(() => ({ selected: [], text: '' }))
+  )
+  const [sending, setSending] = useState(false)
+  const [failed, setFailed] = useState(false)
   const uid = useId()
   const done = item.answers !== undefined
-  const shown: AskAnswers = item.answers && item.answers !== 'cancelled' ? item.answers : draft
+  const answers: AskAnswers = Object.create(null)
+  let completed = 0
+  let missingText = false
+  item.questions.forEach((q, index) => {
+    const { selected, text } = drafts[index]
+    if (!selected.length) return
+    if (selected.includes(q.options.length) && !text.trim()) {
+      missingText = true
+      return
+    }
+    const values = selected.map((i) => q.options[i]?.label ?? text.trim())
+    answers[q.question] = q.multiSelect ? [...new Set(values)] : values[0]
+    completed++
+  })
+  const complete = completed === item.questions.length
 
-  const answered = (q: AskItem['questions'][number]): boolean => {
-    const a = draft[q.question]
-    return Array.isArray(a) ? a.length > 0 : typeof a === 'string'
+  const change = (index: number, patch: Partial<Draft>): void => {
+    setDrafts((prev) => prev.map((d, i) => (i === index ? { ...d, ...patch } : d)))
+    setFailed(false)
   }
-  const complete = item.questions.every(answered)
-
-  const toggle = (question: string, label: string, multi: boolean): void =>
-    setDraft((prev) => {
-      if (!multi) return { ...prev, [question]: label }
-      const cur = Array.isArray(prev[question]) ? (prev[question] as string[]) : []
-      return {
-        ...prev,
-        [question]: cur.includes(label) ? cur.filter((x) => x !== label) : [...cur, label]
-      }
-    })
+  const submit = async (): Promise<void> => {
+    setSending(true)
+    try {
+      await api.answerAsk(sessionId, item.id, answers)
+    } catch {
+      setFailed(true)
+    } finally {
+      setSending(false)
+    }
+  }
 
   return (
     <div className="card ask-card" data-testid="ask-card">
@@ -49,32 +70,56 @@ export function AskCard({
       </div>
       {item.questions.map((q, qi) => {
         const multi = !!q.multiSelect
-        const value = shown[q.question]
+        const { selected, text } = drafts[qi]
+        const other = q.options.length
+        const custom = selected.includes(other)
+        const name = `${uid}-${qi}`
+        const value =
+          item.answers && item.answers !== 'cancelled' ? item.answers[q.question] : undefined
+        const toggle = (i: number): void => {
+          const next = selected.includes(i) ? selected.filter((n) => n !== i) : [...selected, i]
+          change(qi, { selected: multi ? next : [i] })
+        }
         return (
-          <fieldset key={qi} className="ask-question" disabled={done}>
+          <fieldset key={qi} className="ask-question" disabled={done || sending}>
             <legend>
+              <span className="ask-header">{t(multi ? 'askMulti' : 'askSingle')}</span>
               {q.header && <span className="ask-header">{q.header}</span>}
               {q.question}
             </legend>
-            {q.options.map((o, oi) => {
-              const id = `${uid}-${qi}-${oi}`
-              const checked = multi
-                ? Array.isArray(value) && value.includes(o.label)
-                : value === o.label
-              return (
-                <div className="ask-option" key={o.label}>
-                  <input
-                    id={id}
-                    type={multi ? 'checkbox' : 'radio'}
-                    name={`${uid}-${qi}`}
-                    checked={checked}
-                    onChange={() => toggle(q.question, o.label, multi)}
+            {done ? (
+              <div className="ask-answer">
+                {Array.isArray(value) ? value.join(t('askSeparator')) : value}
+              </div>
+            ) : (
+              <>
+                {[...q.options, { label: t('askOther'), description: undefined }].map((o, oi) => (
+                  <label className="ask-option" key={oi}>
+                    <input
+                      type={multi ? 'checkbox' : 'radio'}
+                      name={name}
+                      checked={selected.includes(oi)}
+                      aria-controls={oi === other && custom ? name + '-text' : undefined}
+                      onChange={() => toggle(oi)}
+                    />
+                    <span>{o.label}</span>
+                    {o.description && <span className="ask-desc">{o.description}</span>}
+                  </label>
+                ))}
+                {custom && (
+                  <textarea
+                    id={name + '-text'}
+                    className="ask-text"
+                    rows={2}
+                    autoFocus
+                    aria-label={t('askInput', { question: q.question })}
+                    placeholder={t('askPlaceholder')}
+                    value={text}
+                    onChange={(e) => change(qi, { text: e.target.value })}
                   />
-                  <label htmlFor={id}>{o.label}</label>
-                  {o.description && <span className="ask-desc">{o.description}</span>}
-                </div>
-              )
-            })}
+                )}
+              </>
+            )}
           </fieldset>
         )
       })}
@@ -85,11 +130,18 @@ export function AskCard({
         </div>
       ) : (
         <div className="card-actions">
+          <span className="card-sub spacer" role="status">
+            {failed
+              ? t('askFailed')
+              : missingText
+                ? t('askMissing')
+                : t('askProgress', { count: completed, total: item.questions.length })}
+          </span>
           <button
             type="button"
             className="btn primary"
-            disabled={!complete}
-            onClick={() => void api.answerAsk(sessionId, item.id, draft)}
+            disabled={!complete || sending}
+            onClick={() => void submit()}
           >
             {t('submit')}
           </button>

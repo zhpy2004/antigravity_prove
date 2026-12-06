@@ -54,6 +54,22 @@ export type HostBroadcast =
       truncated?: boolean
     }
 
+export type FilePreview =
+  | { kind: 'text' | 'markdown'; text: string }
+  | { kind: 'image'; url: string }
+  | { kind: 'pdf'; data: Uint8Array }
+  | {
+      kind: 'error'
+      reason:
+        | 'denied'
+        | 'tooLarge'
+        | 'unsupported'
+        | 'unavailable'
+        | 'officeMissing'
+        | 'officeBusy'
+        | 'documentFailed'
+    }
+
 export type AgyMethod =
   | 'newSession'
   | 'loadSession'
@@ -92,6 +108,7 @@ export type AgyMethod =
   | 'openCompare'
   | 'revealPath'
   | 'openPath'
+  | 'previewFile'
   | 'archiveSession'
   | 'unarchiveSession'
   | 'repoInfo'
@@ -142,6 +159,7 @@ const METHODS: ReadonlySet<string> = new Set<AgyMethod>([
   'openCompare',
   'revealPath',
   'openPath',
+  'previewFile',
   'archiveSession',
   'unarchiveSession',
   'repoInfo',
@@ -233,6 +251,7 @@ export interface AgyApi {
   /** Absolute paths inside a known session folder only; rejects otherwise. */
   revealPath(path: string): Promise<void>
   openPath(path: string): Promise<void>
+  previewFile(sessionId: string, path: string): Promise<FilePreview>
   /**
    * Hides the session in this app's sidebar (agy's data is untouched). 'running': a turn is
    * in progress; nothing is recorded.

@@ -93,6 +93,7 @@ export function fakeApi(): AgyApi & { [K in keyof AgyApi]: ReturnType<typeof vi.
     openCompare: vi.fn(async () => 'opened' as const),
     revealPath: vi.fn(async () => {}),
     openPath: vi.fn(async () => {}),
+    previewFile: vi.fn(async () => ({ kind: 'text' as const, text: 'Preview' })),
     archiveSession: vi.fn(async () => ({ ok: true as const })),
     unarchiveSession: vi.fn(async () => {}),
     repoInfo: vi.fn(async () => ({

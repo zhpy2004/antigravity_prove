@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from 'react'
-import { folderName } from '../../../shared/paths'
+import { useContext, useEffect, useRef, useState } from 'react'
+import { FilePreviewContext } from '../file-links'
+import { fileUrlToPath, folderName } from '../../../shared/paths'
 import type { ChangesSummary } from '../../../shared/git-types'
 import type { SessionSummary, SessionView, ToolKind } from '../../../shared/types'
 import type { AgyApi } from '../../../shared/ipc-contract'
@@ -195,6 +196,7 @@ export function FilesCard({
 }): React.JSX.Element {
   const { t } = useI18n()
   const files = filesTouched(view)
+  const open = useContext(FilePreviewContext)
   return (
     <RailCard title={t('files')}>
       {files.length === 0 ? (
@@ -203,7 +205,13 @@ export function FilesCard({
         <ul className="rail-files">
           {files.map((f) => (
             <li key={f.path} title={f.path}>
-              <span className="file-name">{folderName(f.path)}</span>
+              <button
+                type="button"
+                className="file-name"
+                onClick={(e) => open({ path: fileUrlToPath(f.path) ?? f.path }, e.currentTarget)}
+              >
+                {folderName(f.path)}
+              </button>
               <span className={`file-badge${f.label === 'read' ? '' : ' changed'}`}>
                 {t(f.label)}
               </span>

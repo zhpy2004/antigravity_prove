@@ -82,7 +82,10 @@ async function replay(): Promise<void> {
     type: 'update',
     update: {
       sessionUpdate: 'agent_message_chunk',
-      content: { type: 'text', text: "I'll start by reading the parser module." }
+      content: {
+        type: 'text',
+        text: 'I checked [parser.ts:4](src/parser.ts:4) and [the notes](docs/notes.md).'
+      }
     }
   })
   emit({
@@ -121,6 +124,11 @@ async function replay(): Promise<void> {
             { label: 'Next to the source', description: 'parser.test.ts beside parser.ts' },
             { label: 'In test/', description: 'Matches the existing layout' }
           ]
+        },
+        {
+          question: 'Which cases should be covered?',
+          multiSelect: true,
+          options: [{ label: 'Empty file' }, { label: 'Blank lines' }]
         }
       ]
     }
@@ -223,7 +231,9 @@ const api: AgyApi = {
   cancel: ok,
   sendNow: ok,
   resolvePermission: ok,
-  answerAsk: ok,
+  async answerAsk(sessionId, askId, answers) {
+    emit({ sessionId, type: 'host', event: { kind: 'ask_resolved', askId, answers } })
+  },
   async setConfig() {
     return undefined
   },
@@ -415,6 +425,19 @@ const api: AgyApi = {
   },
   revealPath: ok,
   openPath: ok,
+  async previewFile(_id, path) {
+    if (path.endsWith('.md'))
+      return {
+        kind: 'markdown',
+        text: '# Parser notes\n\nSee [parser.ts](../src/parser.ts#L4) for the empty file case.'
+      }
+    if (path.endsWith('.ts'))
+      return {
+        kind: 'text',
+        text: '// Text parser\n\nexport function parse(text: string) {\n  return text.trim()\n}'
+      }
+    return { kind: 'text', text: 'Preview of ' + path }
+  },
   async archiveSession() {
     return { ok: true as const }
   },

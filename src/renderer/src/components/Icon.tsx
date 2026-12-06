@@ -5,6 +5,7 @@ const PATHS = {
   plus: 'M12 5v14M5 12h14',
   arrowUp: 'M12 19V5M5 12l7-7 7 7',
   arrowDown: 'M12 5v14M5 12l7 7 7-7',
+  bookmark: 'M6 3h12a1 1 0 0 1 1 1v17l-7-4-7 4V4a1 1 0 0 1 1-1z',
   reply: 'M9 14 4 9l5-5M4 9h10a6 6 0 0 1 6 6v5',
   stop: 'M7 7h10v10H7z',
   chevronDown: 'm6 9 6 6 6-6',
@@ -46,6 +47,8 @@ const PATHS = {
   user: 'M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8z',
   activity: 'M22 12h-4l-3 9L9 3l-3 9H2',
   external: 'M7 17 17 7M7 7h10v10',
+  expand: 'M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7',
+  shrink: 'M20 4l-7 7m0-6v6h6M4 20l7-7m0 6v-6H5',
   puzzle: 'M10 6V4a2 2 0 1 1 4 0v2h4v4a2 2 0 1 1 0 4v6H6v-4a2 2 0 1 0 0-4V6z'
 } as const
 

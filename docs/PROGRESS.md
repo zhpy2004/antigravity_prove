@@ -1,6 +1,8 @@
 # 进度记录：Antigravity Desktop
 
-> 最后更新：2026-12-05（界面小问题一批已由用户同意快进合并进 `integration` 和 `main`（`f1db16d`，私有插件仓库 `integration` 到 `6f76703`），未推送；合并后主目录完整测试、类型检查、lint 通过。此前：界面小问题一批在分支 `ui-polish`（worktree `E:\demo-workspace-wt\ui-polish`，从 `integration` 拉出），9 项全部实现，见 Done so far 第 11 条和 Next steps 第 7 条；未推送、未合并。此前：agy 1.5.24 兼容两处修复在分支 `agy-1525-compat`（worktree `E:\demo-workspace-wt\agy-1525-compat`），敏感路径不进会话白名单、插件工具名 64 字符校验，见 Done so far 第 10 条和 Next steps 第 6 条；用户同意后已快进合并进 `main`（`de61e18`），未推送。此前：视觉改版第 1–3 段真机验收 13 项全部通过，见 `docs/redesign-acceptance.md`；`redesign` 已快进合并进 `main`，随后插件宿主 `plugin-host` 也快进合并进 `main`。此前：修了整分支审查的两条：插件工具放行收窄、插件 activate 加 10 秒超时，见 Done so far 第 9 条最后一点；此前核对无新改动；插件宿主 Task 1–12 的实现部分做完，在分支 `plugin-host`（从 `redesign` 拉出），未合并、未推送；剩下：预览页截图等用户确认、不耗额度的重新加载探针等用户同意、整分支审查。详见 Done so far 第 9 条和 Next steps 第 5 条。）以下为 12-02 的记录：2026-12-02 夜（视觉改版第 1–3 段全部做完、第 1、2 段用户已通过，在分支 `redesign`，26 个提交未合并进 `main`；另加了完全权限、K/M 数字、单实例锁、系统托盘、欢迎页宠物，最新提交 `0204cb3`，当前版本已打包安装；剩余工作见 Next steps 第 4 条末尾的"新会话从这里接着做"。此前：Claude Code 做了生态调研和视觉改版设计；第 2 块 19 个任务在分支 `block2` 上全部完成，2 个 Important 已修，真机验收 16 项全部通过，结果见 `docs/block2-acceptance.md`；12-01 已快进合并进 `main`（`block2` 分支已删除），下一步是第 3 块（面板）。验收时发现 3 个不阻塞合并的小问题：欢迎页"最近文件夹"混进 worktree 目录、Diff 面板打开时输入框模型按钮被裁、agy 1.5.18 拒绝加载反重力桌面端旧会话时没有友好提示。账号现在只有 Gemini 组，没有 Claude 组）。状态：M1 Task 1–11 完成，界面已按 CCD 改版、打磨并汉化；Task 12 真机验收 8 项全部通过（第 2 项的带 diff 审批卡片未在真机出现过，见验收记录）；第 1 块（设置 / 账户 / 用量 / 输入框，加应用内 Google 登录）已实现、真机验收、最终审查的 Critical/Important 已修完，用户在场的确认（系统通知、退出登录、应用内登录）也都通过。M1 和第 1 块已于 11-27 快进合并进 `main`（`m1`、`block1` 分支已删除），下一步是第 2 块（Git）。
+> 最后更新：2026-12-06（开发版已重启，用户截图对应的 DOCX 已在原会话右栏显示两页。见 Done so far 第 18–21 条和 Next steps 第 10、11 条。）
+>
+> 上次记录：2026-12-05（界面小问题一批已由用户同意快进合并进 `integration` 和 `main`（`f1db16d`，私有插件仓库 `integration` 到 `6f76703`），未推送；合并后主目录完整测试、类型检查、lint 通过。此前：界面小问题一批在分支 `ui-polish`（worktree `E:\demo-workspace-wt\ui-polish`，从 `integration` 拉出），9 项全部实现，见 Done so far 第 11 条和 Next steps 第 7 条；未推送、未合并。此前：agy 1.5.24 兼容两处修复在分支 `agy-1525-compat`（worktree `E:\demo-workspace-wt\agy-1525-compat`），敏感路径不进会话白名单、插件工具名 64 字符校验，见 Done so far 第 10 条和 Next steps 第 6 条；用户同意后已快进合并进 `main`（`de61e18`），未推送。此前：视觉改版第 1–3 段真机验收 13 项全部通过，见 `docs/redesign-acceptance.md`；`redesign` 已快进合并进 `main`，随后插件宿主 `plugin-host` 也快进合并进 `main`。此前：修了整分支审查的两条：插件工具放行收窄、插件 activate 加 10 秒超时，见 Done so far 第 9 条最后一点；此前核对无新改动；插件宿主 Task 1–12 的实现部分做完，在分支 `plugin-host`（从 `redesign` 拉出），未合并、未推送；剩下：预览页截图等用户确认、不耗额度的重新加载探针等用户同意、整分支审查。详见 Done so far 第 9 条和 Next steps 第 5 条。）以下为 12-02 的记录：2026-12-02 夜（视觉改版第 1–3 段全部做完、第 1、2 段用户已通过，在分支 `redesign`，26 个提交未合并进 `main`；另加了完全权限、K/M 数字、单实例锁、系统托盘、欢迎页宠物，最新提交 `0204cb3`，当前版本已打包安装；剩余工作见 Next steps 第 4 条末尾的"新会话从这里接着做"。此前：Claude Code 做了生态调研和视觉改版设计；第 2 块 19 个任务在分支 `block2` 上全部完成，2 个 Important 已修，真机验收 16 项全部通过，结果见 `docs/block2-acceptance.md`；12-01 已快进合并进 `main`（`block2` 分支已删除），下一步是第 3 块（面板）。验收时发现 3 个不阻塞合并的小问题：欢迎页"最近文件夹"混进 worktree 目录、Diff 面板打开时输入框模型按钮被裁、agy 1.5.18 拒绝加载反重力桌面端旧会话时没有友好提示。账号现在只有 Gemini 组，没有 Claude 组）。状态：M1 Task 1–11 完成，界面已按 CCD 改版、打磨并汉化；Task 12 真机验收 8 项全部通过（第 2 项的带 diff 审批卡片未在真机出现过，见验收记录）；第 1 块（设置 / 账户 / 用量 / 输入框，加应用内 Google 登录）已实现、真机验收、最终审查的 Critical/Important 已修完，用户在场的确认（系统通知、退出登录、应用内登录）也都通过。M1 和第 1 块已于 11-27 快进合并进 `main`（`m1`、`block1` 分支已删除），下一步是第 2 块（Git）。
 > 每完成一个任务或会话结束前，更新本文件的 “Done so far / Current state / Next steps” 三节。
 
 ## Goal
@@ -131,7 +133,51 @@
    - **选中 agent 文字回复**（`edf1660`，用户选了设计稿 B，照 Claude Code Desktop 的样子）：agent 回复里选中文字，上方出现"回复"气泡（右键菜单第一项也是"回复"，只对 agent 回复）；点开在选区下方的评论框（`components/ReplyBox.tsx`）里写，回车后变成输入框里和附件排在一起的回复卡片（`src/renderer/src/replies-store.ts`，按会话、只在内存），可点开修改、可删；发送时以 `<reply>\n<quote>…</quote>\n回复\n</reply>` 块放在正文前（`src/shared/reply-blocks.ts`，在评审评论和插件参考块之后），用户消息里显示成引用样式，重新加载也认得。和截图的差别：卡片里显示原句文字，不是选区截图。
    - 第 5、9 项实现完后再跑：带私有插件 `npx vitest run` 125 个文件 1436 个测试通过，`npm run typecheck` 退出码 0，lint 无问题。全量跑时偶发一个 `i18n.test.tsx` 超时，单独跑通过。
 
+12. **接手核对（2026-12-06）**：梳理了主进程会话管理、IPC、渲染层状态和构建时插件入口。指定路径的 `agy.exe --version` 输出 `1.5.25`。设置 `AGY_PRIVATE_PLUGINS=private-plugins` 后运行 `npm test -- --maxWorkers=4`，125 个文件、1436 个测试全部通过。Vite 提示未来的原生配置加载器对 `src/shared/plugin-build.ts` 的模块格式有兼容性限制。`npm run typecheck` 和 `tsc -p private-plugins/tsconfig.json --noEmit` 均退出 0。`npm run lint` 为 0 错误、55 个警告，均在 `.superpowers/` 草稿脚本中。本次仅做本地验证，未启动 Electron 或向 agy 发送消息。
+
+13. **文件预览和自由输入设计稿（2026-12-06）**：本地预览在 `.superpowers/preview-ask/design.html`（Git 忽略）。用示例数据演示右栏预览、窄窗返回、Markdown 切换源码、代码行定位，以及单选和多选的自定义答案。运行 `node .superpowers/preview-ask/verify.mjs`，文件操作、键盘返回与焦点恢复、空白校验、答案回显、草稿保留三组检查均通过。Chrome 视口 320–1024px，检查了明暗主题。验证范围为设计稿。
+
+   - 按用户澄清调整单选和多选，复跑 `node .superpowers/preview-ask/verify.mjs`。320–1024px 的六个视口均通过布局检查，每个选项独占一行，输入框在最后一项下方展开。
+14. **文件预览与问题卡片自由输入（2026-12-06，设计已通过）**
+   - `Markdown.tsx` 和 `RailCards.tsx` 通过 `FilePreviewContext` 打开同一个 `FilePreviewPane`。支持本地文件链接、相对路径、`:行号` 和 `#L行号`。Markdown 可切换源码，文档内相对链接以该文档所在目录为基准。窄窗或展开时保留会话组件，Esc 先恢复分栏或关闭预览。
+   - `previewFile` 经 preload 和主进程 IPC 白名单转发，`src/main/file-preview.ts` 从会话目录解析路径，校验真实路径和敏感目录。UTF-8 文本、源码和 Markdown 上限 1 MiB，PNG、JPEG、WebP、GIF、BMP 上限 5 MiB。读取失败显示原因，可返回文件列表。
+   - `AskCard.tsx` 单选、多选的每个选项各占一行。选中最后一项「其他，自己输入」可输入多行文字，空白禁止提交，切回固定项保留草稿。复用原有 `answerAsk`、延迟发送与取消流程。已答卡片回显实际内容。
+   - 用 Vite 预览页的真实 React 组件和模拟 API 跑 `node .superpowers/preview-ask/check-app.mjs`，1440px 深色和 900px 浅色均通过。主进程读取用临时目录测试，覆盖了目录穿越、junction、敏感路径、过大文件、二进制文件和无效 UTF-8。
+   - 首轮回归发现两个插件菜单测试把文件预览按钮也匹配进来，改用完整菜单名称定位。设置 `AGY_PRIVATE_PLUGINS=private-plugins` 后重跑 `npm test -- --maxWorkers=4`，127 个文件、1442 个测试通过。`npm run typecheck`、私有插件 `tsc -p private-plugins/tsconfig.json --noEmit`、`git diff --check` 均退出 0。`npm run lint` 为 0 错误、55 个既有警告，均在 `.superpowers/` 草稿脚本里。
+
+15. **会话左侧进度条设计稿（2026-12-06）**：本地预览在 `.superpowers/turn-navigation/design.html`（Git 忽略）。每轮提问对应一条短横线，滚动时高亮当前轮次，悬停显示提问和回复摘要，点击刻度或摘要跳到该轮开头。书签仅在预览中临时保存。运行 `node .superpowers/turn-navigation/verify.mjs`，Chrome 下 1024px 和 375px 的预览、书签、点击、键盘、回到底部、滚动跟随及布局检查通过，320px 的触控跳转、减少动态效果及布局检查通过。
+
+   - 按用户两张截图修订。鼠标模式下刻度中心距从 24px 缩至 15px，静止时统一长 9px，当前位置仅用亮度区分。悬停时从指向位置向两侧按 39、30、21、15、9px 逐级收短，移开恢复等长。用 8 轮示例重跑上述脚本，1024px 和 375px 下已实测间距、逐条宽度、移动和复位，原有交互及 320px 触控检查通过。
+
+16. **会话左侧进度条（2026-12-06，第二版已确认）**
+   - `Chat.tsx` 以用户消息为定位点。`TurnNavigation.tsx` 在会话区左侧显示每轮刻度，鼠标模式下中心距 15px，静止时等长 9px，当前轮次更亮。悬停或键盘聚焦时按距离逐级伸展，显示已解析的提问和该轮最后一段可见回复摘要。点击刻度或摘要跳转，支持方向键、Home、End、Enter 和 Esc。书签按会话保存在当前窗口的 sessionStorage，只存轮次序号。
+   - 长会话可独立滚动刻度列表。跳转短尾轮次时临时补足列高，返回底部、发送新消息或切换会话时恢复。查看历史时暂停自动跟随，继续使用原有的新消息提示和回到底部按钮。
+   - 新增 `test/renderer/turn-navigation.test.tsx`。首次全量测试发现书签标记用了不符合主题约束的背景色，改用 `--accent-strong`。导航、主题、滚动与动效 4 个文件共 38 个测试通过。`npm run typecheck`、私有插件类型检查、`git diff --check` 均退出 0。`npm run lint` 为 0 错误，55 个既有警告。
+   - 用 Vite 预览页的真实 React 组件和模拟 API 跑 `node .superpowers/turn-navigation/check-app.mjs`，1440px 深色及 900px 浅色均通过。用 69 轮数据验证刻度尺寸、摘要和书签、首尾及中间轮次定位、查看历史时追加回复、恢复跟随、长列表和键盘跳转。另跑 `node .superpowers/preview-ask/check-app.mjs`，前两项功能的两种窗口回归均通过。
+
+   - 修复主题约束后，设置 `AGY_PRIVATE_PLUGINS=private-plugins` 运行 `npm test -- --maxWorkers=4`，128 个文件、1446 个测试通过。
+   - 随后按用户反馈将刻度列表上限改为可见对话区高度的 50%，向下取整到完整刻度。滚轮只移动列表，移开鼠标或调整窗口时让当前刻度回到可见区域。重新跑导航、主题、滚动、动效 38 个测试及类型检查和相关文件 ESLint，均通过。重跑上述 69 轮 Chrome 验证，深浅主题均验证了滚轮在边界不带动正文，705px 和 475px 高的对话区分别显示 345px 和 225px 高的刻度列表。
+
+17. **启动开发版（2026-12-06）**：按用户要求设置 `AGY_PRIVATE_PLUGINS=private-plugins` 并运行 `npm run dev`。窗口标题为 Antigravity Desktop，进程响应正常，日志显示 `[dev] window.agy = object:52`。留给用户操作，未代发提问。
+
+18. **当前会话产物预览与开发版报错（2026-12-06）**：此前只允许工作区 cwd，且通用敏感路径规则拦截整个 `.gemini`。主进程现额外识别已加载会话在 `antigravity-cli` 或 `antigravity` 下的 `brain/<会话 UUID>`，按真实路径复核，排除隐藏目录和跨会话跳转。未改变 agy 工具审批规则。用截图中的文件调用预览函数，只输出结果类型，同一会话为 text，换会话为 denied。文件预览、敏感路径和 IPC 共 38 个测试通过，类型检查和改动文件 ESLint 通过。
+   - 改中文提示时漏写逗号，03:09:20 开发窗口显示 Vite 解析错误。补上逗号后，运行中的 Vite 返回 HTTP 200，`npm run typecheck:web` 和 Prettier 检查通过。只读检查原窗口，能识别会话界面，未检出错误浮层。未重启、未操作当前会话。
+
+19. **会话表格里的 Markdown 链接和换行（2026-12-06）**：用含空格的中文文件夹名复现，原解析器把链接留作文本，且默认转义 HTML。`Markdown.tsx` 在 GFM 后使用 `remark-local-links.ts`，只为未识别的本地盘符链接恢复链接节点，纯 `<br>`、`<br/>` 转为换行。保留代码、已解析链接和其他原始 HTML 的原有处理，点击仍走现有预览流程。先在隔离副本验证，再热更新。会话、预览、链接及相关回归共 4 个测试文件、25 个测试通过，类型检查、相关 ESLint 和差异检查通过。在用户当前开发版窗口只读确认 17 个文档链接和 3 个图片链接，未检出残留链接语法或换行标签。未点击用户文件。
+
+20. **会话文档预览（2026-12-06）**：沿用既有右侧栏、展开、滚动和 Esc。PDF 直接读取，DOC/DOCX、XLS/XLSX、PPT/PPTX、RTF、ODT/ODS/ODP 用本机 LibreOffice 转 PDF。主进程只把已通过现有路径、句柄和大小检查的字节写入独立临时目录，使用单独的配置禁用宏，转换后清理。原件和 PDF 各限 25 MiB，最多 5000 页，同时最多两次转换，单次超时 45 秒。渲染端按需加载 PDF.js 和本地 worker，绘制视口附近页面，回收远处位图。未放宽文件访问范围。
+   - 使用生成的中文样本，在独立 Electron 窗口中用模拟会话、真实 preload 和预览处理函数检查 11 种格式的首尾页、展开和返回。另测 40 页滚动、位图释放、损坏及加密 PDF 提示。未读取用户办公文档，未消耗 agy 额度。
+   - 含私有插件的全量测试 130 个文件、1467 项通过。随后新增两项渲染测试，预览相关 4 个文件、25 项通过。类型检查、相关 ESLint、差异检查和独立输出目录的生产构建通过。已有 Vite 配置和 React act 警告。
+
+21. **开发版预览生效验证（2026-12-06）**：旧窗口主进程构建于 03:03，缺少 03:27 加入的文档转换逻辑。确认会话空闲后正常退出，用原私有插件设置重新运行 `npm run dev`，恢复托盘驻留。03:36 生成的主进程包含 `previewDocument`。重新加载原会话，点击用户截图对应的 DOCX 链接，右栏显示第 1、2 页，加载和错误提示消失。未发送新提问。
+
 ## Current state
+- **2026-12-06**：当前开发窗口已加载新版主进程，文档预览和会话产物范围修复已生效。已验证工作区 DOCX，保留预览窗口。本机已安装 LibreOffice，发行包不自带转换器。Excel 按打印布局显示，复杂排版与原软件可能有差异。
+- **2026-12-06**：Markdown 渲染修复在现有开发窗口已生效。未修改文件访问权限。
+- **2026-12-06**：原开发版窗口的前端已恢复。主进程仍为启动时的代码，文件预览范围修复尚待重启生效。未放开任意路径。
+- **2026-12-06**：会话进度条及长会话半高滚动已接入 `integration` 工作区，尚未提交。已确认开发版窗口和 preload 启动正常，实际会话交互待用户体验。
+- **2026-12-06**：两项改动在 `integration` 工作区，尚未提交。验证使用 Vitest 和浏览器预览页，未启动真实 Electron 会话，未消耗 agy 额度。
+- **2026-12-06**：接手时 `integration`（`a00e429`）比 `main`（`4de1a1d`）多一条文档提交，差异仅为 Next steps 第 8 条。两分支均已包含 Git、视觉改版、插件宿主、agy 兼容修复和界面打磨。以下为历史快照。
 - **`main` = `integration`（12-05）**：界面小问题一批（Done so far 第 11 条）已快进合并进两者，未推送。合并后在主目录 `E:\demo-workspace` 带私有插件跑 `npx vitest run`：125 个文件 1436 个测试通过；`npm run typecheck` 退出码 0；`npm run lint` 0 个错误，55 个 prettier 警告全在 git 忽略的 `.superpowers/` 草稿脚本里（`cdp-eval.mjs`、`gallery/*.mjs`、`rename-probe.mjs`），不是产品代码。界面只在预览页看过，没在真 Electron 应用里看过。
 - **分支 `agy-1525-compat`（12-05）**：见 Done so far 第 10 条，worktree 在 `E:\demo-workspace-wt\agy-1525-compat`，已快进合并进 `main`（`de61e18`），未推送。`integration` 还停在 `03afb33`，不含这两处修复。
 - **分支 `plugin-host`（12-04）**：在 `redesign` 之上，插件宿主 Task 1–12 的代码和文档都已提交，未合并、未推送；本仓库自带的插件清单为空，开源构建里只多出设置 › 插件（空状态）、回复悬停工具条和选中文字右键菜单（复制）、文件卡片的 `⋯` 菜单（在文件管理器中显示）。`redesign` 也还没合并进 `main`（见 Next steps 第 4 条），合并顺序见执行记录 Ruling R1。
@@ -145,7 +191,9 @@
 - **Task 12 真机验收做了 8 项里的 5 项**（3、4、5 因额度用完未测），详见 `docs/m1-acceptance.md`。
 
 ## Next steps
-1. **第 2 块（Git，原 M2）——新会话从这里接着做。** 用户 11-27 决定：**按原计划全做**，范围即 M1 计划 Roadmap 的 M2 行和设计书 §2.3、§2.4：
+开发版窗口保留，表格链接和换行已实测。会话产物及文档预览见第 10、11 条，进度条及前两项功能的 Windows 真机验收见第 9、8 条。后续里程碑顺序见第 3 条。
+
+1. **第 2 块（Git，原 M2），已完成并合并。** 用户 11-27 决定：**按原计划全做**，范围即 M1 计划 Roadmap 的 M2 行和设计书 §2.3、§2.4：
    - Worktree：默认关；放 `<repo>/.agy/worktrees/<slug>`；创建前把 `.agy/` 写进 `.git/info/exclude`；从默认分支拉出、跳过 `post-checkout`；按 `.worktreeinclude` 复制被忽略文件；清理规则（有未提交改动先确认、30 天 GC、不删非本应用创建的、Windows 下先处理 NTFS junction 如 `node_modules`）。
    - 右栏 Changes 卡片：`+N -M` 和改动文件列表。
    - Diff 面板：默认对比 `HEAD`（含暂存、未暂存和未跟踪文件），可切到 `origin/<默认分支>`；逐文件看；行号旁 `+` 写行评论，`Ctrl+Enter` 随下条消息一起发。
@@ -195,7 +243,13 @@
 
 6. **agy 1.5.24 兼容（分支 `agy-1525-compat`）收尾**：① （12-05 已完成：快进合并进 `main`，`de61e18`；`integration` 要用上需再合 `main`）；② 用新版 agy 真机看一次 `.env` 写入的卡片是否每次都弹（耗额度，先问用户）；③ 审批卡片对敏感路径隐藏或说明"本会话始终允许"不生效（UI 改动，先出设计稿）；④ 删 worktree 时先删 `node_modules` junction，见 Done so far 第 10 条最后一点。
 7. **界面小问题收尾（分支 `ui-polish`）**：① （12-05 已完成：第 5 项按 B、第 9 项照设计稿实现，并快进合并进 `integration` 和 `main`）；② 用户在 Windows 上用开发版实际看一遍（启动视图、拖放、动效、开关、复制按钮、选中回复、回到底部），开发模式控制台看 `[welcome]` 每步耗时；③ worktree `E:\demo-workspace-wt\ui-polish`（内含私有插件 worktree）和 `E:\demo-workspace-wt\agy-1525-compat` 的内容都已在 `main` 里，可以清理，等用户决定；清理时先单独删各自的 `node_modules` junction（PowerShell `(Get-Item .\node_modules).Delete()`），再 `git worktree remove`，私有插件仓库那个 worktree 也要用它自己的 `git worktree remove`。
-8. **待改进：用户 2026-12-05 新记的两个体验问题（只记录，未动手）**：① 没有应用内预览：文件不能在应用里直接预览，agent 回复里给出的文件链接也点不开；② 问题卡片（agent 向用户提问的选择卡片）只有固定选项，缺少"其他 / 自己输入"一项，用户没法自由填写答案。改之前按 CLAUDE.md 先出设计稿。
+8. **文件预览与问题卡片自由输入（12-06 实现）**：真机走查时，从已有会话的回复和文件列表打开本地文件，检查行定位、扩展与返回。发起真实提问前按项目规则先征得用户同意，验证自填答案即时返回及超过 150 秒后作为后续消息发送。
+
+9. **会话左侧进度条（12-06 实现）**：Windows 开发版中用已有长会话走查不同缩放比例下的半高刻度列表、滚轮、摘要与跳转，切换会话确认书签隔离。若需要发真实提问验证流式回复，先按项目约定征得同意。
+
+10. **会话产物预览**：开发版已重启，后续可从现有会话文件列表验证 scratch 内的文件。用户询问过任意路径开放的考量，尚未选择扩大权限。
+
+11. **文档预览**：已从既有会话内的表格链接打开用户反馈的 Word 文件。Excel、PowerPoint 和 PDF 已用生成的样本验证，后续按实际反馈核对排版。
 
 ## Key files & references
 - `docs/superpowers/plans/2026-11-26-antigravity-desktop-m1.md`：**M1 实施计划，开工从这里读起**。内含 Global Constraints、Review Focus 和全部任务接口。

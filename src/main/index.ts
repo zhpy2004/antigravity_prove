@@ -18,6 +18,7 @@ import { AcpClient } from './agy/acp-client'
 import { HostBridgeServer } from './bridge/bridge-server'
 import { PromptQueue } from './queue'
 import { SessionManager } from './session-manager'
+import { previewFile } from './file-preview'
 import {
   ArchivedSessions,
   OwnSessions,
@@ -386,6 +387,11 @@ async function setPluginEnabled(id: unknown, on: unknown): Promise<void> {
 }
 
 async function dispatch(method: string, args: unknown[]): Promise<unknown> {
+  if (method === 'previewFile') {
+    const [id, path] = args
+    if (typeof id !== 'string') return { kind: 'error', reason: 'denied' }
+    return previewFile(manager?.cwdOf(id), path, { id, home: app.getPath('home') })
+  }
   if (method === 'restartAgent') return restartAgent()
   if (method === 'pickFolder') {
     const r = mainWindow

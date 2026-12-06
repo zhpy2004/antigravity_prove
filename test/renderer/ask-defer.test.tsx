@@ -26,3 +26,41 @@ test('a deferred card says the answer will go out as a new message, and still su
   await userEvent.click(screen.getByRole('button', { name: 'Submit' }))
   expect(api.answerAsk).toHaveBeenCalledWith('s1', 'a1', { 'Red or Blue?': 'Blue' })
 })
+
+test('custom choices preserve drafts and submit only checked, nonblank answers, including after defer', async () => {
+  const user = userEvent.setup()
+  const api = fakeApi()
+  const item = {
+    type: 'ask' as const,
+    id: 'a2',
+    questions: [
+      ...questions,
+      { question: 'Sizes?', multiSelect: true, options: [{ label: 'S' }, { label: 'M' }] }
+    ]
+  }
+  const { rerender } = render(<AskCard item={item} sessionId="s1" api={api} />)
+  const submit = screen.getByRole('button', { name: 'Submit' })
+  const other = screen.getByRole('radio', { name: /Other/ })
+  await user.click(other)
+  const custom = screen.getByRole('textbox', { name: /Red or Blue/ })
+  expect(custom).toHaveFocus()
+  await user.type(custom, '  Green ')
+  await user.click(screen.getByLabelText('Blue'))
+  expect(custom).not.toBeInTheDocument()
+  await user.click(other)
+  expect(screen.getByRole('textbox')).toHaveValue('  Green ')
+  await user.click(screen.getByLabelText('S'))
+  const extra = screen.getByRole('checkbox', { name: /Other/ })
+  await user.click(extra)
+  await user.type(screen.getByRole('textbox', { name: /Sizes/ }), '   ')
+  expect(submit).toBeDisabled()
+  await user.type(screen.getByRole('textbox', { name: /Sizes/ }), 'XL')
+  rerender(<AskCard item={{ ...item, deferred: true }} sessionId="s1" api={api} />)
+  await user.click(submit)
+  const answers = { 'Red or Blue?': 'Green', 'Sizes?': ['S', 'XL'] }
+  expect(api.answerAsk).toHaveBeenCalledWith('s1', 'a2', answers)
+  rerender(<AskCard item={{ ...item, answers }} sessionId="s1" api={api} />)
+  expect(screen.getByText('Green')).toBeInTheDocument()
+  expect(screen.getByText('S, XL')).toBeInTheDocument()
+  expect(screen.queryByRole('textbox')).toBeNull()
+})

@@ -5,6 +5,8 @@ import { folderName } from '../../shared/paths'
 import type { ConfigOption, SessionSummary } from '../../shared/types'
 import { Chat } from './components/Chat'
 import { DiffPane } from './components/diff/DiffPane'
+import { FilePreviewPane } from './components/FilePreviewPane'
+import { FilePreviewContext, type FileTarget } from './file-links'
 import { Composer } from './components/Composer'
 import { PlanBox } from './components/PlanBox'
 import { SessionRail } from './components/SessionRail'
@@ -145,6 +147,35 @@ function Shell({ api, host }: { api: AgyApi; host: HostState }): React.JSX.Eleme
     }
   }, [liveOptions])
   const view = s.activeId ? s.views[s.activeId] : undefined
+  const [preview, setPreview] = useState<{
+    sessionId: string
+    target: FileTarget
+    trigger: HTMLElement
+    seq: number
+  } | null>(null)
+  if (preview && (preview.sessionId !== s.activeId || inSettings)) setPreview(null)
+  const openPreview = useCallback(
+    (target: FileTarget, trigger: HTMLElement): void => {
+      if (!s.activeId) return
+      const sessionId = s.activeId
+      const nested = trigger.closest('.file-preview')
+      setPreview((prev) => ({
+        sessionId,
+        target,
+        trigger: nested && prev ? prev.trigger : trigger,
+        seq: (prev?.seq ?? 0) + 1
+      }))
+    },
+    [s.activeId]
+  )
+  const closePreview = useCallback((): void => {
+    setPreview(null)
+    if (preview) requestAnimationFrame(() => preview.trigger.focus({ preventScroll: true }))
+  }, [preview])
+  const showFiles = (): void => {
+    closePreview()
+    if (!railShown) toggleRail()
+  }
   const worktreeCleaned =
     !!view &&
     (view.worktreeGone === true ||
@@ -155,10 +186,10 @@ function Shell({ api, host }: { api: AgyApi; host: HostState }): React.JSX.Eleme
   })
   const { summary, refresh: refreshChanges } = useGitChanges(api, view, { paneOpen: diff.open })
   const pr = usePr(api, view)
-  const openDiff = useCallback(
-    (focusPath?: string): void => setDiff((d) => ({ open: true, focusPath, seq: d.seq + 1 })),
-    []
-  )
+  const openDiff = useCallback((focusPath?: string): void => {
+    setPreview(null)
+    setDiff((d) => ({ open: true, focusPath, seq: d.seq + 1 }))
+  }, [])
   // "View" on the composer's pending-comments note.
   useEffect(() => {
     const onOpen = (): void => openDiff()
@@ -209,7 +240,8 @@ function Shell({ api, host }: { api: AgyApi; host: HostState }): React.JSX.Eleme
       const k = e.key.toLowerCase()
       if (e.shiftKey && k === 'd') {
         e.preventDefault()
-        setDiff((d) => ({ ...d, open: !d.open, focusPath: undefined }))
+        setPreview(null)
+        setDiff((d) => ({ ...d, open: !!preview || !d.open, focusPath: undefined }))
       } else if (!e.shiftKey && k === 'o') {
         e.preventDefault()
         setMode(nextViewMode)
@@ -225,7 +257,7 @@ function Shell({ api, host }: { api: AgyApi; host: HostState }): React.JSX.Eleme
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [open, activeId, setActive, sidebarOpen, setSidebarOpen, inSettings])
+  }, [open, activeId, setActive, sidebarOpen, setSidebarOpen, inSettings, preview])
 
   return (
     <PluginProvider
@@ -244,8 +276,8 @@ function Shell({ api, host }: { api: AgyApi; host: HostState }): React.JSX.Eleme
           project={!inSettings && view?.cwd ? folderName(view.cwd) : undefined}
           sidebarOpen={sidebarOpen}
           onToggleSidebar={() => setSidebarOpen(!sidebarOpen)}
-          railOpen={railShown}
-          onToggleRail={view && !inSettings ? toggleRail : undefined}
+          railOpen={railShown && !preview}
+          onToggleRail={view && !inSettings ? (preview ? showFiles : toggleRail) : undefined}
           mode={view && !inSettings ? mode : undefined}
           running={!inSettings && view?.running}
           onModeChange={setMode}
@@ -314,14 +346,16 @@ function Shell({ api, host }: { api: AgyApi; host: HostState }): React.JSX.Eleme
               />
             ) : view ? (
               <>
-                <Chat
-                  view={view}
-                  mode={mode}
-                  api={api}
-                  onRestart={() => void s.restart()}
-                  restarting={s.restarting}
-                  worktreeCleaned={worktreeCleaned}
-                />
+                <FilePreviewContext.Provider value={openPreview}>
+                  <Chat
+                    view={view}
+                    mode={mode}
+                    api={api}
+                    onRestart={() => void s.restart()}
+                    restarting={s.restarting}
+                    worktreeCleaned={worktreeCleaned}
+                  />
+                </FilePreviewContext.Provider>
                 <div className="dock">
                   <div className="column">
                     <PlanBox view={view} sessionId={view.sessionId} api={api} />
@@ -384,16 +418,29 @@ function Shell({ api, host }: { api: AgyApi; host: HostState }): React.JSX.Eleme
               branchPrefix={host.settings.git.branchPrefix}
             />
           )}
-          {view && railShown && !inSettings && (
-            <SessionRail
-              view={view}
-              api={api}
-              summary={summary}
-              onOpenDiff={openDiff}
-              pr={pr.state?.pr ?? null}
-              row={rows.find((r) => r.sessionId === view.sessionId)}
-            />
-          )}
+          <FilePreviewContext.Provider value={openPreview}>
+            {view && railShown && !inSettings && (
+              <SessionRail
+                view={view}
+                api={api}
+                summary={summary}
+                onOpenDiff={openDiff}
+                pr={pr.state?.pr ?? null}
+                row={rows.find((r) => r.sessionId === view.sessionId)}
+              />
+            )}
+            {preview && !inSettings && (
+              <FilePreviewPane
+                key={preview.seq}
+                api={api}
+                sessionId={preview.sessionId}
+                target={preview.target}
+                narrow={narrow}
+                onClose={closePreview}
+                onFiles={showFiles}
+              />
+            )}
+          </FilePreviewContext.Provider>
         </div>
       </div>
     </PluginProvider>

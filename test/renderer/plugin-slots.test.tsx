@@ -484,7 +484,7 @@ test('file row menu has reveal and plugin items', async () => {
     </PluginProvider>
   )
   await act(async () => {})
-  const more = screen.getByRole('button', { name: /app\.ts/ })
+  const more = screen.getByRole('button', { name: 'File actions: app.ts' })
   expect(more).toHaveAttribute('aria-haspopup', 'menu')
   await userEvent.click(more)
   const menu = screen.getByRole('menu')
@@ -497,7 +497,7 @@ test('file row menu has reveal and plugin items', async () => {
   await userEvent.click(within(menu).getByRole('menuitem', { name: 'Show in file manager' }))
   expect(api.revealPath).toHaveBeenCalledWith(FILE)
   expect(screen.queryByRole('menu')).toBeNull()
-  await userEvent.click(screen.getByRole('button', { name: /app\.ts/ }))
+  await userEvent.click(more)
   await userEvent.click(screen.getByRole('menuitem', { name: 'Fake file' }))
   expect(fileRun).toHaveBeenCalledWith({ sessionId: 's1', path: FILE })
 })
@@ -511,7 +511,7 @@ test('file row menu without plugins only reveals', async () => {
     </PluginProvider>
   )
   await act(async () => {})
-  await userEvent.click(screen.getByRole('button', { name: /app\.ts/ }))
+  await userEvent.click(screen.getByRole('button', { name: 'File actions: app.ts' }))
   expect(
     within(screen.getByRole('menu'))
       .getAllByRole('menuitem')

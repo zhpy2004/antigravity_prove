@@ -1,26 +1,39 @@
+import { useContext } from 'react'
 import ReactMarkdown, { defaultUrlTransform } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
-import { fileUrlToPath } from '../../../shared/paths'
+import { FilePreviewContext, fileTarget } from '../file-links'
+import { remarkLocalLinks } from '../remark-local-links'
 
-/** Agent text. Links never navigate the app window: http(s) opens externally, file:// shows its local path. */
-export function Markdown({ text }: { text: string }): React.JSX.Element {
+/** Keep local links inside the app and resolve document links relative to their Markdown file. */
+export function Markdown({
+  text,
+  documentPath
+}: {
+  text: string
+  documentPath?: string
+}): React.JSX.Element {
+  const open = useContext(FilePreviewContext)
   return (
     <div className="markdown">
       <ReactMarkdown
-        remarkPlugins={[remarkGfm]}
-        // Keep react-markdown's sanitizer (drops javascript: etc.); additionally allow file:.
-        urlTransform={(url) => (/^file:/i.test(url) ? url : defaultUrlTransform(url))}
+        remarkPlugins={[remarkGfm, remarkLocalLinks]}
+        urlTransform={(url, key) =>
+          key === 'href' && fileTarget(url) ? url : defaultUrlTransform(url)
+        }
         components={{
+          // A document preview must not fetch embedded URLs or read arbitrary local files.
+          ...(documentPath ? { img: ({ alt }: { alt?: string }) => <span>{alt}</span> } : {}),
           a({ href, children }) {
-            const local = href ? fileUrlToPath(href) : null
+            const local = fileTarget(href ?? '', documentPath)
             return (
               <a
-                href={href}
-                title={local ?? href}
+                href={local ? '#' : href}
+                title={local?.path ?? href}
                 className={local ? 'local-link' : undefined}
                 onClick={(e) => {
                   e.preventDefault()
-                  if (href && /^https?:/i.test(href)) window.open(href, '_blank')
+                  if (local) open(local, e.currentTarget)
+                  else if (href && /^https?:/i.test(href)) window.open(href, '_blank')
                 }}
               >
                 {children}

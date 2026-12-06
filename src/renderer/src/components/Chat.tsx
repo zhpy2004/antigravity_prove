@@ -21,6 +21,7 @@ import { findPrUrls, parseActionMarker } from '../../../shared/agent-actions'
 import { useI18n, type Translate } from '../i18n'
 import { Icon } from './Icon'
 import { useSmoothText } from '../smooth-text'
+import { TurnNavigation } from './TurnNavigation'
 
 /** The reducer writes these notices in English; show them in the UI language. */
 function noticeText(text: string, t: Translate, resetAt?: number): string {
@@ -81,14 +82,20 @@ function UserMessage({
     const label =
       action.name === 'commit' ? '/commit' : action.draft ? '/create-pr --draft' : '/create-pr'
     return (
-      <div className="msg user">
+      <div className="msg user turn-anchor" data-prompt={label}>
         <ActionChip label={label} text={text} />
       </div>
     )
   }
+  const prompt =
+    parsed.body.trim() ||
+    parsed.replies[0]?.text ||
+    parsed.blocks[0]?.label ||
+    parsed.comments[0]?.body ||
+    attachments?.[0]?.name
   // The full-width row lets the Copy below the bubble show when the pointer is anywhere near it.
   return (
-    <div className="user-row">
+    <div className="user-row turn-anchor" data-prompt={prompt?.slice(0, 240)}>
       <div className="msg user">
         {parsed.comments.length > 0 && <ReviewCommentCards comments={parsed.comments} />}
         {parsed.blocks.map((b, i) => {
@@ -294,6 +301,12 @@ export function Chat({
   })
   // Set while the button's smooth scroll runs, so its in-between positions don't stop following.
   const jumping = useRef(false)
+  // A short final turn may need space below it to align its prompt with the top of the chat.
+  const reading = useRef<number | null>(null)
+  const releaseTurn = (): void => {
+    reading.current = null
+    if (columnRef.current) columnRef.current.style.minHeight = ''
+  }
   useEffect(() => {
     const el = chatRef.current
     if (!el) return
@@ -301,30 +314,73 @@ export function Chat({
       const gap = el.scrollHeight - el.scrollTop - el.clientHeight
       if (jumping.current && gap > STICK_PX) return
       jumping.current = false
-      stick.current = gap <= STICK_PX
-      setPos({ sid: current.current.sid, away: gap > AWAY_PX, seen: current.current.tail })
+      if (reading.current !== null && gap > STICK_PX && !columnRef.current?.style.minHeight) {
+        releaseTurn()
+      }
+      stick.current = reading.current === null && gap <= STICK_PX
+      const { sid, tail: seen } = current.current
+      const away = gap > AWAY_PX || reading.current !== null
+      // A smooth jump can span hundreds of messages. Only redraw the transcript when the
+      // bottom button changes, not on every frame of the scroll.
+      setPos((prev) =>
+        prev?.sid === sid && prev.away === away && prev.seen === seen ? prev : { sid, away, seen }
+      )
+    }
+    const onScrollEnd = (): void => {
+      if (reading.current !== null && Math.abs(el.scrollTop - reading.current) > 1) {
+        releaseTurn()
+        onScroll()
+      }
     }
     el.addEventListener('scroll', onScroll)
-    return () => el.removeEventListener('scroll', onScroll)
+    el.addEventListener('scrollend', onScrollEnd)
+    return () => {
+      el.removeEventListener('scroll', onScroll)
+      el.removeEventListener('scrollend', onScrollEnd)
+    }
   }, [])
   const away = !!pos && pos.sid === view.sessionId && pos.away
   const unseen = away && pos.seen !== tail
-  useEffect(() => {
-    stick.current = true // another session opens at its end
+  useLayoutEffect(() => {
+    releaseTurn()
+    jumping.current = false
+    stick.current = true
   }, [view.sessionId])
-  useEffect(() => {
-    if (users > seenUsers.current) stick.current = true // the user just sent something
+  useLayoutEffect(() => {
+    if (users > seenUsers.current) {
+      releaseTurn()
+      stick.current = true
+    }
     seenUsers.current = users
   }, [users])
   useEffect(() => {
     if (stick.current) endRef.current?.scrollIntoView?.({ block: 'end' })
-  }, [tail])
+  }, [tail, view.sessionId])
+  const jumpToTurn = (anchor: HTMLElement): void => {
+    const el = chatRef.current
+    const col = columnRef.current
+    if (!el || !col) return
+    jumping.current = false
+    stick.current = false
+    releaseTurn()
+    const top = Math.max(0, anchor.getBoundingClientRect().top - col.getBoundingClientRect().top)
+    reading.current = top
+    if (top >= el.scrollHeight - el.clientHeight - STICK_PX) {
+      const style = getComputedStyle(el)
+      const padding = parseFloat(style.paddingTop) + parseFloat(style.paddingBottom)
+      col.style.minHeight = `${top + el.clientHeight - padding}px`
+    }
+    setPos({ sid: view.sessionId, away: true, seen: tail })
+    const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+    el.scrollTo?.({ top, behavior: reduced ? 'instant' : 'smooth' })
+  }
   const backToBottom = (): void => {
     const el = chatRef.current
     if (!el) return
+    releaseTurn()
     jumping.current = true
     stick.current = true
-    setPos((p) => p && { ...p, seen: tail })
+    setPos(null)
     el.scrollTo?.({ top: el.scrollHeight, behavior: 'smooth' })
   }
   // A reply eased in after its batch arrived grows the page without a new tail: follow that too.
@@ -339,66 +395,77 @@ export function Chat({
   }, [])
 
   return (
-    <div className="chat" role="log" aria-live="polite" ref={chatRef}>
-      <SelectionMenu container={chatRef} sessionId={view.sessionId} />
-      <div className="column" ref={columnRef}>
-        {view.source === 'desktop' && (
-          <div className="notice desktop-note" role="note">
-            {t('desktopNote')}
-          </div>
-        )}
-        {(worktreeCleaned || view.worktreeGone) && (
-          <div className="notice worktree-cleaned-note" role="note">
-            {view.worktreeGone ? t('worktreeCleanedNoLoad') : t('worktreeCleanedBanner')}
-          </div>
-        )}
-        {view.items
-          .filter((item) => mode === 'verbose' || !isHostTool(item))
-          .map((item) => (
-            <Item
-              key={item.id}
-              item={item}
-              mode={mode}
-              sessionId={view.sessionId}
-              api={api}
-              live={view.running && item === last && item.type === 'agent'}
-            />
-          ))}
-        {view.loading && view.items.length === 0 && (
-          <div className="notice" role="status">
-            {t('loadingSession')}
-          </div>
-        )}
-        {view.running && <Working key={view.sessionId} />}
-        {view.exited && (
-          <div className="card exited">
-            <span>{t('agentExited')}</span>
+    <div className="chat-stage">
+      <div className="chat" role="log" aria-live="polite" ref={chatRef}>
+        <SelectionMenu container={chatRef} sessionId={view.sessionId} />
+        <div className="column" ref={columnRef}>
+          {view.source === 'desktop' && (
+            <div className="notice desktop-note" role="note">
+              {t('desktopNote')}
+            </div>
+          )}
+          {(worktreeCleaned || view.worktreeGone) && (
+            <div className="notice worktree-cleaned-note" role="note">
+              {view.worktreeGone ? t('worktreeCleanedNoLoad') : t('worktreeCleanedBanner')}
+            </div>
+          )}
+          {view.items
+            .filter((item) => mode === 'verbose' || !isHostTool(item))
+            .map((item) => (
+              <Item
+                key={item.id}
+                item={item}
+                mode={mode}
+                sessionId={view.sessionId}
+                api={api}
+                live={view.running && item === last && item.type === 'agent'}
+              />
+            ))}
+          {view.loading && view.items.length === 0 && (
+            <div className="notice" role="status">
+              {t('loadingSession')}
+            </div>
+          )}
+          {view.running && <Working key={view.sessionId} />}
+          {view.exited && (
+            <div className="card exited">
+              <span>{t('agentExited')}</span>
+              <button
+                type="button"
+                className="btn primary"
+                disabled={restarting}
+                onClick={() => (onRestart ? onRestart() : void api.restartAgent())}
+              >
+                {restarting ? t('restarting') : t('restart')}
+              </button>
+            </div>
+          )}
+          <div ref={endRef} />
+        </div>
+        {away && (
+          // A zero-height sticky strip at the end of the scroller keeps the button above the input.
+          <div className="to-bottom-dock">
             <button
               type="button"
-              className="btn primary"
-              disabled={restarting}
-              onClick={() => (onRestart ? onRestart() : void api.restartAgent())}
+              className="to-bottom"
+              aria-label={unseen ? t('backToBottomNew') : t('backToBottom')}
+              title={unseen ? t('backToBottomNew') : t('backToBottom')}
+              onClick={backToBottom}
             >
-              {restarting ? t('restarting') : t('restart')}
+              <Icon name="arrowDown" size={16} />
+              {unseen && <span className="to-bottom-dot" aria-hidden="true" />}
             </button>
           </div>
         )}
-        <div ref={endRef} />
       </div>
-      {away && (
-        // A zero-height sticky strip at the end of the scroller keeps the button above the input.
-        <div className="to-bottom-dock">
-          <button
-            type="button"
-            className="to-bottom"
-            aria-label={unseen ? t('backToBottomNew') : t('backToBottom')}
-            title={unseen ? t('backToBottomNew') : t('backToBottom')}
-            onClick={backToBottom}
-          >
-            <Icon name="arrowDown" size={16} />
-            {unseen && <span className="to-bottom-dot" aria-hidden="true" />}
-          </button>
-        </div>
+      {users > 0 && (
+        <TurnNavigation
+          key={view.sessionId}
+          sessionId={view.sessionId}
+          count={users}
+          chatRef={chatRef}
+          onJump={jumpToTurn}
+        />
       )}
     </div>
   )
