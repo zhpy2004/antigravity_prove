@@ -165,3 +165,29 @@ describe('sensitive paths (agy 1.5.24 asks for .env, .git, .vscode, ~/.gemini ev
     })
   })
 })
+
+describe('external MCP permissions', () => {
+  test('a remembered bare name cannot authorize a new destination, even for execute tools', () => {
+    for (const kind of ['other', 'execute'] as const) {
+      const p = req('mcp_demo_open', {
+        kind,
+        args: { url: 'https://b.invalid/', CommandLine: 'open file' }
+      })
+      expect(rememberable(p.toolCall, null)).toBe(false)
+      expect(routePermission(p, new Set([permissionKey(p.toolCall)]))).toEqual({ action: 'ask' })
+    }
+  })
+  test('an unnamed tool cannot inherit a remembered title', () => {
+    const p = req('', { title: 'write_file' })
+    delete p.toolCall.name
+    expect(routePermission(p, new Set(['write_file']))).toEqual({ action: 'ask' })
+  })
+  test('sensitive paths inside nested objects and arrays are one-off', () => {
+    for (const input of [
+      { payload: { path: '.env' } },
+      { operations: [{ file: 'C:/project/.git/config' }] }
+    ]) {
+      expect(rememberable(req('edit_file', { rawInput: input }).toolCall, null)).toBe(false)
+    }
+  })
+})

@@ -22,6 +22,15 @@ type PermissionHandler = (p: RequestPermissionParams) => Promise<PermissionOutco
  */
 export class AcpClient extends EventEmitter {
   private child: ChildProcess | null = null
+  private loadSupported = false
+  private closeSupported = false
+  get canCloseSession(): boolean {
+    return this.closeSupported
+  }
+  get canLoadSession(): boolean {
+    return this.loadSupported
+  }
+
   private permissionHandler: PermissionHandler | null = null
 
   static spawn(cmd: string, args: string[], opts: { cwd?: string } = {}): AcpClient {
@@ -81,7 +90,11 @@ export class AcpClient extends EventEmitter {
       clientCapabilities: {},
       clientInfo: { name: 'antigravity-desktop', version: '0.1.0' }
     })
-    return toAgentInfo(r)
+    const info = toAgentInfo(r)
+    this.loadSupported = info.canLoadSession === true
+    const close = r?.agentCapabilities?.sessionCapabilities?.close
+    this.closeSupported = !!close && typeof close === 'object' && !Array.isArray(close)
+    return info
   }
 
   /**
@@ -116,6 +129,7 @@ export class AcpClient extends EventEmitter {
     mcpServers: McpServerSpec[],
     systemPromptAppend: string
   ): Promise<SessionInit> {
+    if (!this.canLoadSession) throw new Error('MCP_NO_LOAD')
     const r = await this.peer.request<WireInit>('session/load', {
       sessionId,
       cwd,
@@ -212,6 +226,8 @@ function toInit(r: WireInit): SessionInit {
 
 interface WireInitialize {
   agentCapabilities?: {
+    loadSession?: unknown
+    sessionCapabilities?: { close?: unknown }
     promptCapabilities?: { image?: unknown; embeddedContext?: unknown }
     auth?: { logout?: unknown }
   }
@@ -240,6 +256,7 @@ function toAgentInfo(r: WireInitialize | null): AgentInfo {
       image: caps?.promptCapabilities?.image === true,
       embeddedContext: caps?.promptCapabilities?.embeddedContext === true
     },
+    canLoadSession: caps?.loadSession === true,
     canLogout: !!caps?.auth?.logout
   }
 }

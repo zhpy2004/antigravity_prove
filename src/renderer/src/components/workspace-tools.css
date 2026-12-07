@@ -1,0 +1,433 @@
+.workspace-tools {
+  position: relative;
+  min-width: 340px;
+  max-width: calc(100% - 260px);
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--bg);
+  color: var(--text);
+  border-left: 1px solid var(--border);
+  font-size: 13px;
+}
+.workspace-tools.tools-large {
+  position: fixed;
+  inset: var(--titlebar-h) 0 0;
+  z-index: 12;
+  width: auto !important;
+  max-width: none;
+}
+.tools-grip {
+  position: absolute;
+  left: -3px;
+  top: 0;
+  bottom: 0;
+  width: 6px;
+  cursor: ew-resize;
+  touch-action: none;
+  z-index: 3;
+}
+.tools-grip:hover,
+.tools-grip:focus-visible {
+  background: var(--accent);
+}
+.tools-large .tools-grip {
+  display: none;
+}
+.tools-bar,
+.tools-tabs,
+.tools-tab {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+.tools-bar {
+  position: relative;
+  background: var(--surface);
+  height: 43px;
+  flex: none;
+  border-bottom: 1px solid var(--border);
+  padding-right: 8px;
+  z-index: 4;
+}
+.tools-tabs {
+  max-width: calc(100% - 76px);
+  overflow-x: auto;
+  scrollbar-width: none;
+  height: 100%;
+}
+.tools-tab {
+  padding: 0 6px 0 10px;
+  gap: 3px;
+  height: 100%;
+  flex: none;
+  border-bottom: 2px solid transparent;
+}
+.tools-tab.current {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+.tools-bar button,
+.taskboard button,
+.editor-actions button,
+.work-panel button {
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  border-radius: 6px;
+  cursor: pointer;
+  padding: 5px 8px;
+}
+.tools-bar button:hover,
+.taskboard button:hover,
+.work-panel button:hover,
+.editor-actions button:hover {
+  color: var(--text);
+  background: var(--hover);
+}
+.tools-bar button[role='tab'] {
+  max-width: 142px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding-inline: 3px;
+}
+.tools-bar button[aria-selected='true'] {
+  color: var(--text);
+}
+.tools-bar .tools-x {
+  font-size: 15px;
+  line-height: 1;
+  padding: 4px 6px;
+}
+.tools-bar .tools-more {
+  margin-left: auto;
+  letter-spacing: 2px;
+}
+.tools-bar .tools-add,
+.tools-bar .tools-more,
+.taskboard .task-more {
+  font-size: 16px;
+  line-height: 18px;
+  min-width: 32px;
+}
+.tools-menu,
+.taskboard .task-actions {
+  position: absolute;
+  background: var(--bg);
+  color: var(--text);
+  border: 1px solid var(--border-strong);
+  box-shadow: 0 8px 26px #0003;
+  border-radius: 10px;
+  padding: 5px;
+  z-index: 5;
+}
+.tools-menu {
+  top: 39px;
+  right: 10px;
+  min-width: 172px;
+  max-height: calc(100vh - 116px);
+  overflow: auto;
+}
+.tools-menu.add {
+  right: 40px;
+}
+.tools-menu button,
+.taskboard .task-actions button {
+  display: block;
+  width: 100%;
+  text-align: left;
+  color: var(--text);
+  padding: 7px 12px;
+}
+.tools-content {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  flex: 1;
+  overflow: hidden;
+}
+.tools-content > .dev-pane,
+.tools-content > .file-preview,
+.tools-content > .diff-pane {
+  min-height: 0;
+  min-width: 0;
+  flex: 1;
+  max-height: none;
+  width: 100% !important;
+  border: none;
+}
+.tools-content .diff-resize {
+  display: none;
+}
+.workspace:has(.workspace-tools .file-preview.full) > .main,
+.workspace:has(.workspace-tools .file-preview.full) > .sidebar {
+  display: none;
+}
+.workspace-tools:has(.file-preview.full) {
+  width: 100% !important;
+  max-width: none;
+}
+.tools-content .dev-xterm {
+  padding: 14px 6px 6px 12px;
+}
+.tools-error {
+  font-size: 12px;
+  color: var(--danger);
+  padding: 8px 15px;
+}
+.tools-editor {
+  font:
+    13px/1.65 Consolas,
+    monospace;
+  tab-size: 2;
+  flex: 1;
+  min-height: 0;
+  background: var(--bg);
+  color: var(--text);
+  resize: none;
+  border: 0;
+  white-space: pre;
+  overflow: auto;
+  padding: 12px 16px;
+}
+.editor-actions label,
+.work-panel label:has(input[type='checkbox']) {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.work-panel {
+  padding: 16px 20px;
+  line-height: 1.6;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+.work-panel h3 {
+  font-size: 15px;
+  font-weight: 600;
+  margin: 0 0 15px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.work-panel p,
+.task-empty {
+  color: var(--muted);
+  white-space: pre-wrap;
+}
+.work-panel .in_progress,
+.work-panel .completed span {
+  color: var(--accent);
+}
+.work-panel section {
+  margin-top: 15px;
+  padding: 14px 0;
+  border-top: 1px solid var(--border);
+}
+.work-panel label,
+.work-panel details {
+  display: block;
+  margin: 10px 0;
+}
+.work-panel summary {
+  cursor: pointer;
+}
+.work-panel input:not([type='checkbox']),
+.work-panel textarea,
+.work-panel select {
+  display: block;
+  width: 100%;
+  border-radius: 7px;
+  padding: 7px 9px;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  font: inherit;
+  margin: 6px 0;
+  resize: vertical;
+}
+.work-panel select option {
+  background: var(--bg);
+}
+.work-panel button,
+.editor-actions button {
+  color: var(--accent);
+  background: var(--accent-soft);
+  margin: 3px 5px 3px 0;
+}
+.work-panel button.primary {
+  color: var(--accent-text);
+  background: var(--accent-strong);
+}
+.work-panel button:disabled,
+.editor-actions button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.workspace-tools :focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.workspace-tools input[type='checkbox'] {
+  accent-color: var(--accent);
+}
+@media (max-width: 1120px) {
+  .workspace:has(> .workspace-tools) > .sidebar {
+    display: none;
+  }
+}
+@media (max-width: 760px) {
+  .workspace-tools {
+    position: fixed;
+    inset: var(--titlebar-h) 0 0;
+    width: auto !important;
+    min-width: 0;
+    max-width: none;
+    z-index: 10;
+  }
+  .tools-grip {
+    display: none;
+  }
+}
+.taskboard {
+  font-size: 13px;
+  padding: 12px 14px;
+  overflow: auto;
+  min-height: 0;
+}
+.taskboard details {
+  border-radius: 7px;
+}
+.taskboard summary {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  min-height: 43px;
+  padding: 0 12px;
+  list-style: none;
+  cursor: pointer;
+  border-radius: 7px;
+}
+.taskboard summary:hover,
+.taskboard details[open] {
+  background: var(--hover, #ffffff08);
+}
+.taskboard .task-state {
+  width: 12px;
+  text-align: center;
+  flex: none;
+  color: var(--muted);
+  font:
+    13px 'Segoe UI Symbol',
+    sans-serif;
+}
+.taskboard .task-running:before {
+  content: '';
+  display: block;
+  width: 7px;
+  height: 7px;
+  margin: auto;
+  border-radius: 50%;
+  background: var(--ok, #50d8ae);
+}
+.taskboard .task-name {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.taskboard .task-ended .task-name,
+.taskboard time {
+  color: var(--muted);
+}
+.taskboard time {
+  font:
+    12px 'Segoe UI',
+    sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+.taskboard .task-body {
+  padding: 0 6px 10px 35px;
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+}
+.taskboard .task-body pre {
+  flex: 1;
+  min-width: 0;
+  font:
+    12px/1.65 Consolas,
+    monospace;
+  color: var(--muted);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 190px;
+  overflow: auto;
+  margin: 0;
+  padding: 3px 0;
+}
+.taskboard .task-actions {
+  position: absolute;
+  right: 6px;
+  top: 27px;
+  z-index: 2;
+  background: var(--panel, #211f32);
+  border: 1px solid var(--border, var(--line));
+  box-shadow: 0 8px 20px #0003;
+  border-radius: 8px;
+  padding: 4px;
+}
+.taskboard .task-actions button {
+  display: block;
+  text-align: left;
+  width: 100%;
+}
+.taskboard .task-actions {
+  background: var(--bg);
+}
+.taskboard .task-body pre.dev-log {
+  height: auto;
+  max-height: 180px;
+  border: 0;
+}
+.taskboard .task-state.failed {
+  color: var(--danger);
+}
+.taskboard .task-body .task-more {
+  line-height: 16px;
+  letter-spacing: 1px;
+}
+.task-empty {
+  margin: 12px;
+}
+.capture-editor canvas {
+  display: block;
+  max-width: 100%;
+  cursor: crosshair;
+  touch-action: none;
+  margin: auto;
+}
+
+.workspace:has(> .workspace-tools) .main .composer-bar {
+  flex-wrap: wrap;
+}
+.workspace:has(> .workspace-tools) .main .composer-bar .pill {
+  min-width: 0;
+  max-width: min(210px, 100%);
+}
+.tools-content .dev-popup {
+  right: 8px;
+  top: 6px;
+  bottom: auto;
+  flex-direction: column;
+  align-items: stretch;
+  min-width: 128px;
+}
+.tools-content .dev-popup button {
+  justify-content: flex-start;
+}

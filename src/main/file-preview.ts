@@ -1,3 +1,5 @@
+import { randomUUID, createHash } from 'node:crypto'
+import { unlink, rename } from 'node:fs/promises'
 import type { Stats } from 'node:fs'
 import { open, readdir, realpath, stat } from 'node:fs/promises'
 import { dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path'
@@ -180,5 +182,84 @@ export async function previewFile(
     }
   } catch {
     return { kind: 'error', reason: 'unavailable' }
+  }
+}
+
+// Serialize saves in the host. Never overwrite a concurrently edited revision.
+const writing = new Set<string>()
+export async function editText(
+  cwd: string,
+  path: string,
+  save?: { revision: string; text: string }
+): Promise<import('../shared/dev-workspace').EditorFile> {
+  const checked = await checkPath(cwd, path)
+  if (
+    checked.kind !== 'file' ||
+    checked.info.nlink !== 1 ||
+    checked.info.size > 1048576 ||
+    /(?:^|[\\/])(?:\.mcp\.json|\.claude|\.agy|\.agents|\.vscode|\.github|\.git|\.gemini|\.env(?:\..*)?)(?:[\\/]|$)/i.test(
+      checked.path
+    ) ||
+    /:[^\\/]/.test(checked.path.slice(2))
+  )
+    throw Error('DEV_READONLY')
+  const file = checked.path
+  const read = async (): Promise<Buffer> => {
+    const h = await open(file, 'r')
+    try {
+      const st = await h.stat()
+      if (
+        !st.isFile() ||
+        st.ino !== checked.info.ino ||
+        st.dev !== checked.info.dev ||
+        st.nlink !== 1 ||
+        st.size > 1048576 ||
+        (await realpath(file)) !== file
+      )
+        throw Error('DEV_CONFLICT')
+      const bytes = Buffer.alloc(st.size)
+      if ((await h.read(bytes, 0, bytes.length, 0)).bytesRead !== st.size || bytes.includes(0))
+        throw Error('DEV_READONLY')
+      return bytes
+    } finally {
+      await h.close()
+    }
+  }
+  const hash = (bytes: Buffer): string => createHash('sha256').update(bytes).digest('hex')
+  const bytes = await read()
+  const original = new TextDecoder('utf8', { fatal: true }).decode(bytes)
+  if (!save) return { path: file, text: original, revision: hash(bytes) }
+  if (
+    typeof save.text !== 'string' ||
+    save.text.includes('\0') ||
+    Buffer.byteLength(save.text) > 1048576 ||
+    hash(bytes) !== save.revision ||
+    writing.has(file)
+  )
+    throw Error('DEV_CONFLICT')
+  const text = original.includes('\r\n') ? save.text.replace(/\r?\n/g, '\r\n') : save.text
+  const data = Buffer.from(
+    (bytes.subarray(0, 3).toString('hex') === 'efbbbf' ? '\ufeff' : '') + text
+  )
+  if (data.length > 1048576) throw Error('DEV_READONLY')
+  const temp = join(dirname(file), '.agy-edit-' + randomUUID())
+  writing.add(file)
+  let created = false
+  try {
+    const h = await open(temp, 'wx', checked.info.mode)
+    created = true
+    try {
+      await h.writeFile(data)
+      await h.sync()
+    } finally {
+      await h.close()
+    }
+    if (hash(await read()) !== save.revision) throw Error('DEV_CONFLICT')
+    await rename(temp, file)
+    created = false
+    return { path: file, text, revision: hash(data) }
+  } finally {
+    writing.delete(file)
+    if (created) await unlink(temp).catch(() => {})
   }
 }

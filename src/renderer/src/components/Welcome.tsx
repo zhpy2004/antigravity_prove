@@ -618,7 +618,7 @@ export function Welcome({
                     ? [
                         {
                           id: 'skills',
-                          label: t('skills'),
+                          label: t('desktopFeatures'),
                           toggles: true,
                           options: skills.features.map((f) => ({
                             value: f.key,

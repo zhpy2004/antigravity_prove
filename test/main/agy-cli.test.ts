@@ -1,5 +1,6 @@
 import { EventEmitter } from 'node:events'
-import { readFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { resolve } from 'node:path'
 import { AgyCli } from '../../src/main/agy/agy-cli'
 import type { AgyCliCommand } from '../../src/shared/agy-cli-data'
@@ -207,4 +208,88 @@ test('changelog runs `agy changelog` and returns its text', async () => {
   expect(procs[0].args).toEqual(['changelog'])
   procs[0].finish('· line one\n· line two\n')
   expect(await run).toBe('· line one\n· line two\n')
+})
+
+test('MCP inventory uses list and strips the command column before caching', async () => {
+  const cli = make()
+  const p = cli.run('mcp')
+  procs[0].finish(
+    'NAME  TYPE  STATUS  COMMAND/URL\r\nlocal  stdio  disabled  cmd --key SECRET\r\nremote  http  enabled  https://example.invalid/?token=SECRET\r\n'
+  )
+  expect(procs[0].args).toEqual(['mcp', 'list'])
+  expect(await p).toMatchObject({
+    ok: true,
+    text: '',
+    data: [
+      { name: 'local', type: 'stdio', enabled: false },
+      { name: 'remote', type: 'http', enabled: true }
+    ]
+  })
+  expect(JSON.stringify(await cli.run('mcp'))).not.toContain('SECRET')
+  const empty = cli.run('mcp', { force: true })
+  procs[1].finish('No MCP servers configured.\n')
+  expect(await empty).toMatchObject({ ok: true, data: [] })
+})
+
+test('plugin inventory only keeps display fields', async () => {
+  const cli = make()
+  const p = cli.run('plugins')
+  procs[0].finish(
+    '[{"name":"demo","enabled":false,"version":"1.0","path":"SECRET","other":"SECRET"}]'
+  )
+  expect(procs[0].args).toEqual(['plugin', 'list', '--json'])
+  expect(await p).toMatchObject({
+    ok: true,
+    data: [{ name: 'demo', enabled: false, version: '1.0' }],
+    text: ''
+  })
+  expect(JSON.stringify(await p)).not.toContain('SECRET')
+})
+
+test.each(['mcp', 'plugins'] as const)(
+  'never exposes %s output on failure or unknown format',
+  async (cmd) => {
+    const cli = make()
+    for (const code of [0, 1, 2]) {
+      const p = cli.run(cmd)
+      procs.at(-1)!.finish('SECRET', code)
+      expect(await p).toMatchObject({ ok: false, text: '' })
+    }
+  }
+)
+
+test('MCP workspace inventory runs in the target directory without polluting global cache', async () => {
+  const cli = make()
+  const global = cli.run('mcp')
+  const local = cli.workspaceMcpNames('C:/other')
+  expect(procs[1].opts.cwd).toBe('C:/other')
+  expect(procs[1].args).toEqual(['mcp', 'list'])
+  procs[1].finish('NAME  TYPE  STATUS  COMMAND/URL\nlocal  stdio  enabled  cmd --key SECRET\n')
+  procs[0].finish('No MCP servers configured.\n')
+  await global
+  expect(await local).toEqual(['local'])
+  expect(await cli.run('mcp')).toMatchObject({ data: [] })
+})
+
+test('workspace keys supplement empty CLI results without disclosing config values or crossing projects', async () => {
+  const root = mkdtempSync(resolve(tmpdir(), 'mcp-names-'))
+  const cli = make()
+  const read = (cwd: string) => {
+    const query = cli.workspaceMcpNames(cwd)
+    procs.at(-1)!.finish('No MCP servers configured.\n')
+    return query
+  }
+  try {
+    mkdirSync(resolve(root, '.agents'))
+    const path = resolve(root, '.agents', 'mcp_config.json')
+    writeFileSync(path, '\uFEFF{"mcpServers":{"DO-CS":{"command":"fake","env":{"KEY":"SECRET"}}}}')
+    expect(await read(root)).toEqual(['DO-CS'])
+    expect(await read(resolve(root, 'other'))).toEqual([])
+    for (const text of ['SECRET{', '{"mcpServers":[]}', ' '.repeat(1024 * 1024 + 1)]) {
+      writeFileSync(path, text)
+      await expect(read(root)).rejects.toThrow(/^MCP_LIST$/)
+    }
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
 })

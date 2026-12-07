@@ -84,3 +84,23 @@ test('groupStatus picks the tightest bucket', () => {
   expect(groupStatus(usage.groups[0])).toEqual({ remaining: 0, resetAt: '2026-12-03T10:47:47Z' })
   expect(groupStatus(usage.groups[1])).toEqual({ remaining: 1, resetAt: null })
 })
+
+test('skill records preserve every entry and its metadata even when descriptions contain blank lines', () => {
+  const f = fx('skills.json')
+  const skills = parseSkills(f.response, f.command.data)
+  expect(skills.map((s) => s.name)).toEqual(
+    f.command.data.skills.map((s: { name: string }) => s.name)
+  )
+  expect(skills[0]).toMatchObject({
+    builtin: false,
+    modelInvocable: true,
+    path: f.command.data.skills[0].path
+  })
+  expect(skills.at(-1)).toMatchObject({ builtin: true, modelInvocable: false })
+  expect(parseSkills('stale', { skills: [] })).toEqual([])
+  expect(parseSkills(f.response)).toHaveLength(8)
+  expect(parseSkills('one\tfirst\r\ncontinued\r\n\r\ntwo\tsecond')).toEqual([
+    { name: 'one', description: 'first\ncontinued' },
+    { name: 'two', description: 'second' }
+  ])
+})

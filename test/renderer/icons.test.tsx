@@ -93,7 +93,7 @@ test('settings nav items carry icons', async () => {
     account: 'user',
     usage: 'gauge',
     agy: 'lock',
-    plugins: 'puzzle',
+    extensions: 'puzzle',
     about: 'info'
   }
   for (const tab of tabs) {

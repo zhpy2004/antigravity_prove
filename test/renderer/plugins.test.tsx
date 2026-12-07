@@ -91,6 +91,7 @@ function renderProvider(
 
 async function openPluginsSettings(): Promise<void> {
   await userEvent.click(screen.getByRole('button', { name: 'Settings' }))
+  await userEvent.click(screen.getByRole('tab', { name: 'Extensions' }))
   await userEvent.click(screen.getByRole('tab', { name: 'Plugins' }))
 }
 
@@ -110,7 +111,7 @@ test('settings shows empty state without plugins', async () => {
   expect(screen.queryByRole('switch')).toBeNull()
 })
 
-test('the Plugins section sits between agy settings and About', async () => {
+test('the Extensions section sits between agy settings and About', async () => {
   render(<App api={fakeApi()} />)
   await userEvent.click(screen.getByRole('button', { name: 'Settings' }))
   const tabs = within(screen.getByRole('tablist', { name: 'Settings' })).getAllByRole('tab')
@@ -119,7 +120,7 @@ test('the Plugins section sits between agy settings and About', async () => {
     'Account',
     'Usage',
     'agy settings',
-    'Plugins',
+    'Extensions',
     'About'
   ])
 })

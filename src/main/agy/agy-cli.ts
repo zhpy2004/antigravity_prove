@@ -1,8 +1,10 @@
+import { lstat, open } from 'node:fs/promises'
+import { join } from 'node:path'
 import { spawn as nodeSpawn } from 'node:child_process'
-import type { AgyCliCommand, AgyCliResult } from '../../shared/agy-cli-data'
+import type { AgyCliCommand, AgyCliResult, McpInfo, AgyPluginInfo } from '../../shared/agy-cli-data'
 
 /**
- * Runs agy's read-only slash commands: `agy -p "/<cmd>" --output-format json`. Per agy's
+ * Lists MCP servers and plugins directly. Other read-only commands use `agy -p "/<cmd>" --output-format json`. Per agy's
  * changelog these answer "without starting an agent turn, spending quota". Each takes ~8 s
  * (measured 2026-11-27), so results are cached and at most 4 run at once.
  *
@@ -27,7 +29,9 @@ const TTL: Record<AgyCliCommand, number> = {
   config: 600_000,
   permissions: 600_000,
   hooks: 600_000,
-  skills: 600_000
+  skills: 600_000,
+  mcp: 60_000,
+  plugins: 60_000
 }
 const CHANGELOG_TTL = 600_000
 /** agy prints this (then a login URL, then waits 60 s) when it has no credential. */
@@ -62,7 +66,13 @@ export class AgyCli {
     // A call for a command already running shares that run, forced or not.
     const running = this.inflight.get(cmd)
     if (running) return running
-    const p = this.slot(() => this.exec(['-p', `/${cmd}`, '--output-format', 'json']))
+    const args =
+      cmd === 'mcp'
+        ? ['mcp', 'list']
+        : cmd === 'plugins'
+          ? ['plugin', 'list', '--json']
+          : ['-p', '/' + cmd, '--output-format', 'json']
+    const p = this.slot(() => this.exec(args))
       .then((raw) => {
         const result = this.interpret(cmd, raw)
         if (result.ok) this.cache.set(cmd, result)
@@ -101,7 +111,15 @@ export class AgyCli {
     )
   }
 
-  private exec(args: string[]): Promise<RawRun> {
+  /** Project inventory must neither reuse nor populate the application-wide cache. */
+  async workspaceMcpNames(cwd: string): Promise<string[]> {
+    const raw = await this.slot(() => this.exec(['mcp', 'list'], cwd))
+    const list = this.interpret('mcp', raw)
+    if (!list.ok || !Array.isArray(list.data)) throw new Error('MCP_LIST')
+    return [...list.data.map((s) => s.name), ...(await workspaceConfigNames(cwd))]
+  }
+
+  private exec(args: string[], cwd = this.o.cwd): Promise<RawRun> {
     return new Promise((resolve) => {
       let out = ''
       let done = false
@@ -111,7 +129,7 @@ export class AgyCli {
         clearTimeout(timer)
         resolve(r)
       }
-      const child = this.spawnFn(this.o.agyPath, args, { cwd: this.o.cwd, windowsHide: true })
+      const child = this.spawnFn(this.o.agyPath, args, { cwd, windowsHide: true })
       const timer = setTimeout(() => {
         finish({ out, code: null, timedOut: true })
         child.kill()
@@ -150,6 +168,13 @@ export class AgyCli {
       text,
       fetchedAt
     })
+    if (command === 'mcp' || command === 'plugins') {
+      // Even a partial or failed listing may contain credentials in commands or URLs.
+      if (raw.timedOut) return fail('timeout', '')
+      if (raw.code !== 0 || raw.loggedOut) return fail('failed', '')
+      const data = command === 'mcp' ? parseMcpList(raw.out) : parsePluginList(raw.out)
+      return data ? { ok: true, command, data, text: '', fetchedAt } : fail('unparsed', '')
+    }
     if (raw.loggedOut) return fail('logged-out', 'Authentication required')
     if (raw.timedOut) return fail('timeout', raw.out.trim())
     if (raw.code === 2) return fail('no-account-quota', raw.out.trim())
@@ -174,4 +199,95 @@ export class AgyCli {
     }
     return fail(raw.code === 0 ? 'unparsed' : 'failed', raw.out.trim())
   }
+}
+
+// agy 1.5.25 can report an empty list even with a workspace declaration. Read only
+// the server keys for collision checks. Never forward project commands, URLs or credentials.
+async function workspaceConfigNames(cwd: string): Promise<string[]> {
+  const dir = join(cwd, '.agents')
+  const file = join(dir, 'mcp_config.json')
+  const limit = 1024 * 1024
+  try {
+    const parent = await lstat(dir)
+    if (!parent.isDirectory() || parent.isSymbolicLink()) throw new Error()
+    const meta = await lstat(file)
+    if (!meta.isFile() || meta.isSymbolicLink() || meta.size > limit) throw new Error()
+    const handle = await open(file, 'r')
+    try {
+      const bytes = Buffer.alloc(meta.size + 1)
+      const { bytesRead } = await handle.read(bytes, 0, bytes.length, 0)
+      if (bytesRead !== meta.size) throw new Error()
+      const data = JSON.parse(bytes.toString('utf8', 0, bytesRead).replace(/^\uFEFF/, ''))
+      if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error()
+      if (!Object.hasOwn(data, 'mcpServers') && !Object.keys(data).length) return []
+      const servers = data.mcpServers
+      if (!servers || typeof servers !== 'object' || Array.isArray(servers)) throw new Error()
+      return Object.keys(servers)
+    } finally {
+      await handle.close()
+    }
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === 'ENOENT') return []
+    // JSON parse errors can contain fragments of the user's configuration.
+    // eslint-disable-next-line preserve-caught-error -- never propagate raw workspace data
+    throw new Error('MCP_LIST')
+  }
+}
+
+function parseMcpList(text: string): McpInfo[] | null {
+  if (text.trim() === 'No MCP servers configured.') return []
+  const [header, ...rows] = text.trim().split(/\r?\n/)
+  if (!/^NAME\s+TYPE\s+STATUS\s+COMMAND\/URL$/.test(header) || !rows.length) return null
+  const result: McpInfo[] = []
+  for (const row of rows) {
+    const match = /^(\S+)\s+(stdio|http|sse)\s+(enabled|disabled)(?:\s|$)/.exec(row)
+    if (!match) return null
+    result.push({ name: match[1], type: match[2], enabled: match[3] === 'enabled' })
+  }
+  return result
+}
+
+function parsePluginList(text: string): AgyPluginInfo[] | null {
+  let data: unknown
+  try {
+    data = JSON.parse(text)
+  } catch {
+    return null
+  }
+  if (!Array.isArray(data)) return null
+  const result: AgyPluginInfo[] = []
+  for (const item of data) {
+    if (
+      !item ||
+      typeof item.name !== 'string' ||
+      !item.name.trim() ||
+      typeof item.enabled !== 'boolean'
+    )
+      return null
+    result.push({
+      name: item.name,
+      enabled: item.enabled,
+      ...(typeof item.source === 'string' && { source: item.source }),
+      ...Object.fromEntries(
+        ['skills', 'mcpServers', 'hooks', 'agents', 'rules'].flatMap((key) => {
+          const items = item[key]
+          return Array.isArray(items)
+            ? [
+                [
+                  key,
+                  items
+                    .filter(
+                      (x) => typeof x === 'string' && /^[\p{L}\p{M}\p{N}_.-]{1,128}$/u.test(x)
+                    )
+                    .slice(0, 200)
+                ]
+              ]
+            : []
+        })
+      ),
+      ...(typeof item.version === 'string' && { version: item.version }),
+      ...(typeof item.description === 'string' && { description: item.description })
+    })
+  }
+  return result
 }

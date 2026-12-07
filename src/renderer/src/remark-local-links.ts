@@ -54,3 +54,29 @@ export function remarkLocalLinks() {
     visit(tree.children)
   }
 }
+
+/** Only complete standalone tags become widgets. Never interpret examples inside code. */
+export function remarkAgentEmbeds() {
+  return (tree: Root, file: { value: unknown }): void => {
+    if (typeof file.value !== 'string') return
+    for (const [index, node] of tree.children.entries()) {
+      if ((node.type !== 'html' && node.type !== 'paragraph') || !node.position) continue
+      const raw = file.value.slice(node.position.start.offset, node.position.end.offset).trim()
+      const match =
+        /^<agent-embed\s+src=(["'])(file:\/\/\/[^"'<>\r\n]+\.html?)\1\s*(?:\/>|>\s*<\/agent-embed>)$/i.exec(
+          raw
+        )
+      if (match)
+        tree.children[index] = {
+          type: 'paragraph',
+          children: [
+            {
+              type: 'link',
+              url: 'agy-embed:' + match[2],
+              children: [{ type: 'text', value: 'HTML' }]
+            }
+          ]
+        }
+    }
+  }
+}

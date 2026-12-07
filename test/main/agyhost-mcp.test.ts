@@ -92,7 +92,7 @@ test('ask_choices returns the answers JSON from the host', async () => {
 })
 
 test('unknown method → -32601 and the process keeps running', async () => {
-  const r = await rpc('server/discover', {})
+  const r = await rpc('not/a/method', {})
   expect(r.error.code).toBe(-32601)
   const again = await rpc('tools/list', {})
   expect(again.result.tools).toHaveLength(3)
@@ -227,4 +227,22 @@ describe('extra tools from AGY_HOST_EXTRA_TOOLS', () => {
 
 test('script never uses fetch (undici headersTimeout would cut long asks)', () => {
   expect(readFileSync(SCRIPT, 'utf8')).not.toContain('fetch(')
+})
+
+test('legacy negotiation never echoes arbitrary versions and modern discovery is explicit', async () => {
+  const init = await rpc('initialize', { protocolVersion: '2099-01-01' })
+  expect(init.result.protocolVersion).toBe('2025-11-25')
+  const key = 'io.modelcontextprotocol/protocolVersion'
+  const result = await rpc('server/discover', { _meta: { [key]: '2026-07-28' } })
+  expect(result.result).toMatchObject({
+    resultType: 'complete',
+    cacheScope: 'private',
+    ttlMs: 0,
+    capabilities: { tools: {} }
+  })
+  expect(result.result.supportedVersions).toContain('2026-07-28')
+  expect((await rpc('tools/list', { _meta: { [key]: '2026-07-28' } })).result.resultType).toBe(
+    'complete'
+  )
+  expect((await rpc('server/discover', { _meta: { [key]: '2099-01-01' } })).error.code).toBe(-32022)
 })

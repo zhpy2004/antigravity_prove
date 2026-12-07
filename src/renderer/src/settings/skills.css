@@ -1,0 +1,41 @@
+.skill-library section + section,
+.skill-system {
+  margin-top: 20px;
+}
+.skill-library h3,
+.extensions .skill-system > summary {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--muted);
+  margin: 0 0 8px;
+}
+.extensions .skill-system > summary {
+  justify-content: space-between;
+  padding: 10px 4px;
+}
+.skill-library .ext-details {
+  border-left: 2px solid var(--accent);
+  padding: 0 14px 0 27px;
+  margin: 0 0 15px 33px;
+}
+.skill-library .ext-details code {
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.skill-library summary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+@media (max-width: 1000px) {
+  .skill-library .ext-details {
+    margin-left: 17px;
+    padding-left: 13px;
+  }
+}
+
+.skill-library .ext-copy p {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}

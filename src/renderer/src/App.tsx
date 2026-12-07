@@ -11,6 +11,10 @@ import { Composer } from './components/Composer'
 import { PlanBox } from './components/PlanBox'
 import { SessionRail } from './components/SessionRail'
 import { Sidebar } from './components/Sidebar'
+import { DevButtons } from './components/DevPanels'
+import { WorkspaceTools } from './components/WorkspaceTools'
+import { closeDraft } from './components/editor-drafts'
+import { useDevDock } from './components/dev-dock'
 import { TitleBar } from './components/TitleBar'
 import { Welcome } from './components/Welcome'
 import { nextViewMode, useSessions, type ViewMode } from './store'
@@ -69,7 +73,7 @@ export default function App({ api = window.agy }: { api?: AgyApi }): React.JSX.E
 }
 
 function Shell({ api, host }: { api: AgyApi; host: HostState }): React.JSX.Element {
-  const { t } = useI18n()
+  const { t, lang } = useI18n()
   const s = useSessions(api)
   const [mode, setMode] = useState<ViewMode>('normal')
   const [page, setPage] = useState<'chat' | 'settings'>('chat')
@@ -148,54 +152,52 @@ function Shell({ api, host }: { api: AgyApi; host: HostState }): React.JSX.Eleme
   }, [liveOptions])
   const view = s.activeId ? s.views[s.activeId] : undefined
   const activeRow = view ? rows.find((r) => r.sessionId === view.sessionId) : undefined
-  const [preview, setPreview] = useState<{
-    sessionId: string
-    target: FileTarget
-    trigger: HTMLElement
-    seq: number
-  } | null>(null)
-  if (preview && (preview.sessionId !== s.activeId || inSettings)) setPreview(null)
-  const openPreview = useCallback(
-    (target: FileTarget, trigger: HTMLElement): void => {
-      if (!s.activeId) return
-      const sessionId = s.activeId
-      const nested = trigger.closest('.file-preview')
-      setPreview((prev) => ({
-        sessionId,
-        target,
-        trigger: nested && prev ? prev.trigger : trigger,
-        seq: (prev?.seq ?? 0) + 1
-      }))
-    },
-    [s.activeId]
-  )
-  const closePreview = useCallback((): void => {
-    setPreview(null)
-    if (preview) requestAnimationFrame(() => preview.trigger.focus({ preventScroll: true }))
-  }, [preview])
-  const showFiles = (): void => {
-    closePreview()
-    if (!railShown) toggleRail()
-  }
   const worktreeCleaned =
     !!view && (view.worktreeGone === true || activeRow?.worktree === 'removed')
-  const [diff, setDiff] = useState<{ open: boolean; focusPath?: string; seq: number }>({
-    open: false,
-    seq: 0
+  const dock = useDevDock(api, view && !inSettings && !worktreeCleaned ? view.sessionId : undefined)
+  const { open: openTab, close: closeTab, active: tool } = dock
+  const preview = tool?.target
+  const openPreview = useCallback(
+    (target: FileTarget, trigger: HTMLElement) => {
+      openTab({
+        kind: 'file',
+        key: 'file:' + target.path.toLowerCase(),
+        target,
+        trigger,
+        title: folderName(target.path)
+      })
+    },
+    [openTab]
+  )
+  const closePreview = (): void => {
+    if (!tool?.target || !closeDraft(dock.id, tool.target.path, lang === 'zh')) return
+    closeTab(tool.key)
+    dock.patch({ hidden: true })
+    requestAnimationFrame(() => tool.trigger?.focus({ preventScroll: true }))
+  }
+  const showFiles = (): void => {
+    dock.patch({ hidden: true })
+    if (!railShown) toggleRail()
+  }
+  const [diff, setDiff] = useState<{ focusPath?: string; seq: number }>({ seq: 0 })
+  const { summary, refresh: refreshChanges } = useGitChanges(api, view, {
+    paneOpen: tool?.kind === 'diff'
   })
-  const { summary, refresh: refreshChanges } = useGitChanges(api, view, { paneOpen: diff.open })
   const pr = usePr(api, view)
-  const openDiff = useCallback((focusPath?: string): void => {
-    setPreview(null)
-    setDiff((d) => ({ open: true, focusPath, seq: d.seq + 1 }))
-  }, [])
+  const openDiff = useCallback(
+    (focusPath?: string): void => {
+      openTab({ key: 'diff', kind: 'diff' })
+      setDiff((d) => ({ focusPath, seq: d.seq + 1 }))
+    },
+    [openTab]
+  )
   // "View" on the composer's pending-comments note.
   useEffect(() => {
     const onOpen = (): void => openDiff()
     window.addEventListener('agy:open-diff', onOpen)
     return () => window.removeEventListener('agy:open-diff', onOpen)
   }, [openDiff])
-  const closeDiff = useCallback((): void => setDiff((d) => ({ ...d, open: false })), [])
+  const closeDiff = useCallback((): void => closeTab('diff'), [closeTab])
   const runningIds = Object.values(s.views)
     .filter((v) => v.running)
     .map((v) => v.sessionId)
@@ -239,8 +241,8 @@ function Shell({ api, host }: { api: AgyApi; host: HostState }): React.JSX.Eleme
       const k = e.key.toLowerCase()
       if (e.shiftKey && k === 'd') {
         e.preventDefault()
-        setPreview(null)
-        setDiff((d) => ({ ...d, open: !!preview || !d.open, focusPath: undefined }))
+        if (tool?.kind === 'diff') closeDiff()
+        else openDiff()
       } else if (!e.shiftKey && k === 'o') {
         e.preventDefault()
         setMode(nextViewMode)
@@ -256,7 +258,17 @@ function Shell({ api, host }: { api: AgyApi; host: HostState }): React.JSX.Eleme
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [open, activeId, setActive, sidebarOpen, setSidebarOpen, inSettings, preview])
+  }, [
+    open,
+    activeId,
+    setActive,
+    sidebarOpen,
+    setSidebarOpen,
+    inSettings,
+    tool,
+    openDiff,
+    closeDiff
+  ])
 
   return (
     <PluginProvider
@@ -271,6 +283,7 @@ function Shell({ api, host }: { api: AgyApi; host: HostState }): React.JSX.Eleme
       >
         {settings.appearance.starfield && <Starfield />}
         <TitleBar
+          dev={dock.id ? <DevButtons dock={dock} /> : undefined}
           title={
             inSettings
               ? t('settings')
@@ -281,8 +294,8 @@ function Shell({ api, host }: { api: AgyApi; host: HostState }): React.JSX.Eleme
           project={!inSettings && view?.cwd ? folderName(view.cwd) : undefined}
           sidebarOpen={sidebarOpen}
           onToggleSidebar={() => setSidebarOpen(!sidebarOpen)}
-          railOpen={railShown && !preview}
-          onToggleRail={view && !inSettings ? (preview ? showFiles : toggleRail) : undefined}
+          railOpen={railShown && !tool}
+          onToggleRail={view && !inSettings ? (tool ? showFiles : toggleRail) : undefined}
           mode={view && !inSettings ? mode : undefined}
           running={!inSettings && view?.running}
           onModeChange={setMode}
@@ -290,9 +303,12 @@ function Shell({ api, host }: { api: AgyApi; host: HostState }): React.JSX.Eleme
         <div className="workspace">
           {sidebarOpen && (
             <Sidebar
+              apps={dock.apps}
+              onApp={dock.openApp}
               api={api}
               activeId={s.activeId}
               openIds={s.open}
+              canLoadSession={host.agent.info?.canLoadSession}
               views={s.views}
               onOpen={s.openSession}
               onList={setRows}
@@ -337,6 +353,8 @@ function Shell({ api, host }: { api: AgyApi; host: HostState }): React.JSX.Eleme
             )}
             {inSettings ? (
               <SettingsPage
+                commands={view?.commands.map((c) => c.name)}
+                sessionId={s.activeId ?? undefined}
                 api={api}
                 host={host}
                 section={section}
@@ -374,6 +392,7 @@ function Shell({ api, host }: { api: AgyApi; host: HostState }): React.JSX.Eleme
                       worktreeCleaned={worktreeCleaned}
                       usage={host.cli.usage}
                       onOpenUsage={onOpenUsage}
+                      canLoadSession={host.agent.info?.canLoadSession}
                       imagesAllowed={host.agent.info?.promptCapabilities.image ?? true}
                       pet={{
                         enabled: host.settings.appearance.pet,
@@ -407,24 +426,45 @@ function Shell({ api, host }: { api: AgyApi; host: HostState }): React.JSX.Eleme
               />
             )}
           </main>
-          {view && diff.open && !inSettings && (
-            <DiffPane
-              key={view.sessionId}
-              api={api}
-              view={view}
-              summary={summary}
-              focusPath={diff.focusPath}
-              focusSeq={diff.seq}
-              onClose={closeDiff}
-              onCompareChanged={refreshChanges}
-              settings={host.settings.diff}
-              onSettings={(d) => void host.updateSettings({ diff: d })}
-              pr={pr}
-              branchPrefix={host.settings.git.branchPrefix}
-            />
-          )}
           <FilePreviewContext.Provider value={openPreview}>
-            {view && railShown && !inSettings && (
+            {view && tool && (
+              <WorkspaceTools
+                key={view.sessionId}
+                dock={dock}
+                view={view}
+                onDiff={openDiff}
+                onActivate={s.setActive}
+              >
+                {tool.kind === 'diff' && (
+                  <DiffPane
+                    key={view.sessionId}
+                    api={api}
+                    view={view}
+                    summary={summary}
+                    focusPath={diff.focusPath}
+                    focusSeq={diff.seq}
+                    onClose={closeDiff}
+                    onCompareChanged={refreshChanges}
+                    settings={host.settings.diff}
+                    onSettings={(d) => void host.updateSettings({ diff: d })}
+                    pr={pr}
+                    branchPrefix={host.settings.git.branchPrefix}
+                  />
+                )}
+                {preview && (
+                  <FilePreviewPane
+                    key={tool.key}
+                    api={api}
+                    sessionId={dock.id}
+                    target={preview}
+                    narrow={narrow}
+                    onClose={closePreview}
+                    onFiles={showFiles}
+                  />
+                )}
+              </WorkspaceTools>
+            )}
+            {view && railShown && !tool && !inSettings && (
               <SessionRail
                 view={view}
                 api={api}
@@ -432,17 +472,6 @@ function Shell({ api, host }: { api: AgyApi; host: HostState }): React.JSX.Eleme
                 onOpenDiff={openDiff}
                 pr={pr.state?.pr ?? null}
                 row={activeRow}
-              />
-            )}
-            {preview && !inSettings && (
-              <FilePreviewPane
-                key={preview.seq}
-                api={api}
-                sessionId={preview.sessionId}
-                target={preview.target}
-                narrow={narrow}
-                onClose={closePreview}
-                onFiles={showFiles}
               />
             )}
           </FilePreviewContext.Provider>

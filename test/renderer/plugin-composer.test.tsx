@@ -125,7 +125,7 @@ test('skills group toggles a session feature', async () => {
   await renderComposer(api)
   expect(api.sessionFeatures).toHaveBeenCalledWith('s1')
   await userEvent.click(screen.getByRole('button', { name: 'Permission mode' }))
-  const group = screen.getByRole('group', { name: 'Skills' })
+  const group = screen.getByRole('group', { name: 'Desktop plugin features' })
   const toggle = within(group).getByRole('menuitemcheckbox', { name: /Notes/ })
   expect(toggle).toHaveAttribute('aria-checked', 'false')
   await userEvent.click(toggle)
@@ -135,7 +135,7 @@ test('skills group toggles a session feature', async () => {
 test('no skills group without features', async () => {
   await renderComposer()
   await userEvent.click(screen.getByRole('button', { name: 'Permission mode' }))
-  expect(screen.queryByRole('group', { name: 'Skills' })).toBeNull()
+  expect(screen.queryByRole('group', { name: 'Desktop plugin features' })).toBeNull()
 })
 
 test('deferred toggle shows a toast', async () => {

@@ -45,7 +45,7 @@ test('six sections; clicking one selects it', async () => {
     'Account',
     'Usage',
     'agy settings',
-    'Plugins',
+    'Extensions',
     'About'
   ])
   expect(tabs[0]).toHaveAttribute('aria-selected', 'true')
@@ -119,4 +119,125 @@ test('clicking a system notification brings its session to front', async () => {
   act(() => push({ type: 'activate', sessionId: 's1' }))
   expect(screen.queryByRole('tablist', { name: 'Settings' })).toBeNull()
   expect(screen.getByRole('banner')).toHaveTextContent('First')
+})
+
+test('extension inventory searches each tab independently, filters sources and refreshes', async () => {
+  const api = fakeApi()
+  const samples: Record<string, unknown> = {
+    skills: fx('agy-cli/skills.json').command.data,
+    mcp: [{ name: 'docs-server', type: 'stdio', enabled: false }],
+    plugins: [{ name: 'toolkit', version: '1.3', enabled: true }]
+  }
+  api.agyCli.mockImplementation(async (command) => ({
+    ok: true,
+    command,
+    text: '',
+    data: samples[command],
+    fetchedAt: 1
+  }))
+  render(<App api={api} />)
+  await userEvent.click(screen.getByRole('button', { name: 'Settings' }))
+  await userEvent.click(screen.getByRole('tab', { name: 'Extensions' }))
+  const search = () => screen.getByRole('searchbox', { name: /^Search (skills|servers|plugins)/ })
+  await screen.findByText('swarm')
+  expect(
+    within(screen.getByRole('list', { name: 'Skills' })).getAllByRole('listitem')
+  ).toHaveLength(8)
+  await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Skill source' }), 'custom')
+  expect(screen.queryByText('swarm')).toBeNull()
+  expect(screen.getByText('agent-reach')).toBeInTheDocument()
+  await userEvent.type(search(), 'SWARM')
+  await userEvent.click(screen.getByRole('button', { name: 'Clear filters' }))
+  await userEvent.type(search(), 'automation')
+  const tab = screen.getByRole('tab', { name: 'Skills' })
+  tab.focus()
+  await userEvent.keyboard('{ArrowRight}')
+  expect(await screen.findByText('docs-server')).toBeInTheDocument()
+  expect(screen.getByText('agyhost')).toBeInTheDocument()
+  await userEvent.type(search(), 'WRAP_UP')
+  expect(screen.queryByText('docs-server')).toBeNull()
+  await userEvent.click(screen.getByRole('tab', { name: 'Plugins' }))
+  expect(await screen.findByText('toolkit')).toBeInTheDocument()
+  await userEvent.type(search(), 'missing')
+  expect(screen.queryByText('toolkit')).toBeNull()
+  await userEvent.click(screen.getByRole('button', { name: 'Clear filters' }))
+  expect(screen.getByText('toolkit')).toBeInTheDocument()
+  await userEvent.click(screen.getByRole('button', { name: 'Refresh' }))
+  for (const c of ['skills', 'plugins', 'mcp']) expect(api.agyCli).toHaveBeenCalledWith(c, true)
+  await userEvent.click(tab)
+  expect(search()).toHaveValue('automation')
+})
+
+test('a failed MCP inventory leaves the desktop host visible and offers a retry', async () => {
+  const api = fakeApi()
+  render(<App api={api} />)
+  await userEvent.click(screen.getByRole('button', { name: 'Settings' }))
+  await userEvent.click(screen.getByRole('tab', { name: 'Extensions' }))
+  await userEvent.click(screen.getByRole('tab', { name: 'MCP' }))
+  expect(await screen.findByText('agy could not be asked right now.')).toBeInTheDocument()
+  expect(screen.getByText('agyhost')).toBeInTheDocument()
+  expect(screen.queryByText('No MCP servers configured')).toBeNull()
+  api.agyCli.mockImplementation(async (command) => ({
+    ok: true,
+    command,
+    text: '',
+    data: [],
+    fetchedAt: 2
+  }))
+  await userEvent.click(screen.getByRole('button', { name: 'Refresh' }))
+  expect(await screen.findByText('No MCP servers configured')).toBeInTheDocument()
+})
+
+test('skills deduplicate verified path aliases, keep separate copies and search either path', async () => {
+  const api = fakeApi()
+  const path = 'C:\\user\\.agents\\skills\\agent-reach\\SKILL.md'
+  const alias = 'C:\\user\\.gemini\\skills\\agent-reach\\SKILL.md'
+  api.extension.mockResolvedValue({
+    skills: [
+      {
+        key: 'real',
+        scope: 'personal',
+        enabled: true,
+        name: 'agent-reach',
+        description: 'Managed',
+        path,
+        aliases: [alias]
+      }
+    ]
+  })
+  api.agyCli.mockImplementation(async (command) => ({
+    ok: true,
+    command,
+    text: '',
+    fetchedAt: 1,
+    data:
+      command === 'skills'
+        ? {
+            skills: [
+              {
+                name: 'agent-reach',
+                description: 'Linked',
+                path: '/C:/User/.gemini/skills/agent-reach/SKILL.md',
+                builtin: false
+              },
+              {
+                name: 'agent-reach',
+                description: 'Distinct',
+                path: 'C:/project/.agents/skills/agent-reach/SKILL.md',
+                builtin: false
+              }
+            ]
+          }
+        : []
+  }))
+  render(<App api={api} />)
+  await userEvent.click(screen.getByRole('button', { name: 'Settings' }))
+  await userEvent.click(screen.getByRole('tab', { name: 'Extensions' }))
+  await screen.findByText('Distinct')
+  await screen.findByText('Managed')
+  expect(screen.getAllByText('agent-reach')).toHaveLength(2)
+  expect(screen.queryByText('Linked')).toBeNull()
+  await userEvent.type(screen.getByRole('searchbox', { name: /Search skills/ }), '.gemini')
+  expect(screen.getAllByText('agent-reach')).toHaveLength(1)
+  expect(screen.getByText('Managed')).toBeInTheDocument()
 })

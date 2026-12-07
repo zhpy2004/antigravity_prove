@@ -1,0 +1,346 @@
+import { mkdtempSync, rmSync, writeFileSync, readFileSync, mkdirSync, symlinkSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { editText } from '../../src/main/file-preview'
+import { profiles } from '../../src/main/dev-profiles'
+import { nextTime, Schedules } from '../../src/main/schedules'
+import { WorkService, validateFindings, reviewPrompt } from '../../src/main/work-service'
+import { __setGhExec } from '../../src/main/git/gh'
+import { trustedComments, readPull, failing, autoMerge } from '../../src/main/git/pr-monitor'
+import type { SessionManager } from '../../src/main/session-manager'
+import type { GitService } from '../../src/main/git/git-service'
+import type { ScheduleInput } from '../../src/shared/work'
+let dir: string
+beforeEach(() => {
+  dir = mkdtempSync(join(tmpdir(), 'agy-work-unit-'))
+})
+afterEach(() => rmSync(dir, { recursive: true, force: true }))
+test('editor keeps BOM, line endings, detects stale saves and denies paths outside workspace', async () => {
+  const cwd = join(dir, 'project')
+  mkdirSync(cwd)
+  const file = join(cwd, 'test.ts')
+  writeFileSync(file, '\ufeffa\r\n')
+  const src = await editText(cwd, file)
+  const changed = await editText(cwd, file, { revision: src.revision, text: 'b\n' })
+  expect(readFileSync(file, 'utf8')).toBe('\ufeffb\r\n')
+  writeFileSync(file, 'external')
+  await expect(
+    editText(cwd, file, { revision: changed.revision, text: 'clobber' })
+  ).rejects.toThrow('CONFLICT')
+  expect(readFileSync(file, 'utf8')).toBe('external')
+  writeFileSync(join(dir, 'out'), 'secret')
+  symlinkSync(dir, join(cwd, 'escape'), 'junction')
+  await expect(editText(cwd, 'escape/out')).rejects.toThrow()
+  for (const name of ['.mcp.json', '.env', 'bin']) {
+    writeFileSync(join(cwd, name), name === 'bin' ? '\0data' : 'private')
+    await expect(editText(cwd, name)).rejects.toThrow()
+  }
+})
+test('launch discovery and field compatibility preserve root policy', () => {
+  writeFileSync(join(dir, 'package.json'), JSON.stringify({ scripts: { dev: 'vite' } }))
+  expect(profiles(dir)[0].name).toBe('npm run dev')
+  mkdirSync(join(dir, '.claude'))
+  const save = (env: Record<string, string>): void =>
+    writeFileSync(
+      join(dir, '.claude', 'launch.json'),
+      JSON.stringify({
+        autoVerify: false,
+        configurations: [
+          {
+            name: 'x',
+            program: 'server.js',
+            args: ['--dev'],
+            env,
+            autoPort: true,
+            url: 'http://localhost:8080/page'
+          }
+        ]
+      })
+    )
+  save({ TEST: 'yes' })
+  expect(profiles(dir)[0]).toMatchObject({
+    autoVerify: false,
+    autoPort: true,
+    executable: 'node',
+    args: ['server.js', '--dev'],
+    url: 'http://localhost:8080/page'
+  })
+  save({ NODE_OPTIONS: '--require x' })
+  expect(() => profiles(dir)).toThrow()
+})
+const rule: ScheduleInput = {
+  name: 'check',
+  prompt: 'test',
+  mode: 'default',
+  enabled: true,
+  catchUp: true,
+  cron: '*/5 * * * *'
+}
+test('schedules survive restart, catch up once and never overlap', async () => {
+  let now = new Date(2026, 10, 1, 12, 1).getTime()
+  const run = vi.fn(async () => 'child')
+  const file = join(dir, 'jobs.json')
+  const service = new Schedules(file, run, () => now)
+  const row = service.save('s', dir, rule)
+  expect(row.next).toBe(now + 4 * 60000)
+  const restored = new Schedules(file, run, () => now)
+  now += 38 * 60000
+  await Promise.all([restored.tick(), restored.tick()])
+  expect(run).toHaveBeenCalledOnce()
+  now += 5 * 60000
+  await restored.tick()
+  expect(run).toHaveBeenCalledOnce()
+  restored.finish('child', 'done')
+  await restored.tick()
+  expect(run).toHaveBeenCalledTimes(2)
+  expect(restored.rows[0].history).toHaveLength(2)
+  expect(() => nextTime({ cron: '* * * * * *' }, now)).toThrow()
+})
+test('one-off jobs skip missed runs when requested and cannot run again', async () => {
+  let now = 100000
+  const run = vi.fn(async () => 'child')
+  const service = new Schedules(join(dir, 'jobs.json'), run, () => now)
+  service.save('s', dir, { ...rule, cron: undefined, once: now + 1000, catchUp: false })
+  now += 500000
+  await service.tick()
+  expect(run).not.toHaveBeenCalled()
+  expect(service.rows[0].enabled).toBe(false)
+})
+test('review locations and GitHub author trust are checked', () => {
+  const f = { file: 'src/a.ts', line: 3, title: 'risk', detail: 'x', severity: 'medium' }
+  expect(validateFindings([f])).toEqual([f])
+  expect(() => validateFindings([{ ...f, file: '../bad' }])).toThrow()
+  const row = { id: 5, user: { login: 'x' }, body: 'review' }
+  expect(
+    trustedComments([
+      { ...row, author_association: 'OWNER' },
+      { ...row, author_association: 'NONE' }
+    ])
+  ).toHaveLength(1)
+})
+test('project children, targeted messages, approvals and isolated review reports', async () => {
+  const send = vi.fn(),
+    emit = vi.fn(),
+    approve = vi.fn(async () => true)
+  let n = 0
+  const m = {
+    cwdOf: (id: string) => (id === 'other' ? tmpdir() : dir),
+    loadedIds: () => ['main', 'other', 'child1', 'child2', 'child3'],
+    isRunning: () => false,
+    send,
+    setConfig: async () => undefined,
+    newSession: async () => ({
+      sessionId: 'child' + ++n,
+      configOptions: [
+        { id: 'mode', currentValue: 'plan', options: [{ value: 'plan' }, { value: 'default' }] }
+      ]
+    })
+  } as unknown as SessionManager
+  const service = new WorkService(
+    {
+      manager: () => m,
+      git: {
+        gitDiff: async () => ({
+          patch: 'diff --git a/foo b/foo\n--- a/foo\n+++ b/foo\n@@ -1 +1 @@\n-a\n+b\n'
+        })
+      } as unknown as GitService,
+      emit,
+      confirm: approve,
+      archived: () => false,
+      archive: async () => false,
+      title: () => undefined
+    },
+    join(dir, 'jobs.json')
+  )
+  const proposal = {
+    name: 'daily',
+    prompt: 'Read the report',
+    cron: '0 10 * * *',
+    mode: 'accept-edits',
+    mcp: ['untrusted']
+  }
+  approve.mockResolvedValueOnce(false)
+  expect(await service.model('main', 'work_schedule', proposal, () => true)).toEqual({
+    cancelled: true
+  })
+  await expect(
+    service.model('main', 'work_schedule', { ...proposal, once: Date.now() + 50000 }, () => true)
+  ).rejects.toThrow('SCHEDULE_INPUT')
+  let active = true
+  approve.mockImplementationOnce(async () => {
+    active = false
+    return true
+  })
+  expect(await service.model('main', 'work_schedule', proposal, () => active)).toEqual({
+    cancelled: true
+  })
+  expect((await service.act('main', { kind: 'list' })).schedules).toHaveLength(0)
+  expect(await service.model('main', 'work_schedule', proposal, () => true)).toMatchObject({
+    id: expect.any(String)
+  })
+  const saved = (await service.act('main', { kind: 'list' })).schedules
+  expect(saved).toHaveLength(1)
+  expect(saved[0]).toMatchObject({ mode: 'default', enabled: true, catchUp: false })
+  expect(saved[0].mcp).toBeUndefined()
+  const view = await service.act('main', { kind: 'spawn', prompts: ['a', 'b'] })
+  expect(view.runs).toHaveLength(2)
+  expect(view.sessions.some((s) => s.id === 'other')).toBe(false)
+  await expect(service.act('main', { kind: 'message', id: 'other', text: 'x' })).rejects.toThrow()
+  await service.act('main', { kind: 'message', id: 'child1', text: 'ok' })
+  expect(send).toHaveBeenLastCalledWith('child1', expect.stringContaining('main'))
+  await service.act('main', { kind: 'review' })
+  await expect(
+    service.model('child1', 'work_review_report', { findings: [] }, () => true)
+  ).rejects.toThrow()
+  await service.model('child3', 'work_review_report', { findings: [] }, () => true)
+  expect((await service.act('main', { kind: 'list' })).reported).toBe(true)
+  approve.mockResolvedValue(false)
+  expect(
+    await service.model('main', 'work_message', { id: 'child1', text: 'bad' }, () => true)
+  ).toEqual({ cancelled: true })
+  expect(send).toHaveBeenCalledTimes(4)
+})
+
+test('review sends only text hunks and masks credentials', () => {
+  const patch = (name: string, line: string) =>
+    'diff --git a/' +
+    name +
+    ' b/' +
+    name +
+    '\n--- a/' +
+    name +
+    '\n+++ b/' +
+    name +
+    '\n@@ -1 +1 @@\n-a\n+' +
+    line +
+    '\n'
+  const prompt = reviewPrompt(
+    patch('.env.local', 'never-share') +
+      patch('.mcp.json', 'private-host') +
+      patch('test.ts', 'token=abcdef')
+  )
+  expect(prompt).toContain('test.ts')
+  expect(prompt).not.toMatch(/never-share|private-host|abcdef/)
+  expect(() => reviewPrompt(patch('secret.pem', 'no'))).toThrow('REVIEW_NO_DIFF')
+})
+test('PR reads bind to the branch, reject forks and lock auto merge to the displayed head', async () => {
+  const git = {
+    gitPr: async () => ({
+      gh: { github: { owner: 'org', repo: 'demo' } },
+      branch: 'feat',
+      pr: { number: 55 }
+    })
+  } as unknown as GitService
+  const data = {
+    title: 'PR',
+    url: 'https://github.com/org/demo/pull/55',
+    headRefOid: 'a'.repeat(40),
+    headRefName: 'feat',
+    state: 'OPEN',
+    isCrossRepository: false,
+    statusCheckRollup: [
+      { name: 'unit', conclusion: 'FAILURE', detailsUrl: 'https://example.invalid/test' }
+    ]
+  }
+  const calls: string[][] = []
+  __setGhExec((_cmd, args, _opts, cb) => {
+    calls.push(args)
+    cb(null, JSON.stringify(args[1] === 'view' ? data : []), '')
+  })
+  try {
+    const pull = await readPull(git, 's', dir)
+    expect(failing(pull!)).toEqual(['unit'])
+    expect(pull!.checks[0].url).toBeUndefined()
+    await autoMerge(pull!, true)
+    expect(calls.at(-1)).toEqual([
+      'pr',
+      'merge',
+      '55',
+      '-R',
+      'org/demo',
+      '--auto',
+      '--squash',
+      '--match-head-commit',
+      data.headRefOid
+    ])
+    await expect(
+      autoMerge({ ...pull!, checks: [{ name: 'unit', state: 'SUCCESS' }] }, true)
+    ).rejects.toThrow('PR_READY')
+    data.isCrossRepository = true
+    await expect(readPull(git, 's', dir)).rejects.toThrow('PR_BINDING')
+    data.isCrossRepository = false
+    data.headRefName = 'other'
+    await expect(readPull(git, 's', dir)).rejects.toThrow('PR_BINDING')
+  } finally {
+    __setGhExec(null)
+  }
+})
+
+test('organization stays on this desktop, survives restart and checks scope and approval', async () => {
+  const confirm = vi.fn(async () => true)
+  const manager = {
+    cwdOf: (id: string) => (id === 'other' ? tmpdir() : dir),
+    isRunning: () => false
+  } as unknown as SessionManager
+  const create = () =>
+    new WorkService(
+      {
+        manager: () => manager,
+        git: {} as GitService,
+        emit: vi.fn(),
+        confirm,
+        archived: () => false,
+        archive: async () => false,
+        title: () => undefined
+      },
+      join(dir, 'local.json')
+    )
+  const service = create()
+  const patch = {
+    labels: { pinned: true, starred: true, tags: ['qa', 'qa'], conversationGroupId: 'release' }
+  }
+  await expect(
+    service.model('main', 'work_organize', { ...patch, id: 'other' }, () => true)
+  ).rejects.toThrow()
+  confirm.mockResolvedValueOnce(false)
+  expect(await service.model('main', 'work_organize', patch, () => true)).toEqual({
+    cancelled: true
+  })
+  expect(service.labels.get('main')).toBeUndefined()
+  await service.model('main', 'work_organize', patch, () => true)
+  expect(create().labels.get('main')).toEqual({ ...patch.labels, tags: ['qa'] })
+  expect(() => service.labels.change('main', { tags: [null] })).toThrow()
+  expect(() => service.labels.change('main', { delete: true })).toThrow()
+  expect(service.labels.change('main', { tags: [], starred: false })).toMatchObject({
+    tags: [],
+    starred: false,
+    pinned: true
+  })
+})
+
+test('permanent cleanup is exact-id, single-match and checks eligibility again after approval', async () => {
+  const { cleanArchivedConversation } = await import('../../src/main/conversation-clean')
+  const id = '35606f84-699b-402f-a10e-7e873a632548'
+  const run = vi.fn<(args: string[]) => Promise<string>>(
+    async () =>
+      'Matched 1 conversation(s) to delete (480 KB on disk):\n  ' +
+      id +
+      '   480 KB\nDry run only; no changes made.'
+  )
+  const eligible = vi.fn(async () => true)
+  const approve = vi.fn(async () => false)
+  const clean = (target: string) =>
+    cleanArchivedConversation(target, 'agy.exe', eligible, approve, run)
+  await expect(clean('--all')).rejects.toThrow()
+  expect(run).not.toHaveBeenCalled()
+  await expect(clean(id)).resolves.toBe(false)
+  expect(run).toHaveBeenCalledTimes(1)
+  run.mockResolvedValueOnce('Matched 2 conversation(s) to delete')
+  await expect(clean(id)).rejects.toThrow()
+  approve.mockResolvedValue(true)
+  eligible.mockResolvedValueOnce(true).mockResolvedValueOnce(false)
+  expect(await clean(id)).toBe(false)
+  expect(run.mock.calls.every(([args]) => args.includes('--dry-run'))).toBe(true)
+  expect(await clean(id)).toBe(true)
+  expect(run).toHaveBeenLastCalledWith(['conversations', 'clean', '--yes', id])
+})

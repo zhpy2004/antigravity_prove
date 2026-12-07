@@ -1,10 +1,5 @@
 import { useEffect } from 'react'
-import {
-  parseConfig,
-  parseSkills,
-  type AgyCliCommand,
-  type AgyCliResult
-} from '../../../shared/agy-cli-data'
+import { parseConfig, type AgyCliCommand, type AgyCliResult } from '../../../shared/agy-cli-data'
 import type { HostState } from '../host-store'
 import { useI18n, type MessageKey } from '../i18n'
 
@@ -21,7 +16,7 @@ const KNOWN: Record<string, [MessageKey, MessageKey]> = {
   queuedMessages: ['cfgQueued', 'cfgQueuedDesc'],
   showThinking: ['cfgShowThinking', 'cfgShowThinkingDesc']
 }
-const COMMANDS: AgyCliCommand[] = ['config', 'permissions', 'hooks', 'skills']
+const COMMANDS: AgyCliCommand[] = ['config', 'permissions', 'hooks']
 
 function show(v: unknown): string {
   if (v === null || v === undefined || v === '') return '—'
@@ -52,7 +47,6 @@ export function AgyConfigSection({ host }: { host: HostState }): React.JSX.Eleme
         .filter(Boolean)
     : null
   const hooks = cli.hooks?.ok ? ((cli.hooks.data as { hooks?: unknown[] })?.hooks ?? []) : null
-  const skills = cli.skills?.ok ? parseSkills(cli.skills.text) : null
   /** What to show while a query has no usable answer: still asking, or why it failed. */
   const notReady = (r: AgyCliResult | undefined): string =>
     !r
@@ -112,20 +106,6 @@ export function AgyConfigSection({ host }: { host: HostState }): React.JSX.Eleme
             ? t('noHooks')
             : hooks.map((h) => JSON.stringify(h)).join('\n')}
       </p>
-
-      <h3>{t('skills')}</h3>
-      {skills === null ? (
-        <p className="settings-note">{notReady(cli.skills)}</p>
-      ) : (
-        <ul className="skill-list" aria-label={t('skills')}>
-          {skills.map((s) => (
-            <li key={s.name}>
-              <span className="auth-name">{s.name}</span>
-              <span className="settings-note">{s.description}</span>
-            </li>
-          ))}
-        </ul>
-      )}
     </div>
   )
 }

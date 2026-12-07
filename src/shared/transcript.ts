@@ -54,7 +54,7 @@ function appendUserChunk(v: SessionView, text: string): SessionView {
   return { ...v, items: [...v.items, { type: 'user', id: nextId(v, 'user'), text }] }
 }
 
-function mergeTool(v: SessionView, tc: AcpToolCall): SessionView {
+function mergeTool(v: SessionView, tc: AcpToolCall, now?: number): SessionView {
   const idx = v.items.findIndex((i) => i.type === 'tool' && i.id === tc.toolCallId)
   const prev: ToolItem =
     idx >= 0
@@ -75,6 +75,8 @@ function mergeTool(v: SessionView, tc: AcpToolCall): SessionView {
   else if (idx < 0 && tc.title) next.name = tc.title
   if (tc.kind) next.kind = tc.kind as ToolKind
   if (tc.status) next.status = tc.status as ToolStatus
+  if (v.running && next.status === 'in_progress' && now !== undefined) next.startedAt ??= now
+  else if (next.status !== 'in_progress') delete next.startedAt
   if (tc.title) next.title = tc.title
   const summary = (tc.args?.toolSummary ?? tc.rawInput?.toolSummary) as unknown
   if (typeof summary === 'string' && summary) next.summary = summary
@@ -93,12 +95,14 @@ function mergeTool(v: SessionView, tc: AcpToolCall): SessionView {
         newText: d.newText
       }))
     if (diffs.length) next.diffs = diffs
-    const text = tc.content
-      .filter((c): c is Extract<typeof c, { type: 'content' }> => c.type === 'content')
-      .map((c) => c.content.text)
-      .join('')
+    const blocks = tc.content.map((c) => (c.type === 'content' ? c.content : c))
+    const images = blocks.filter((c) => c?.type === 'image')
+    if (images.length) next.images = images
+    const text = blocks.map((c) => (c?.type === 'text' ? c.text : '')).join('')
     if (text) next.output = text
   }
+  if (tc.outputTruncated) next.outputTruncated = true
+  if (tc.imagesOmitted) next.imagesOmitted = true
   if (tc.rawOutput) {
     if (typeof tc.rawOutput.output === 'string') next.output = tc.rawOutput.output
     if (typeof tc.rawOutput.exit_code === 'number') next.exitCode = tc.rawOutput.exit_code
@@ -108,7 +112,7 @@ function mergeTool(v: SessionView, tc: AcpToolCall): SessionView {
   return { ...v, items }
 }
 
-export function applyUpdate(v: SessionView, u: AcpSessionUpdate): SessionView {
+export function applyUpdate(v: SessionView, u: AcpSessionUpdate, now?: number): SessionView {
   switch (u.sessionUpdate) {
     case 'agent_message_chunk':
     case 'agent_thought_chunk':
@@ -120,7 +124,7 @@ export function applyUpdate(v: SessionView, u: AcpSessionUpdate): SessionView {
     }
     case 'tool_call':
     case 'tool_call_update':
-      return mergeTool(v, u as AcpToolCall)
+      return mergeTool(v, u as AcpToolCall, now)
     case 'usage_update': {
       const { used, size } = u as { used: number; size: number }
       return { ...v, usage: { used, size } }
@@ -170,6 +174,14 @@ function patchItem(
   }
 }
 
+// A cancelled turn need not receive a final tool update. Never restart these
+// timers on tab switches or subsequent turns.
+function stopTimers(items: TranscriptItem[]): TranscriptItem[] {
+  return items.map((it) =>
+    it.type === 'tool' && it.startedAt !== undefined ? { ...it, startedAt: undefined } : it
+  )
+}
+
 export function applyHostEvent(v: SessionView, e: HostEvent): SessionView {
   switch (e.kind) {
     case 'turn_start':
@@ -195,11 +207,11 @@ export function applyHostEvent(v: SessionView, e: HostEvent): SessionView {
         items: [...v.items, { type: 'notice', id: nextId(v, 'notice'), text: e.text }]
       }
     case 'turn_end': {
-      const ended = { ...v, running: false }
+      const ended = { ...v, running: false, items: stopTimers(v.items) }
       if (e.result.stopReason !== 'cancelled') return ended
       return {
         ...ended,
-        items: [...v.items, { type: 'notice', id: nextId(v, 'notice'), text: 'Interrupted' }]
+        items: [...ended.items, { type: 'notice', id: nextId(v, 'notice'), text: 'Interrupted' }]
       }
     }
     case 'plan':
@@ -222,7 +234,7 @@ export function applyHostEvent(v: SessionView, e: HostEvent): SessionView {
     case 'permission_resolved':
       return patchItem(v, e.requestKey, 'permission', { resolution: e.resolution })
     case 'agent_exit':
-      return { ...v, exited: true, running: false }
+      return { ...v, exited: true, running: false, items: stopTimers(v.items) }
     case 'turn_error': {
       // "Resets in 147h10m53s" is relative to now: fix it to a time while we still know now.
       const resetAt = parseResetIn(e.message, Date.now())
@@ -230,7 +242,7 @@ export function applyHostEvent(v: SessionView, e: HostEvent): SessionView {
         ...v,
         running: false,
         items: [
-          ...v.items,
+          ...stopTimers(v.items),
           {
             type: 'notice',
             id: nextId(v, 'notice'),
@@ -240,26 +252,35 @@ export function applyHostEvent(v: SessionView, e: HostEvent): SessionView {
         ]
       }
     }
-    case 'reload':
+    case 'reload': {
       if (e.phase === 'start') {
         // agy replays the whole history on session/load: start from an empty transcript.
         const { cwd, title, tierName, configOptions, source } = v
         return {
           ...emptyView(v.sessionId, { cwd, title, tierName, configOptions, source }),
           loading: true,
-          applying: true
+          applying: true,
+          beforeReload: v.beforeReload ?? v
         }
       }
       if (e.phase === 'done')
-        return { ...v, loading: false, applying: false, configOptions: [...e.configOptions] }
+        return {
+          ...v,
+          beforeReload: undefined,
+          loading: false,
+          applying: false,
+          configOptions: [...e.configOptions]
+        }
+      const restored = v.beforeReload ?? v
       return {
-        ...v,
+        ...restored,
         loading: false,
         applying: false,
         items: [
-          ...v.items,
-          { type: 'notice', id: nextId(v, 'notice'), text: `Error: ${e.message}` }
+          ...restored.items,
+          { type: 'notice', id: nextId(restored, 'notice'), text: `Error: ${e.message}` }
         ]
       }
+    }
   }
 }

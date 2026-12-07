@@ -31,14 +31,13 @@ const hostWith = (cli: HostState['cli']): HostState => ({
 const ALL = {
   config: okFrom('config'),
   permissions: okFrom('permissions'),
-  hooks: okFrom('hooks'),
-  skills: okFrom('skills')
+  hooks: okFrom('hooks')
 }
 
-test('asks agy for its config, permission scopes, hooks and skills together', () => {
+test('asks agy for its config, permission scopes, hooks together', () => {
   const host = hostWith({})
   render(<AgyConfigSection host={host} />)
-  for (const c of ['config', 'permissions', 'hooks', 'skills'])
+  for (const c of ['config', 'permissions', 'hooks'])
     expect(host.refreshCli).toHaveBeenCalledWith(c, false)
 })
 
@@ -58,12 +57,11 @@ test("agy's settings are shown read-only, known keys explained", () => {
   expect(screen.queryAllByRole('checkbox')).toEqual([])
 })
 
-test('permission scopes, hooks and skills', () => {
+test('permission scopes, hooks', () => {
   render(<AgyConfigSection host={hostWith(ALL)} />)
   expect(screen.getByText('project, shared, global')).toBeInTheDocument()
   expect(screen.getByText('No hooks')).toBeInTheDocument()
-  const skills = screen.getByRole('list', { name: 'Skills' })
-  expect(within(skills).getByText('agent-reach')).toBeInTheDocument()
+  expect(screen.queryByText('Skills')).toBeNull()
 })
 
 test('about: app version, agy version and path, and agy changelog on request', async () => {

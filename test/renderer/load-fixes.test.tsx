@@ -63,3 +63,29 @@ test('a failed load is reported inside that session, not as a sidebar banner', a
   expect(screen.queryByText('Loading session…')).toBeNull()
   expect(within(screen.getByRole('navigation')).queryByRole('alert')).toBeNull()
 })
+
+test('an agent without load support can switch open chats but cannot start a history replay', async () => {
+  const api = fakeApi()
+  api.listSessions.mockResolvedValue(SESSIONS)
+  const activate = vi.fn()
+  const select = vi.fn()
+  render(
+    <Sidebar
+      api={api}
+      canLoadSession={false}
+      openIds={['a']}
+      activeId={null}
+      onOpen={vi.fn()}
+      onActivate={activate}
+      onSelect={select}
+    />
+  )
+  const old = await screen.findByRole('button', { name: 'Gamma' })
+  expect(old).toHaveAttribute('aria-disabled', 'true')
+  expect(old.title).toMatch(/cannot reload/)
+  await userEvent.click(old)
+  expect(select).not.toHaveBeenCalled()
+  expect(api.loadSession).not.toHaveBeenCalled()
+  await userEvent.click(screen.getByRole('button', { name: 'Alpha' }))
+  expect(activate).toHaveBeenCalledWith('a')
+})

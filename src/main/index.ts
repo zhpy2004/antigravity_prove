@@ -1,12 +1,22 @@
+import { fileURLToPath as appFilePath } from 'node:url'
+import type { McpAppAction } from '../shared/extensions'
+import { readFileSync as readWidgetScript } from 'node:fs'
+import { WidgetPreview } from './widget-preview'
+import { WorkService, WORK_TOOLS } from './work-service'
+import type { WorkAction } from '../shared/work'
+import { DevWorkspace, DEV_TOOLS } from './dev-workspace'
+import type { DevAction } from '../shared/dev-workspace'
 import {
   app,
   shell,
   BrowserWindow,
   ipcMain,
+  protocol,
   dialog,
   Menu,
   nativeImage,
   nativeTheme,
+  safeStorage,
   Notification,
   Tray
 } from 'electron'
@@ -38,14 +48,19 @@ import { UsageLog } from './usage-log'
 import { UsageSnapshots } from './usage-snapshots'
 import { holdUntilDone, shouldNotify } from './notify'
 import { openLoginWindow } from './login-window'
-import { shouldHideOnClose, trayLabels } from './tray'
+import { shouldHideOnClose, trayLabels, trayStops } from './tray'
 import { mainPlugins } from '@plugins/main'
 import { PluginHost } from './plugins/plugin-host'
 import { SessionFeatureStore } from './plugins/session-features'
 import { FeatureService, sanitizeFeatures } from './plugins/feature-service'
 
 const heldNotifications = new Set<object>()
-import { mkdirSync } from 'fs'
+import { mkdirSync, statSync } from 'fs'
+import { McpStore } from './mcp-store'
+import { Extensions, BUILTIN_SKILL_TOOL } from './extensions'
+import { McpRuntime } from './mcp-runtime'
+import type { ExtensionAction, InspectAction } from '../shared/extensions'
+import type { McpChange } from '../shared/managed-mcp'
 import { IPC, isAgyMethod } from '../shared/ipc-contract'
 import type { ManagerEvent, SessionInit } from '../shared/types'
 import type { PluginInfo, SessionFeatureInfo } from '../shared/plugin-api'
@@ -59,6 +74,72 @@ let trayHintShown = false
 let agyPath: string | null = null
 let acp: AcpClient | null = null
 let manager: SessionManager | null = null
+let mcpRuntime: McpRuntime | null = null
+let extensions: Extensions | null = null
+const widgets = new WidgetPreview(Date.now, () =>
+  readWidgetScript(
+    join(app.getAppPath(), 'node_modules', '@tailwindcss', 'browser', 'dist', 'index.global.js'),
+    'utf8'
+  )
+)
+protocol.registerSchemesAsPrivileged([
+  { scheme: 'agy-widget', privileges: { standard: true, secure: true } }
+])
+
+let work: WorkService | undefined
+const devWorkspace = new DevWorkspace(
+  () => mainWindow,
+  (id) => manager?.cwdOf(id) ?? null,
+  (event) => {
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(IPC.host, event)
+  },
+  confirmWork
+)
+async function confirmWork(operation: string, detail: string): Promise<boolean> {
+  const win = mainWindow
+  if (!win || win.isDestroyed()) return false
+  const zh = uiLang() === 'zh'
+  const titles: Record<string, string[]> = {
+    schedule: [
+      '启用定时任务？将按计划在此目录执行并消耗模型额度。',
+      'Enable scheduled execution and model usage?'
+    ],
+    deleteConversation: [
+      '永久删除这条已归档的会话及内容？删除后无法撤销。',
+      'Permanently delete this archived conversation and its contents? This cannot be undone.'
+    ],
+    delete: ['删除此定时任务和历史记录？', 'Delete task and run history?'],
+    prMerge: [
+      '更改 GitHub 自动合并设置？启用后满足条件时可能立即合并。',
+      'Change GitHub auto-merge? This can merge immediately.'
+    ],
+    prAuto: [
+      '允许根据失败检查和新的可信评审触发本地修复？',
+      'Automatically request local fixes for failed checks and new trusted reviews?'
+    ],
+    prArchive: [
+      'PR 合并或关闭后自动归档空闲会话？',
+      'Archive idle session after closing or merging?'
+    ],
+    start: ['启动项目服务？', 'Start project server?'],
+    external: ['允许预览访问此站点？', 'Allow preview access to this site?'],
+    collaboration: ['允许模型执行此跨会话操作？', 'Allow this cross-session action?'],
+    model: ['允许模型访问终端或本地页面？', 'Allow agent access to terminal or local preview?'],
+    restart: ['重新启动进程？', 'Restart process?'],
+    close: ['关闭并结束进程？', 'Close and terminate process?'],
+    stop: ['停止运行中的服务？', 'Stop running server?']
+  }
+  const result = await dialog.showMessageBox(win, {
+    type: 'warning',
+    message: titles[operation][zh ? 0 : 1],
+    detail,
+    buttons: zh ? ['取消', '允许'] : ['Cancel', 'Allow'],
+    defaultId: 0,
+    cancelId: 0
+  })
+  return result.response === 1
+}
+let managedMcp: McpStore | null = null
 let bridge: HostBridgeServer | null = null
 let queue: PromptQueue | null = null
 let ownSessions: OwnSessions | null = null
@@ -94,6 +175,7 @@ function mcpScriptPath(): string {
 const titles = new Map<string, string>()
 
 function forward(e: ManagerEvent): void {
+  work?.event(e)
   host?.onManagerEvent(e)
   if (e.type === 'update' && e.update.sessionUpdate === 'session_info_update') {
     const title = (e.update as { title?: unknown }).title
@@ -124,13 +206,18 @@ function syncTray(): void {
     const labels = trayLabels(uiLang())
     tray = new Tray(nativeImage.createFromPath(icon).resize({ width: 16, height: 16 }))
     tray.setToolTip(labels.tooltip)
-    tray.setContextMenu(
-      Menu.buildFromTemplate([
-        { label: labels.show, click: showMainWindow },
-        { type: 'separator' },
-        { label: labels.quit, click: () => app.quit() }
-      ])
-    )
+    tray.on('right-click', () => {
+      const lang = uiLang()
+      const menu = trayLabels(lang)
+      tray?.popUpContextMenu(
+        Menu.buildFromTemplate([
+          { label: menu.show, click: showMainWindow },
+          ...trayStops(lang, manager?.runningTurns() ?? []),
+          { type: 'separator' },
+          { label: menu.quit, click: () => app.quit() }
+        ])
+      )
+    })
     tray.on('click', showMainWindow)
   } else if (!want && tray) {
     tray.destroy()
@@ -186,6 +273,20 @@ async function startAgent(): Promise<void> {
     mcpScriptPath: mcpScriptPath(),
     configStore: sessionConfig ?? undefined,
     plugins: featureService ?? undefined,
+    dev: {
+      tools: [...DEV_TOOLS, ...WORK_TOOLS, BUILTIN_SKILL_TOOL],
+      model: (id, name, args, full, valid) =>
+        name === 'skill_builtin' && extensions && valid()
+          ? extensions.builtin(args)
+          : name.startsWith('work_') && work
+            ? work.model(id, name, args, valid)
+            : devWorkspace.model(id, name, args, full, valid)
+    },
+    mcp: managedMcp ?? undefined,
+    bindMcp: (key, cwd, spec) => {
+      if (!mcpRuntime || !bridge) throw new Error('MCP_CONNECT')
+      return mcpRuntime.bind(bridge, key, cwd, spec, process.execPath, mcpScriptPath())
+    },
     usageLog: usageLog ?? undefined,
     onTier: (tier) => host?.recordTier(tier),
     catalog: {
@@ -208,6 +309,9 @@ async function startAgent(): Promise<void> {
     }
   })
   m.on('event', forward)
+  m.on('event', (e) => {
+    if (e.type === 'host' && e.event.kind === 'turn_end') devWorkspace.afterTurn(e.sessionId)
+  })
   m.on('event', (e) => git?.onManagerEvent(e))
   acp = client
   manager = m
@@ -226,6 +330,7 @@ function restartAgent(): Promise<void> {
 async function doRestart(): Promise<void> {
   const old = acp
   const oldManager = manager
+  work?.interrupt()
   acp = null
   manager = null
   oldManager?.removeAllListeners('event')
@@ -250,9 +355,10 @@ async function boot(): Promise<void> {
   }
   const usageSnapshots = new UsageSnapshots(join(app.getPath('userData'), 'usage-snapshots.jsonl'))
   nativeTheme.themeSource = settings.get().theme
+  const cli = new AgyCli({ agyPath: found.path, cwd: agyHome })
   host = new HostServices({
     settings,
-    cli: new AgyCli({ agyPath: found.path, cwd: agyHome }),
+    cli,
     broadcast: (e) => {
       if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(IPC.host, e)
       if (e.type === 'settings') syncTray()
@@ -274,6 +380,86 @@ async function boot(): Promise<void> {
       mainWindow.focus()
     }
   })
+  extensions = new Extensions({
+    agy: found.path,
+    home: app.getPath('home'),
+    cwd: agyHome,
+    project: (id) => manager?.cwdOf(id) ?? null,
+    trash: (path) => shell.trashItem(path),
+    pick: async () => {
+      if (!mainWindow) return null
+      const selection = await dialog.showOpenDialog(mainWindow, { properties: ['openDirectory'] })
+      return selection.canceled ? null : (selection.filePaths[0] ?? null)
+    },
+    confirm: confirmExtension
+  })
+  managedMcp = new McpStore({
+    path: join(app.getPath('userData'), 'mcp-servers.json'),
+    storage: safeStorage,
+    env: process.env,
+    executable: (path) => {
+      try {
+        return statSync(path).isFile()
+      } catch {
+        return false
+      }
+    },
+    globalNames: async (cwd) => {
+      const [list, local] = await Promise.all([
+        cli.run('mcp', { force: true }),
+        cwd ? cli.workspaceMcpNames(cwd) : []
+      ])
+      if (!list.ok || !Array.isArray(list.data)) throw new Error('MCP_LIST')
+      return [...list.data.map((s) => s.name), ...local]
+    },
+    confirm: async (server) => {
+      if (!mainWindow || mainWindow.isDestroyed()) return false
+      const zh = uiLang() === 'zh'
+      const detail = [
+        server.transport === 'http'
+          ? zh
+            ? '将向此地址发送 MCP 请求，可能包含工具参数和授权信息。'
+            : 'MCP requests to this address can include tool arguments and credentials.'
+          : zh
+            ? '挂载时应用可在本机运行此程序。它可能在工具审批前访问文件和网络。'
+            : 'When mounted, agy can run this program locally. It may access files and the network before tool approval.',
+        server.command,
+        JSON.stringify(server.args),
+        server.auth ?? 'stdio',
+        (server.disabledTools ?? []).join(', '),
+        (zh ? '环境变量名　' : 'Environment names · ') + (server.env.join(', ') || '—'),
+        server.defaultOn
+          ? zh
+            ? '新会话默认挂载。'
+            : 'Mount by default in new sessions.'
+          : zh
+            ? '仅在手动选中的会话挂载。'
+            : 'Mount only in selected sessions.'
+      ].join('\n\n')
+      const { response } = await dialog.showMessageBox(mainWindow, {
+        type: 'warning',
+        message: zh ? '允许启动 ' + server.id + '？' : 'Allow launching ' + server.id + '?',
+        detail,
+        buttons: zh ? ['取消', '允许启动'] : ['Cancel', 'Allow launch'],
+        defaultId: 0,
+        cancelId: 0
+      })
+      return response === 1
+    }
+  })
+  mcpRuntime = new McpRuntime(
+    managedMcp,
+    {
+      dir: join(app.getPath('userData'), 'mcp-auth'),
+      storage: safeStorage,
+      open: async (url) => {
+        if (!(await confirmExtension('authorize', new URL(url).origin))) throw new Error('MCP_AUTH')
+        await shell.openExternal(url)
+      }
+    },
+    agyHome,
+    confirmExtension
+  )
   worktreeStore = new WorktreeStore(join(app.getPath('userData'), 'worktrees.json'))
   worktrees = new WorktreeService({
     store: worktreeStore,
@@ -348,6 +534,53 @@ async function boot(): Promise<void> {
   await bridge.start()
   await pluginsReady // before the first session: its features are injected at session start
   await startAgent()
+  try {
+    work = new WorkService(
+      {
+        home: app.getPath('home'),
+        cli: found.path,
+        restore: async (id) => {
+          if (!archive) throw Error('WORK_SESSION')
+          await archive.unarchiveSession(id)
+        },
+        canDelete: (id) =>
+          !!archived?.get(id) && !!ownSessions?.ids().has(id) && !devWorkspace.running(id),
+        deleted: (id) => {
+          archived?.delete(id)
+          titles.delete(id)
+          if (mainWindow && !mainWindow.isDestroyed())
+            mainWindow.webContents.send(IPC.host, { type: 'sessions' })
+        },
+        manager: () => manager,
+        git,
+        emit: (e) => {
+          if (e.type === 'work-open') {
+            git?.noteSession(e.init.sessionId, e.cwd)
+            try {
+              worktrees?.touch(e.cwd, undefined, e.init.sessionId)
+            } catch {
+              /* session still available */
+            }
+          }
+          if (e.type === 'work-title') titles.set(e.sessionId, e.title)
+          if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(IPC.host, e)
+        },
+        confirm: confirmWork,
+        archived: (id) => !!archived?.get(id),
+        title: (id) => titles.get(id),
+        archive: async (id) => {
+          if (!archive || devWorkspace.running(id)) return false
+          const result = await archive.archiveSession(id)
+          if (result.ok) devWorkspace.dispose(id)
+          return result.ok
+        }
+      },
+      join(app.getPath('userData'), 'local-schedules.json')
+    )
+    work.start()
+  } catch {
+    console.warn('Could not load local schedules')
+  }
   worktrees.start()
   // Quota and credits for the composer and the usage page; ~8 s each, never blocks startup.
   void host.agyCli('usage')
@@ -386,8 +619,116 @@ async function setPluginEnabled(id: unknown, on: unknown): Promise<void> {
     .catch(() => {})
 }
 
+async function confirmExtension(action: string, target: string): Promise<boolean> {
+  if (!mainWindow || mainWindow.isDestroyed()) return false
+  const zh = uiLang() === 'zh'
+  const labels: Record<string, string> = {
+    create: '创建技能',
+    edit: '修改技能',
+    remove: '移到回收站',
+    toggle: '切换技能状态',
+    importSkill: '导入技能',
+    'plugin.install': '安装插件',
+    'plugin.import': '导入插件',
+    'plugin.enable': '启用插件',
+    'plugin.disable': '停用插件',
+    'plugin.uninstall': '卸载插件',
+    'plugin.validate': '校验插件',
+    authorize: '授权远程服务',
+    forget: '清除本地授权',
+    inspect: '连接并检测服务',
+    resource: '读取资源',
+    mcpAppCall: '允许交互应用调用同一服务上的工具？',
+    mcpAppNetwork: '允许此应用访问下列网络来源？这些来源可能接收应用数据。',
+    mcpAppNew: '允许应用在当前项目新建后台会话并发送以下消息？',
+    mcpAppMessage: '允许应用向当前会话发送以下消息？',
+    mcpAppContext: '把下列应用内容附加到下一条消息？',
+    mcpAppFile: '在右侧打开工作区文件？',
+    mcpAppLink: '在外部浏览器中打开链接？',
+    prompt: '获取提示词'
+  }
+  const result = await dialog.showMessageBox(mainWindow, {
+    type: 'warning',
+    message: zh ? (labels[action] ?? action) : action,
+    detail:
+      target +
+      '\n\n' +
+      (zh
+        ? '请核对目标与来源。扩展可能读取文件、执行代码或连接网络。'
+        : 'Check the source and target. Extensions may read files, run code or contact remote services.'),
+    buttons: zh ? ['取消', '确认'] : ['Cancel', 'Confirm'],
+    defaultId: 0,
+    cancelId: 0
+  })
+  return result.response === 1
+}
+
 async function dispatch(method: string, args: unknown[]): Promise<unknown> {
-  if (method === 'previewFile' || method === 'previewPathInfo' || method === 'explorePath') {
+  if (method === 'work') {
+    if (!work) await agentReady
+    if (!work || typeof args[0] !== 'string') throw Error('WORK_OFFLINE')
+    return work.act(args[0], args[1] as WorkAction)
+  }
+  if (method === 'dev') {
+    if (typeof args[0] !== 'string') throw Error('DEV_SESSION')
+    return devWorkspace.act(args[0], args[1] as DevAction)
+  }
+  if (method === 'mcpApp') {
+    if (!manager || !mcpRuntime || typeof args[0] !== 'string') throw Error('MCP_APP_DENIED')
+    const { parent, allowed } = manager.appMount(args[0])
+    const owner = args[0]
+    return mcpRuntime.app(parent, args[1] as McpAppAction, widgets, allowed, {
+      link: (url) => shell.openExternal(url),
+      file: async (url) => {
+        const path = await previewPathInfo(manager?.cwdOf(owner), appFilePath(url))
+        if (path.kind !== 'file') throw Error('MCP_APP_DENIED')
+        return path.path
+      },
+      message: async (text, fresh, valid) => {
+        if (!work) throw Error('MCP_APP_DENIED')
+        return work.appMessage(owner, text, fresh, valid)
+      }
+    })
+  }
+  if (method === 'inspectMcp') {
+    if (!mcpRuntime) await agentReady
+    if (!mcpRuntime) throw new Error('MCP_CONNECT')
+    return mcpRuntime.inspect(args[0] as InspectAction)
+  }
+  if (method === 'extension') {
+    if (!extensions) await agentReady
+    if (!extensions) throw new Error('EXT_BUSY')
+    const action = args[0] as ExtensionAction
+    if (action?.kind === 'reload') {
+      if (typeof action.sessionId !== 'string' || !manager?.isLoaded(action.sessionId))
+        throw new Error('MCP_ID')
+      return { reload: await manager.refreshExtensions(action.sessionId) }
+    }
+    return extensions.execute(action)
+  }
+  if (method === 'managedMcp' || method === 'changeMcp') {
+    if (!managedMcp) await agentReady.catch(() => {})
+    if (!managedMcp) throw new Error('MCP_STORAGE')
+    if (method === 'managedMcp') return managedMcp.list()
+    const action = args[0] as McpChange
+    if (!action || typeof action !== 'object') throw new Error('MCP_ID')
+    const previous = managedMcp
+      .list()
+      .find((x) => x.id === (action.kind === 'save' ? action.draft?.id : action.id))
+    const detach = await managedMcp.change(action)
+    if (detach === false) return 'cancelled'
+    const result = detach && manager ? await manager.detachMcp(detach) : 'saved'
+    if (previous && action.kind !== 'enable') mcpRuntime?.forget(previous)
+    if (mainWindow && !mainWindow.isDestroyed())
+      mainWindow.webContents.send(IPC.host, { type: 'mcp' })
+    return result
+  }
+  if (
+    method === 'widgetPreview' ||
+    method === 'previewFile' ||
+    method === 'previewPathInfo' ||
+    method === 'explorePath'
+  ) {
     const [id, path] = args
     if (typeof id !== 'string' || !id) {
       if (method === 'explorePath') throw new Error('denied')
@@ -395,6 +736,7 @@ async function dispatch(method: string, args: unknown[]): Promise<unknown> {
     }
     const cwd = manager?.cwdOf(id)
     const session = { id, home: app.getPath('home') }
+    if (method === 'widgetPreview') return widgets.open(cwd, path, session)
     if (method === 'previewPathInfo') return previewPathInfo(cwd, path, session)
     if (method === 'explorePath') return explorePath(shell, cwd, path, session)
     return previewFile(cwd, path, session)
@@ -443,7 +785,14 @@ async function dispatch(method: string, args: unknown[]): Promise<unknown> {
     if (!archive) await agentReady.catch(() => {}) // created early in boot
     if (!archive) throw new Error('Not ready')
     const a = archive as unknown as Record<string, (...a: unknown[]) => unknown>
-    return a[method](...args)
+    const result = await a[method](...args)
+    if (
+      method === 'archiveSession' &&
+      (result as { ok?: boolean })?.ok &&
+      typeof args[0] === 'string'
+    )
+      devWorkspace.dispose(args[0])
+    return result
   }
   if (
     method === 'pluginList' ||
@@ -468,12 +817,36 @@ async function dispatch(method: string, args: unknown[]): Promise<unknown> {
   await agentReady
   await pluginsReady // newSession and setSessionFeature read the active plugins' features
   if (!manager) throw new Error('Agent is not running')
+  if (method === 'sessionMcp' || method === 'setSessionMcp') {
+    const [sid, id, on] = args
+    if (typeof sid !== 'string') throw new Error('MCP_ID')
+    if (method === 'sessionMcp') return manager.sessionMcp(sid)
+    if (typeof id !== 'string' || typeof on !== 'boolean') throw new Error('MCP_ID')
+    return manager.setSessionMcp(sid, id, on)
+  }
   if (method === 'setSessionFeature') {
     if (!featureService) throw new Error('Not ready')
     const [sessionId, key, on] = args
     if (typeof sessionId !== 'string' || typeof key !== 'string' || typeof on !== 'boolean')
       throw new Error('Invalid arguments')
     return featureService.setSessionFeature(sessionId, key, on, manager)
+  }
+  if (method === 'changeConversation') {
+    const id = args[0]
+    if (
+      !work ||
+      typeof id !== 'string' ||
+      (!manager.isLoaded(id) && !(await manager.listSessions()).some((s) => s.sessionId === id))
+    )
+      throw Error('WORK_SESSION')
+    const labels = work.labels.change(id, args[1])
+    if (mainWindow && !mainWindow.isDestroyed())
+      mainWindow.webContents.send(IPC.host, { type: 'sessions' })
+    return labels
+  }
+  if (method === 'listSessions') {
+    const sessions = await manager.listSessions()
+    return sessions.map((s) => ({ ...s, labels: work?.labels.get(s.sessionId) }))
   }
   if (method === 'newSession') args = [args[0], sanitizeFeatures(args[1])]
   const m = manager as unknown as Record<string, (...a: unknown[]) => unknown>
@@ -561,7 +934,10 @@ function createWindow(): void {
   mainWindow.on('session-end', () => (quitting = true))
   const onTheme = (): void => mainWindow?.setTitleBarOverlay(titleBarColors())
   nativeTheme.on('updated', onTheme)
-  mainWindow.on('closed', () => nativeTheme.off('updated', onTheme))
+  mainWindow.on('closed', () => {
+    devWorkspace.dispose()
+    nativeTheme.off('updated', onTheme)
+  })
   if (is.dev) {
     // Dev diagnostic: confirms the sandboxed preload exposed the API to the page.
     mainWindow.webContents.on('did-finish-load', () => {
@@ -574,6 +950,17 @@ function createWindow(): void {
   mainWindow.on('closed', () => (mainWindow = null))
 
   // The app window never navigates away (e.g. a link click in agent text).
+  mainWindow.webContents.on('will-frame-navigate', (event) => {
+    if (event.isMainFrame || widgets.allows(event.url)) return
+    // Only a direct child of a sandboxed app can follow its approved frame-src policy.
+    // The app frame itself cannot navigate away, nor can a nested frame create a new tree.
+    if (
+      event.frame?.parent?.url.startsWith('agy-widget://preview/') &&
+      /^https?:\/\//i.test(event.url)
+    )
+      return
+    event.preventDefault()
+  })
   mainWindow.webContents.on('will-navigate', (e, url) => {
     const devUrl = process.env['ELECTRON_RENDERER_URL']
     if (!(is.dev && devUrl && url.startsWith(devUrl))) e.preventDefault()
@@ -625,8 +1012,14 @@ app.whenReady().then(async () => {
   Menu.setApplicationMenu(null)
   app.on('browser-window-created', (_, window) => optimizer.watchWindowShortcuts(window))
 
+  protocol.handle('agy-widget', (request) => widgets.serve(request.url))
   ipcMain.handle(IPC.invoke, async (event, method: unknown, ...args: unknown[]) => {
-    if (!mainWindow || event.sender !== mainWindow.webContents) throw new Error('unknown sender')
+    if (
+      !mainWindow ||
+      event.sender !== mainWindow.webContents ||
+      event.senderFrame !== mainWindow.webContents.mainFrame
+    )
+      throw new Error('unknown sender')
     if (!isAgyMethod(method)) throw new Error('unknown method')
     return dispatch(method, args)
   })
@@ -648,6 +1041,8 @@ app.whenReady().then(async () => {
 
 app.on('before-quit', () => {
   quitting = true
+  devWorkspace.dispose()
+  work?.dispose()
   worktrees?.stop()
   acp?.dispose()
   void bridge?.stop()

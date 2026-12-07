@@ -51,6 +51,7 @@ test('initialize returns agent info: login methods, prompt capabilities, logout 
     ])
     expect(info.promptCapabilities).toEqual({ image: true, embeddedContext: true })
     expect(info.canLogout).toBe(true)
+    expect(info.canLoadSession).toBe(true)
   } finally {
     c.dispose()
   }
@@ -148,3 +149,14 @@ test('setConfigOption sends session/set_config_option', async () => {
     value: 'plan'
   })
 })
+
+test.each([undefined, false, 'true'])(
+  'loadSession requires explicit capability, got %j',
+  async (loadSession) => {
+    const request = vi.fn(async () => ({ agentCapabilities: { loadSession } }))
+    const c = new AcpClient({ onRequest: vi.fn(), onNotification: vi.fn(), request } as never)
+    expect((await c.initialize()).canLoadSession).toBe(false)
+    await expect(c.loadSession('s', 'C:/repo', [], '')).rejects.toThrow('MCP_NO_LOAD')
+    expect(request).toHaveBeenCalledTimes(1)
+  }
+)

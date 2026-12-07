@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import type { McpAppEntry } from '../../../shared/extensions'
+import type { ConversationLabels } from '../../../shared/types'
 import { ContextMenu } from './SelectionMenu'
 import type { AgyApi } from '../../../shared/ipc-contract'
 import { folderName, normalizeCwd } from '../../../shared/paths'
@@ -32,12 +34,20 @@ function buildSections(
   const groups = new Map<string, { path: string; list: SessionSummary[] }>()
   const pinned: SessionSummary[] = []
   const loose: SessionSummary[] = []
+  const named = new Map<string, SessionSummary[]>()
   for (const raw of sessions) {
     // A worktree session sits with the folder it was made from.
     const home = raw.originFolder ?? raw.cwd
     const s = home ? { ...raw, cwd: normalizeCwd(home) } : raw
     if (pinOrder.has(s.sessionId)) {
       pinned.push(s)
+      continue
+    }
+    const name = s.labels?.conversationGroupId
+    if (name) {
+      const rows = named.get(name) ?? []
+      rows.push(s)
+      named.set(name, rows)
       continue
     }
     // Desktop conversations outside any project go last, under "Conversations".
@@ -58,6 +68,7 @@ function buildSections(
     tooltip: path || undefined,
     list
   }))
+  sections.unshift(...[...named].map(([title, list]) => ({ key: ':group:' + title, title, list })))
   if (pinned.length) {
     pinned.sort((a, b) => pinOrder.get(a.sessionId)! - pinOrder.get(b.sessionId)!)
     sections.unshift({ key: ':pinned', title: t('pinnedSessions'), list: pinned })
@@ -104,8 +115,11 @@ function WorktreeLabel({ s }: { s: SessionSummary }): React.JSX.Element | null {
 
 export function Sidebar({
   api,
+  apps,
+  onApp,
   activeId,
   openIds = [],
+  canLoadSession = true,
   onOpen,
   onList,
   onActivate,
@@ -119,9 +133,12 @@ export function Sidebar({
   settingsOpen = false
 }: {
   api: AgyApi
+  apps?: McpAppEntry[]
+  onApp?: (entry: McpAppEntry) => void
   activeId: string | null
   /** Sessions already open in this window: clicking them only switches to them. */
   openIds?: string[]
+  canLoadSession?: boolean
   onOpen: (init: SessionInit, cwd: string) => void
   /** Receives every list this sidebar loads (the right rail reads worktree info from it). */
   onList?: (list: SessionSummary[]) => void
@@ -145,6 +162,14 @@ export function Sidebar({
   const { t, lang } = useI18n()
   const [rawSessions, setSessions] = useState<SessionSummary[]>([])
   const [prefs, setPrefs] = useState(readPreferences)
+  const [organizing, organize] = useState<{
+    s: SessionSummary
+    x: number
+    y: number
+    opener: HTMLElement | null
+  } | null>(null)
+  const globalApps = apps?.filter((e) => e.surface === 'global')
+  const zh = lang === 'zh'
   const [editing, setEditing] = useState<string | null>(null)
   const sessions = useMemo(
     () =>
@@ -221,9 +246,20 @@ export function Sidebar({
   useEffect(
     () =>
       api.onHost((e) => {
-        if (e.type === 'sessions') void refresh()
+        if (e.type === 'sessions' || e.type === 'work-open' || e.type === 'work-change')
+          void refresh()
+        if (e.type === 'work-title') {
+          const prev = readPreferences()
+          const next = { ...prev, titles: { ...prev.titles, [e.sessionId]: e.title } }
+          try {
+            localStorage.setItem(PREFERENCES, JSON.stringify(next))
+            setPrefs(next)
+          } catch {
+            setError(t('sessionSaveFailed'))
+          }
+        }
       }),
-    [api, refresh]
+    [api, refresh, t]
   )
 
   const savePrefs = (next: Preferences): void => {
@@ -234,8 +270,19 @@ export function Sidebar({
       setError(t('sessionSaveFailed'))
     }
   }
+  const changeLabels = async (id: string, patch: ConversationLabels): Promise<boolean> => {
+    try {
+      const labels = await api.changeConversation(id, patch)
+      setSessions((old) => old.map((s) => (s.sessionId === id ? { ...s, labels } : s)))
+      return true
+    } catch {
+      setError(t('sessionSaveFailed'))
+      return false
+    }
+  }
   const togglePin = (id: string): void => {
-    const pinned = prefs.pinned.includes(id)
+    const pinned = pinOrder.has(id)
+    void changeLabels(id, { pinned: !pinned })
     savePrefs({
       ...prefs,
       pinned: pinned ? prefs.pinned.filter((p) => p !== id) : [id, ...prefs.pinned]
@@ -304,11 +351,17 @@ export function Sidebar({
     [api, busy, onNew, onOpen, refresh]
   )
 
+  const unavailable = (s: SessionSummary): boolean =>
+    !canLoadSession && !openIds.includes(s.sessionId)
   const open = async (s: SessionSummary): Promise<void> => {
     // Re-loading an open session would replay its history over the live view (and the
     // main process refuses it mid-turn), so an open session is just brought to front.
     if (openIds.includes(s.sessionId)) {
       onActivate?.(s.sessionId)
+      return
+    }
+    if (!canLoadSession) {
+      setError(t('MCP_NO_LOAD'))
       return
     }
     if (onSelect) {
@@ -345,13 +398,25 @@ export function Sidebar({
 
   const needle = query.trim().toLowerCase()
   const matching = needle
-    ? sessions.filter((s) => (s.title || s.sessionId).toLowerCase().includes(needle))
+    ? sessions.filter((s) =>
+        [
+          s.title || s.sessionId,
+          s.labels?.conversationGroupId,
+          ...(s.labels?.tags ?? []),
+          s.labels?.starred ? (zh ? '收藏' : 'starred') : ''
+        ].some((v) => v?.toLowerCase().includes(needle))
+      )
     : sessions
   const shown = matching.filter((s) => s.archivedAt === undefined)
   const archivedList = matching
     .filter((s) => s.archivedAt !== undefined)
     .sort((a, b) => (b.archivedAt ?? 0) - (a.archivedAt ?? 0))
   const pinOrder = new Map(prefs.pinned.map((id, i) => [id, i]))
+  for (const s of shown) {
+    if (s.labels?.pinned === false) pinOrder.delete(s.sessionId)
+    else if (s.labels?.pinned && !pinOrder.has(s.sessionId))
+      pinOrder.set(s.sessionId, prefs.pinned.length + pinOrder.size)
+  }
   const sections = buildSections(shown, t, pinOrder)
 
   const resizeTo = (w: number): void => onResize?.(clampWidth(w))
@@ -526,7 +591,8 @@ export function Sidebar({
                         className={`sidebar-item${s.sessionId === activeId ? ' active' : ''}`}
                         aria-current={s.sessionId === activeId ? 'true' : undefined}
                         onClick={() => void open(s)}
-                        title={s.title}
+                        aria-disabled={unavailable(s) || undefined}
+                        title={unavailable(s) ? t('MCP_NO_LOAD') : s.title}
                       >
                         {status ? (
                           <span
@@ -539,7 +605,13 @@ export function Sidebar({
                         ) : (
                           <span className="item-status" aria-hidden="true" />
                         )}
-                        <span className="item-title">{s.title || s.sessionId.slice(0, 8)}</span>
+                        {s.labels?.starred && <Icon name="star" size={13} className="item-star" />}
+                        <span
+                          className="item-title"
+                          title={s.labels?.tags?.join(' · ') || undefined}
+                        >
+                          {s.title || s.sessionId.slice(0, 8)}
+                        </span>
                         <WorktreeLabel s={s} />
                         {s.updatedAt && (
                           <span className="item-time">
@@ -594,7 +666,8 @@ export function Sidebar({
                       className={`sidebar-item${s.sessionId === activeId ? ' active' : ''}`}
                       aria-current={s.sessionId === activeId ? 'true' : undefined}
                       onClick={() => void open(s)}
-                      title={s.title}
+                      aria-disabled={unavailable(s) || undefined}
+                      title={unavailable(s) ? t('MCP_NO_LOAD') : s.title}
                     >
                       <span className="item-status" aria-hidden="true" />
                       <span className="item-title">{name}</span>
@@ -634,6 +707,18 @@ export function Sidebar({
               run: () => togglePin(menu.s.sessionId)
             },
             {
+              id: 'star',
+              label: safeStarLabel(menu.s.labels?.starred, zh),
+              icon: <Icon name="star" size={14} />,
+              run: () => void changeLabels(menu.s.sessionId, { starred: !menu.s.labels?.starred })
+            },
+            {
+              id: 'labels',
+              label: zh ? '标签与分组' : 'Tags and group',
+              icon: <Icon name="tag" size={14} />,
+              run: () => organize({ ...menu, opener: menu.opener ?? null })
+            },
+            {
               id: 'archive',
               label: t('archive'),
               icon: <Icon name="archive" size={14} />,
@@ -643,6 +728,31 @@ export function Sidebar({
             }
           ]}
         />
+      )}
+      {organizing && (
+        <LabelsEditor
+          key={organizing.s.sessionId}
+          {...organizing}
+          zh={zh}
+          save={changeLabels}
+          close={() => organize(null)}
+        />
+      )}
+      {!!globalApps?.length && (
+        <div className="sidebar-apps">
+          <div>{zh ? '应用' : 'Apps'}</div>
+          {globalApps.map((entry) => (
+            <button
+              key={entry.id}
+              title={entry.server}
+              className="sidebar-item"
+              onClick={() => onApp?.(entry)}
+            >
+              <Icon name="grid" size={15} />
+              <span className="item-title">{entry.title}</span>
+            </button>
+          ))}
+        </div>
       )}
       {onSettings && (
         <div className="sidebar-foot">
@@ -684,5 +794,121 @@ export function Sidebar({
         />
       )}
     </nav>
+  )
+}
+
+function safeStarLabel(star: boolean | undefined, zh: boolean): string {
+  return star ? (zh ? '取消收藏' : 'Unstar') : zh ? '收藏' : 'Star'
+}
+function LabelsEditor({
+  s,
+  zh,
+  x,
+  y,
+  opener,
+  save,
+  close
+}: {
+  s: SessionSummary
+  zh: boolean
+  x: number
+  y: number
+  opener: HTMLElement | null
+  save: (id: string, patch: ConversationLabels) => Promise<boolean>
+  close: () => void
+}): React.JSX.Element {
+  const node = useRef<HTMLDialogElement>(null)
+  const [tags, setTags] = useState(s.labels?.tags?.join(zh ? '，' : ', ') ?? '')
+  const [group, setGroup] = useState(s.labels?.conversationGroupId ?? '')
+  const [busy, setBusy] = useState(false)
+  const [failed, fail] = useState(false)
+  const values = tags
+    .split(/[,，]/)
+    .map((v) => v.trim())
+    .filter(Boolean)
+  const invalid = values.length > 20 || values.some((v) => v.length > 48)
+  const finish = (): void => {
+    close()
+    opener?.focus()
+  }
+  useEffect(() => {
+    const el = node.current
+    if (!el) return
+    if (el.showModal) el.showModal()
+    else el.setAttribute('open', '')
+    el.querySelector('input')?.focus()
+    return () => el.close?.()
+  }, [])
+  return (
+    <dialog
+      ref={node}
+      className="labels-editor"
+      aria-labelledby="labels-title"
+      style={{
+        left: Math.max(8, Math.min(window.innerWidth - 306, x)),
+        top: Math.max(8, Math.min(window.innerHeight - 316, y))
+      }}
+      onCancel={finish}
+      onClick={(e) => {
+        if (e.target === e.currentTarget) finish()
+      }}
+    >
+      <form
+        onSubmit={(e) => {
+          e.preventDefault()
+          if (invalid || busy) return
+          setBusy(true)
+          void save(s.sessionId, { tags: values, conversationGroupId: group.trim() }).then((ok) => {
+            if (ok) finish()
+            else {
+              setBusy(false)
+              fail(true)
+            }
+          })
+        }}
+      >
+        <header>
+          <strong id="labels-title">{zh ? '标签与分组' : 'Tags and group'}</strong>
+          <button
+            type="button"
+            className="icon-button"
+            aria-label={zh ? '关闭' : 'Close'}
+            onClick={finish}
+          >
+            <Icon name="x" size={16} />
+          </button>
+        </header>
+        <label>
+          {zh ? '标签' : 'Tags'}
+          <input
+            value={tags}
+            placeholder={zh ? '用逗号分隔' : 'Separate with commas'}
+            onChange={(e) => setTags(e.target.value)}
+            aria-invalid={invalid}
+          />
+        </label>
+        <label>
+          {zh ? '分组' : 'Group'}
+          <input value={group} maxLength={80} onChange={(e) => setGroup(e.target.value)} />
+        </label>
+        {(invalid || failed) && (
+          <p role="alert">
+            {invalid
+              ? zh
+                ? '最多 20 个标签，每个不超过 48 个字符。'
+                : 'Up to 20 tags, 48 characters each.'
+              : zh
+                ? '保存失败，请重试。'
+                : 'Unable to save. Try again.'}
+          </p>
+        )}
+        <footer>
+          <span>{zh ? '仅保存在本机' : 'Stored on this device'}</span>
+          <button className="btn primary" disabled={busy || invalid}>
+            {zh ? '保存' : 'Save'}
+          </button>
+        </footer>
+      </form>
+    </dialog>
   )
 }

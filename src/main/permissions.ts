@@ -16,10 +16,17 @@ const AGYHOST_TOOL_PREFIX = 'mcp_agyhost_'
  * registered are approved silently. The prefix alone is not enough: a user's own MCP server
  * named `agyhost_*` would produce the same prefix.
  */
-function isRegisteredPluginTool(name: string, isPluginTool: (tool: string) => boolean): boolean {
+export function isRegisteredPluginTool(
+  name: string,
+  isPluginTool: (tool: string) => boolean
+): boolean {
   return (
     name.startsWith(AGYHOST_TOOL_PREFIX) && isPluginTool(name.slice(AGYHOST_TOOL_PREFIX.length))
   )
+}
+
+export function isMcpTool(name: string | undefined): boolean {
+  return /^mcp_/i.test(name ?? '')
 }
 
 /** Session-allowlist key: execute tools are scoped to the command's first word. */
@@ -36,7 +43,9 @@ export function permissionKey(tc: AcpToolCall): string {
  * per call (.env, .git, .vscode, ~/.gemini): that approval must stay one-off.
  */
 export function rememberable(tc: AcpToolCall, cwd: string | null | undefined): boolean {
-  return !touchesSensitivePath(tc, cwd)
+  // The CLI inventory has no trustworthy binding between a tool, its server and
+  // its destination. Never reuse permissions by name for an external MCP call.
+  return !!tc.name?.trim() && !isMcpTool(tc.name) && !touchesSensitivePath(tc, cwd)
 }
 
 export type PermissionDecision = { action: 'auto'; outcome: PermissionOutcome } | { action: 'ask' }
@@ -72,7 +81,7 @@ export function outcomeFor(
   p: RequestPermissionParams,
   choice: 'allow' | 'deny' | 'cancelled'
 ): PermissionOutcome {
-  if (choice === 'cancelled') return { outcome: { outcome: 'cancelled' } }
+  if (choice !== 'allow' && choice !== 'deny') return { outcome: { outcome: 'cancelled' } }
   const kind = choice === 'allow' ? 'allow_once' : 'reject_once'
   const opt = p.options.find((o) => o.kind === kind)
   // No matching option: fall back to cancelled, which agy treats as "not allowed".

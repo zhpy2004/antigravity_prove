@@ -22,7 +22,7 @@ interface State {
 }
 
 type Action =
-  | { type: 'event'; e: ManagerEvent }
+  | { type: 'event'; e: ManagerEvent; now?: number }
   | { type: 'open'; init: SessionInit; cwd?: string; keepActive?: boolean }
   | { type: 'active'; id: string }
   | { type: 'deactivate' } // back to the welcome screen
@@ -37,7 +37,8 @@ function reducer(s: State, a: Action): State {
       const { e } = a
       if (e.type === 'queue') return { ...s, queues: { ...s.queues, [e.sessionId]: e.items } }
       const view = s.views[e.sessionId] ?? emptyView(e.sessionId)
-      const next = e.type === 'update' ? applyUpdate(view, e.update) : applyHostEvent(view, e.event)
+      const next =
+        e.type === 'update' ? applyUpdate(view, e.update, a.now) : applyHostEvent(view, e.event)
       return next === view ? s : { ...s, views: { ...s.views, [e.sessionId]: next } }
     }
     case 'open': {
@@ -123,7 +124,15 @@ export function useSessions(api: AgyApi): {
     latest.current = state
   })
   const inFlight = useRef<Promise<void> | null>(null)
-  useEffect(() => api.onEvent((e) => dispatch({ type: 'event', e })), [api])
+  useEffect(() => api.onEvent((e) => dispatch({ type: 'event', e, now: Date.now() })), [api])
+  useEffect(
+    () =>
+      api.onHost((e) => {
+        if (e.type === 'work-open')
+          dispatch({ type: 'open', cwd: e.cwd, init: e.init, keepActive: true })
+      }),
+    [api]
+  )
   const setActive = useCallback((id: string) => dispatch({ type: 'active', id }), [])
   const clearActive = useCallback(() => dispatch({ type: 'deactivate' }), [])
   const openSession = useCallback(

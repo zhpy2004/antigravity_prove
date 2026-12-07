@@ -40,7 +40,7 @@ export function __setGhExec(fn: ExecLike | null): void {
 
 type GhResult = { ok: true; stdout: string } | { ok: false; missing: boolean }
 
-function runGh(args: string[]): Promise<GhResult> {
+export function runGh(args: string[]): Promise<GhResult> {
   return new Promise((resolve) => {
     try {
       exec(

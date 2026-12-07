@@ -118,3 +118,42 @@ test('title bar: hiding the sidebar frees its space; a running session shows a s
   await userEvent.click(within(bar).getByRole('button', { name: 'Hide sidebar' }))
   expect(container.querySelector('.app')).toHaveClass('no-sidebar')
 })
+
+test('organize from the existing menu, filter by tag and launch global entries only', async () => {
+  const api = fakeApi()
+  api.listSessions.mockResolvedValue(LIST)
+  const onApp = vi.fn()
+  const app = {
+    id: 'main',
+    server: 'demo',
+    surface: 'global' as const,
+    title: 'Project board',
+    tool: 'open'
+  }
+  render(
+    <Sidebar
+      api={api}
+      activeId={null}
+      onOpen={vi.fn()}
+      apps={[app, { ...app, id: 'side', surface: 'aux_pane', title: 'Pane' }]}
+      onApp={onApp}
+    />
+  )
+  await screen.findByText('Alpha parser')
+  await userEvent.click(screen.getByRole('button', { name: 'Project board' }))
+  expect(onApp).toHaveBeenCalledWith(app)
+  expect(screen.queryByText('Pane')).toBeNull()
+  fireEvent.contextMenu(screen.getByText('Alpha parser'))
+  await userEvent.click(screen.getByRole('menuitem', { name: 'Tags and group' }))
+  await userEvent.type(screen.getByLabelText('Tags'), 'visual，QA')
+  await userEvent.type(screen.getByLabelText('Group'), 'Release')
+  await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+  expect(api.changeConversation).toHaveBeenCalledWith('s1', {
+    conversationGroupId: 'Release',
+    tags: ['visual', 'QA']
+  })
+  expect(await screen.findByText('Release')).toBeInTheDocument()
+  await userEvent.type(screen.getByRole('searchbox'), 'visual')
+  expect(screen.queryByText('Beta docs')).toBeNull()
+  expect(screen.getByText('Alpha parser')).toBeInTheDocument()
+})

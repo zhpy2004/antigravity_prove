@@ -267,3 +267,22 @@ test('searchFiles looks in the given folder', async () => {
   writeFileSync(join(dir, 'parser.ts'), 'x')
   expect(await host.searchFiles(dir, 'pars')).toEqual(['parser.ts'])
 })
+
+test('local inventory commands cannot change the account login state', async () => {
+  const { host } = setup(async (cmd) =>
+    cmd === 'usage'
+      ? { ok: false, command: 'usage', reason: 'logged-out', text: '', fetchedAt: 1 }
+      : {
+          ok: true,
+          command: cmd as 'mcp' | 'plugins',
+          data: [],
+          text: '',
+          fetchedAt: Date.now() + 1000
+        }
+  )
+  await host.agyCli('usage')
+  await host.agyCli('mcp')
+  await host.agyCli('plugins')
+  expect(host.agentInfo().loggedOut).toBe(true)
+  await expect(host.agyCli('plugin install' as never)).rejects.toThrow(/read-only/)
+})

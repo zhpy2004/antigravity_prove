@@ -247,7 +247,8 @@ describe('reload events', () => {
         source: 'app'
       }),
       loading: true,
-      applying: true
+      applying: true,
+      beforeReload: filled()
     })
   })
 
@@ -257,6 +258,7 @@ describe('reload events', () => {
     v = applyHostEvent(freeze(v), { kind: 'reload', phase: 'done', configOptions: NEW_CONFIG })
     expect(v.loading).toBe(false)
     expect(v.applying).toBe(false)
+    expect(v.beforeReload).toBeUndefined()
     expect(v.configOptions).toEqual(NEW_CONFIG)
     expect(v.items).toHaveLength(1)
   })

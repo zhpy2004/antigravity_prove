@@ -11,7 +11,7 @@ import { usePetMood } from '../use-pet-mood'
 import { QueueList } from './QueueList'
 import { QuotaRing, QuotaBanner } from './QuotaHint'
 import { SlashMenu } from './SlashMenu'
-import { useSlash } from '../slash'
+import { useSlash, useDesktopCommands, expandSkillCommand } from '../slash'
 import { useAttachments } from '../attachments'
 import { AttachmentChips } from './AttachmentTray'
 import { DropVeil } from './FileDrop'
@@ -31,6 +31,8 @@ import {
   removeReference,
   useReferences
 } from '../plugins/references-store'
+import type { McpMount } from '../../../shared/managed-mcp'
+import { mcpError } from '../mcp-error'
 import { useSessionFeatures } from '../plugins/use-session-features'
 import { readDraft, writeDraft } from '../drafts'
 import {
@@ -65,6 +67,7 @@ export function Composer({
   worktreeCleaned = false,
   usage,
   imagesAllowed = true,
+  canLoadSession = true,
   onOpenUsage,
   pet
 }: {
@@ -80,6 +83,7 @@ export function Composer({
   usage?: AgyCliResult
   /** agy's promptCapabilities.image: false refuses pasted / dropped images. */
   imagesAllowed?: boolean
+  canLoadSession?: boolean
   /** The quota popover's "View all": open the usage page in settings. */
   onOpenUsage?: () => void
   /** The desk pet above the input (Settings › General › Appearance). */
@@ -87,7 +91,9 @@ export function Composer({
 }): React.JSX.Element {
   // Unsent text is kept per session, so switching sessions (or restarting) doesn't lose it.
   const [text, setText] = useState(() => readDraft(sessionId))
-  const slash = useSlash(text, view.commands)
+  const { t, optionName, lang } = useI18n()
+  const commands = useDesktopCommands(api, sessionId, text, view.commands, lang === 'zh')
+  const slash = useSlash(text, commands)
   const att = useAttachments(api, imagesAllowed)
   const mention = useMention(api, view.cwd, text)
   const pickMention = (i: number): void => {
@@ -99,6 +105,22 @@ export function Composer({
   useEffect(() => writeDraft(sessionId, text), [sessionId, text])
   // "Attach to chat" in the diff pane: the same "@path " text and file attachment as picking an @ match.
   const { add: addAttachment } = att
+  useEffect(() => {
+    const onReference = (event: Event): void => {
+      const d = (
+        event as CustomEvent<{
+          sessionId: string
+          text: string
+          attachment?: Parameters<typeof addAttachment>[0]
+        }>
+      ).detail
+      if (!d || d.sessionId !== sessionId) return
+      if (d.attachment) addAttachment(d.attachment)
+      setText((cur) => (cur ? cur + '\n' : '') + d.text + '\n')
+    }
+    window.addEventListener('agy:dev-reference', onReference)
+    return () => window.removeEventListener('agy:dev-reference', onReference)
+  }, [sessionId, addAttachment])
   const cwd = view.cwd
   useEffect(() => {
     const onAttach = (e: Event): void => {
@@ -128,7 +150,6 @@ export function Composer({
   const mode = opt('mode')
   const model = opt('model')
   const thought = opt('thought_level')
-  const { t, optionName, lang } = useI18n()
   const nameOf = (o: typeof mode): string | undefined =>
     o && optionName(o.id, o.currentValue, o.options.find((x) => x.value === o.currentValue)?.name)
   const localized = (o: NonNullable<typeof mode>): NonNullable<typeof mode>['options'] =>
@@ -190,6 +211,40 @@ export function Composer({
     return () => window.removeEventListener(REPLY_ADDED_EVENT, onAdded)
   }, [sessionId])
   const skills = useSessionFeatures(api, sessionId)
+  const [mountList, setMountList] = useState<{
+    menu: OpenMenu
+    sessionId: string
+    items: McpMount[]
+  }>()
+  const mounts =
+    mountList?.menu === menu && mountList.sessionId === sessionId && !view.applying
+      ? mountList.items
+      : []
+  useEffect(() => {
+    if (menu?.which !== 'mode' || view.applying) return
+    let live = true
+    api.sessionMcp(sessionId).then(
+      (list) => {
+        if (live) setMountList({ menu, sessionId, items: list })
+      },
+      (e: unknown) => {
+        if (live) setError(mcpError(e, t))
+      }
+    )
+    return () => {
+      live = false
+    }
+  }, [api, sessionId, menu, view.applying, t])
+  const toggleMcp = (id: string): void => {
+    const mount = mounts.find((x) => x.id === id)
+    if (!mount) return
+    void api.setSessionMcp(sessionId, id, !mount.on).then(
+      (result) => {
+        if (result === 'deferred') toast({ text: t('featureDeferred') })
+      },
+      (e: unknown) => setError(mcpError(e, t))
+    )
+  }
   const toggleFeature = (key: string): void => {
     const f = skills.features.find((x) => x.key === key)
     if (!f) return
@@ -199,7 +254,13 @@ export function Composer({
         skills.refresh()
       },
       (e: unknown) => {
-        setError(e instanceof Error ? e.message : String(e))
+        setError(
+          /\bMCP_[A-Z_]+\b/.test(String(e))
+            ? mcpError(e, t)
+            : e instanceof Error
+              ? e.message
+              : String(e)
+        )
         skills.refresh()
       }
     )
@@ -231,7 +292,10 @@ export function Composer({
       worktreeCleaned
     )
       return
-    const out = withComments(cs, withBlocks(blocks, withReplies(rs, sent)))
+    const out = withComments(
+      cs,
+      withBlocks(blocks, withReplies(rs, expandSkillCommand(sent, commands)))
+    )
     const ids = cs.map((c) => c.id)
     track(ids, true)
     setText('')
@@ -248,7 +312,14 @@ export function Composer({
         track(ids, false)
         // Never lose what the user typed: put it back unless they've started typing again.
         setText((cur) => (cur === '' ? sent : cur))
-        setError(e instanceof Error ? e.message : String(e))
+        for (const file of files) att.add(file)
+        setError(
+          /\bMCP_[A-Z_]+\b/.test(String(e))
+            ? mcpError(e, t)
+            : e instanceof Error
+              ? e.message
+              : String(e)
+        )
       }
     )
   }
@@ -317,7 +388,7 @@ export function Composer({
         <SlashMenu
           items={slash.items}
           index={slash.index}
-          onPick={(i) => setText(`/${slash.items[i].name} `)}
+          onPick={(i) => setText(slash.items[i].draft ?? '/' + slash.items[i].name + ' ')}
         />
       )}
       {pending.comments.length > 0 && (
@@ -464,7 +535,7 @@ export function Composer({
             }
             if ((e.key === 'Enter' && !e.shiftKey) || e.key === 'Tab') {
               e.preventDefault()
-              setText(`/${slash.items[slash.index].name} `)
+              setText(slash.items[slash.index].draft ?? '/' + slash.items[slash.index].name + ' ')
               return
             }
             if (e.key === 'Escape') {
@@ -520,14 +591,57 @@ export function Composer({
               ? [
                   {
                     id: 'skills',
-                    label: t('skills'),
+                    label: t('desktopFeatures'),
                     toggles: true,
                     options: skills.features.map((f) => ({
                       value: f.key,
                       name: f.label[lang],
+                      disabled: !canLoadSession,
+                      description: canLoadSession ? undefined : t('MCP_NO_LOAD'),
                       checked: f.on
                     })),
                     onPick: toggleFeature
+                  }
+                ]
+              : []),
+            ...(mounts.length
+              ? [
+                  {
+                    id: 'mcp',
+                    label: t('appMcpSession'),
+                    toggles: true,
+                    options: mounts.map((m) => ({
+                      value: m.id,
+                      name: m.id,
+                      checked: m.on,
+                      disabled: m.disabled || !canLoadSession,
+                      description: !canLoadSession
+                        ? t('MCP_NO_LOAD')
+                        : m.issue
+                          ? mcpError(m.issue, t)
+                          : m.state === 'submitted' && m.connection
+                            ? {
+                                connected: lang === 'zh' ? '已连接' : 'Connected',
+                                connecting: lang === 'zh' ? '连接中' : 'Connecting',
+                                disconnected: lang === 'zh' ? '未连接' : 'Disconnected',
+                                error:
+                                  lang === 'zh'
+                                    ? '连接失败，请在扩展页检测'
+                                    : 'Connection failed. Check in Extensions.'
+                              }[m.connection]
+                            : t(
+                                (
+                                  {
+                                    blocked: 'MCP_REVOKED',
+                                    off: 'appMcpOff',
+                                    submitted: 'appMcpSubmitted',
+                                    pending: 'featureDeferred',
+                                    failed: 'appMcpFailed'
+                                  } as const
+                                )[m.state]
+                              )
+                    })),
+                    onPick: toggleMcp
                   }
                 ]
               : [])

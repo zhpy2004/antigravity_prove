@@ -1,3 +1,14 @@
+import type { WorkState, WorkAction } from './work'
+import type { DevAction, DevEvent, DevSnapshot } from './dev-workspace'
+import type {
+  McpAppAction,
+  McpAppResult,
+  ExtensionAction,
+  ExtensionResult,
+  InspectAction,
+  InspectResult
+} from './extensions'
+import type { ManagedServer, McpChange, McpChangeResult, McpMount } from './managed-mcp'
 import type { AgyCliCommand, AgyCliResult } from './agy-cli-data'
 import type { AppSettings, SettingsPatch } from './app-settings'
 import type { UsageSnapshot } from './usage-snapshot'
@@ -44,6 +55,11 @@ export type HostBroadcast =
   | { type: 'plugin'; pluginId: string; event: string; data?: unknown }
   /** The plugin list or a plugin's on/off state changed: re-read `pluginList`. */
   | { type: 'plugins' }
+  | DevEvent
+  | { type: 'work-open'; init: SessionInit; cwd: string }
+  | { type: 'work-change'; sessionId: string }
+  | { type: 'work-title'; sessionId: string; title: string }
+  | { type: 'mcp' }
   /** Progress of a worktree being created for a new session. */
   | {
       type: 'worktree'
@@ -79,6 +95,7 @@ export type FilePreview =
 export type AgyMethod =
   | 'newSession'
   | 'loadSession'
+  | 'changeConversation'
   | 'listSessions'
   | 'send'
   | 'cancel'
@@ -117,6 +134,8 @@ export type AgyMethod =
   | 'previewPathInfo'
   | 'explorePath'
   | 'previewFile'
+  | 'widgetPreview'
+  | 'mcpApp'
   | 'archiveSession'
   | 'unarchiveSession'
   | 'repoInfo'
@@ -128,10 +147,19 @@ export type AgyMethod =
   | 'pluginCall'
   | 'sessionFeatures'
   | 'setSessionFeature'
+  | 'dev'
+  | 'work'
+  | 'extension'
+  | 'inspectMcp'
+  | 'managedMcp'
+  | 'changeMcp'
+  | 'sessionMcp'
+  | 'setSessionMcp'
 
 const METHODS: ReadonlySet<string> = new Set<AgyMethod>([
   'newSession',
   'loadSession',
+  'changeConversation',
   'listSessions',
   'send',
   'cancel',
@@ -170,6 +198,8 @@ const METHODS: ReadonlySet<string> = new Set<AgyMethod>([
   'previewPathInfo',
   'explorePath',
   'previewFile',
+  'widgetPreview',
+  'mcpApp',
   'archiveSession',
   'unarchiveSession',
   'repoInfo',
@@ -180,7 +210,15 @@ const METHODS: ReadonlySet<string> = new Set<AgyMethod>([
   'setPluginEnabled',
   'pluginCall',
   'sessionFeatures',
-  'setSessionFeature'
+  'setSessionFeature',
+  'dev',
+  'work',
+  'extension',
+  'inspectMcp',
+  'managedMcp',
+  'changeMcp',
+  'sessionMcp',
+  'setSessionMcp'
 ])
 
 /** The main process dispatches only these names, so the renderer can't reach arbitrary properties. */
@@ -192,6 +230,10 @@ export interface AgyApi {
   /** `features`: the welcome page's plugin toggles for the new session (feature key → on). */
   newSession(cwd: string, features?: Record<string, boolean>): Promise<SessionInit>
   loadSession(id: string, cwd: string): Promise<SessionInit>
+  changeConversation(
+    sessionId: string,
+    labels: import('./types').ConversationLabels
+  ): Promise<import('./types').ConversationLabels>
   listSessions(): Promise<SessionSummary[]>
   send(id: string, text: string, attachments?: Attachment[]): Promise<'sent' | 'queued'>
   cancel(id: string): Promise<void>
@@ -199,7 +241,7 @@ export interface AgyApi {
   resolvePermission(
     id: string,
     requestKey: string,
-    choice: 'allow' | 'deny',
+    choice: 'allow' | 'deny' | 'cancelled',
     remember: boolean
   ): Promise<void>
   answerAsk(id: string, askId: string, answers: AskAnswers): Promise<void>
@@ -265,6 +307,8 @@ export interface AgyApi {
   previewPathInfo(sessionId: string, path: string): Promise<PreviewPathInfo>
   explorePath(sessionId: string, path: string): Promise<void>
   previewFile(sessionId: string, path: string): Promise<FilePreview>
+  widgetPreview(sessionId: string, path: string): Promise<string>
+  mcpApp(sessionId: string, action: McpAppAction): Promise<McpAppResult>
   /**
    * Hides the session in this app's sidebar (agy's data is untouched). 'running': a turn is
    * in progress; nothing is recorded.
@@ -296,6 +340,14 @@ export interface AgyApi {
   cancelWorktree(id: string): Promise<void>
   /** Records which session runs in the worktree. */
   attachWorktreeSession(id: string, sessionId: string): Promise<void>
+  work(sessionId: string, action: WorkAction): Promise<WorkState>
+  dev(sessionId: string, action: DevAction): Promise<DevSnapshot>
+  extension(action: ExtensionAction): Promise<ExtensionResult>
+  inspectMcp(action: InspectAction): Promise<InspectResult>
+  managedMcp(): Promise<ManagedServer[]>
+  changeMcp(action: McpChange): Promise<McpChangeResult>
+  sessionMcp(sessionId: string): Promise<McpMount[]>
+  setSessionMcp(sessionId: string, id: string, on: boolean): Promise<'reloaded' | 'deferred'>
   pluginList(): Promise<PluginInfo[]>
   /** Switches a plugin on or off; sessions using its features reload (2 at a time). */
   setPluginEnabled(id: string, on: boolean): Promise<void>

@@ -373,3 +373,99 @@ describe('permission requests for agyhost tools', () => {
     expect(settled).toBe(false) // waiting on the user, not auto-allowed
   })
 })
+
+describe('permission boundary', () => {
+  const options: RequestPermissionParams['options'] = [
+    { kind: 'allow_once', name: 'Allow', optionId: 'a' },
+    { kind: 'reject_once', name: 'Reject', optionId: 'r' }
+  ]
+  const start = async () => {
+    await setup()
+    const { sessionId } = await manager.newSession('C:/p', { 'fake.note': false })
+    const events: any[] = []
+    manager.on('event', (e) => events.push(e.type === 'host' ? e.event : e))
+    const send = (name: string, args: Record<string, unknown>, choices = options) =>
+      permHandler({ sessionId, toolCall: { toolCallId: 't', name, args }, options: choices })
+    return { events, send, sessionId }
+  }
+  test('a nonexistent allow option cannot grant a future permission or display success', async () => {
+    const { events, send, sessionId } = await start()
+    const answer = send('write_file', { Path: 'notes.md' }, [options[1]])
+    manager.resolvePermission(sessionId, events[0].requestKey, 'allow', true)
+    expect(await answer).toEqual({ outcome: { outcome: 'cancelled' } })
+    expect(events.at(-1).resolution).toBe('cancelled')
+    await manager.reloadSession(sessionId)
+    void send('write_file', { Path: 'notes.md' })
+    expect(events.at(-1).kind).toBe('permission')
+  })
+  test('full access records a masked automatic approval and still requires a valid allow option', async () => {
+    const { events, send, sessionId } = await start()
+    acp.setConfigOption = async () => []
+    await manager.setConfig(sessionId, 'mode', 'full-access')
+    await expect(send('mcp_demo_read', { password: 'DUMMY' })).resolves.toEqual({
+      outcome: { outcome: 'selected', optionId: 'a' }
+    })
+    expect(events.at(-1).resolution).toBe('auto')
+    expect(JSON.stringify(events)).not.toContain('DUMMY')
+    void send('mcp_demo_read', { password: 'DUMMY' }, [options[1]])
+    expect(events.at(-1).kind).toBe('permission')
+  })
+  test('an enabled desktop plugin still receives its full tool payload', async () => {
+    await setup()
+    const { sessionId } = await manager.newSession('C:/p', { 'fake.note': true })
+    const send = vi.fn()
+    manager.on('event', send)
+    const rawInput = { prompt: 'x'.repeat(6000), url: 'https://a.invalid/?page=2' }
+    acp.emit('update', sessionId, {
+      sessionUpdate: 'tool_call',
+      name: 'mcp_agyhost_fake_note',
+      toolCallId: 't',
+      rawInput
+    })
+    expect(send).toHaveBeenCalledWith(
+      expect.objectContaining({ update: expect.objectContaining({ rawInput }) })
+    )
+  })
+  test('a registered but disabled plugin tool is not implicitly trusted', async () => {
+    const { events, send } = await start()
+    void send('mcp_agyhost_fake_note', {})
+    expect(events.at(-1).kind).toBe('permission')
+  })
+  test('external approvals cannot be remembered by a forged renderer choice, including after reload', async () => {
+    const { events, send, sessionId } = await start()
+    const answer = send('mcp_browser_go', { url: 'https://a.invalid' })
+    expect(events[0].params.canRemember).toBe(false)
+    manager.resolvePermission(sessionId, events[0].requestKey, 'allow', true)
+    expect(await answer).toEqual({ outcome: { outcome: 'selected', optionId: 'a' } })
+    await manager.reloadSession(sessionId)
+    void send('mcp_browser_go', { url: 'https://b.invalid' })
+    expect(events.at(-1).kind).toBe('permission')
+  })
+  test('permission and timeline IPC omit nested secrets and retain ordinary arguments', async () => {
+    const { events, sessionId } = await start()
+    const toolCall = {
+      toolCallId: 'id',
+      name: 'mcp_api_read',
+      args: {
+        url: 'https://me:DUMMY@example.org/path?token=DUMMY',
+        headers: { Authorization: 'Bearer DUMMY' },
+        list: [{ api_key: 'DUMMY' }],
+        method: 'GET',
+        toolSummary: 'Read'
+      },
+      rawInput: { password: 'DUMMY', limit: 2 }
+    }
+    void permHandler({ sessionId, toolCall, options })
+    acp.emit('update', sessionId, { sessionUpdate: 'tool_call', ...toolCall })
+    acp.emit('update', sessionId, {
+      sessionUpdate: 'tool_call_update',
+      toolCallId: 'id',
+      rawInput: { secret: 'DUMMY' }
+    })
+    expect(JSON.stringify(events)).not.toContain('DUMMY')
+    expect(events[0].params.toolCall.args).toMatchObject({ method: 'GET', limit: 2 })
+    expect(events[0].params.toolCall.args.toolSummary).toBeUndefined()
+    expect(events[1].update.rawInput).toMatchObject({ method: 'GET', limit: 2 })
+    expect(toolCall.rawInput.password).toBe('DUMMY')
+  })
+})

@@ -91,6 +91,26 @@ function* commandWords(input: Record<string, unknown> | undefined): Generator<st
     if (COMMAND_KEY.test(k) && typeof v === 'string') yield* words(v)
 }
 
+// Nested records occur in batch operations. If the structure is too deep or
+// large to inspect, do not issue a reusable grant.
+function nestedSensitive(input: unknown, cwd: string | null | undefined): boolean {
+  const pending: unknown[] = [input]
+  let budget = 1024
+  while (pending.length) {
+    const value = pending.pop()
+    if (!value || typeof value !== 'object') continue
+    const record = value as Record<string, unknown>
+    for (const child of Object.values(record)) {
+      if (--budget < 0) return true
+      if (child && typeof child === 'object') pending.push(child)
+    }
+    if (value === input) continue
+    for (const path of pathValues(record)) if (isSensitivePath(path, cwd)) return true
+    for (const word of commandWords(record)) if (isSensitivePath(word, cwd)) return true
+  }
+  return false
+}
+
 /** Does this tool call read, write or run something in a protected location? */
 export function touchesSensitivePath(tc: AcpToolCall, cwd: string | null | undefined): boolean {
   const candidates: string[] = []
@@ -105,5 +125,9 @@ export function touchesSensitivePath(tc: AcpToolCall, cwd: string | null | undef
     isAbsolute(normalizeAgyPath(v))
   )
   const base = tc.kind === 'execute' && runIn ? runIn : cwd
-  return candidates.some((c) => isSensitivePath(c, base))
+  return (
+    candidates.some((c) => isSensitivePath(c, base)) ||
+    nestedSensitive(tc.args, base) ||
+    nestedSensitive(tc.rawInput, base)
+  )
 }

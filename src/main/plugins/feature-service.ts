@@ -21,7 +21,7 @@ export interface PluginSessionPort {
     ctx: ToolContext & { features: Record<string, boolean> }
   ): Promise<unknown>
   /** `name` carries the `<pluginId>_` prefix. */
-  hasTool(name: string): boolean
+  hasTool(name: string, features?: Record<string, boolean>): boolean
 }
 
 /** A feature map from the renderer: a plain object, only boolean values kept. Otherwise undefined. */
@@ -163,8 +163,9 @@ export class FeatureService implements PluginSessionPort {
     return handler(args, { sessionId: ctx.sessionId, cwd: ctx.cwd })
   }
 
-  hasTool(name: string): boolean {
-    return this.ownerOf(name) !== undefined
+  hasTool(name: string, features?: Record<string, boolean>): boolean {
+    const owner = this.ownerOf(name)
+    return !!owner && (!features || features[owner.featureKey] === true)
   }
 
   private ownerOf(name: string): ToolOwner | undefined {

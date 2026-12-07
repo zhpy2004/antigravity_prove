@@ -227,7 +227,23 @@ function callHost(tool, args) {
   })
 }
 
-const send = (obj) => process.stdout.write(JSON.stringify(obj) + '\n')
+const legacy = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05']
+const modern = '2026-07-28'
+const info = { name: 'agyhost', version: '0.2.0' }
+const modernRequests = new Map()
+const send = (obj) => {
+  const method = modernRequests.get(obj.id)
+  modernRequests.delete(obj.id)
+  if (method && obj.result) {
+    obj.result.resultType = 'complete'
+    obj.result._meta = { 'io.modelcontextprotocol/serverInfo': info }
+    if (method === 'tools/list' || method === 'server/discover') {
+      obj.result.ttlMs = 0
+      obj.result.cacheScope = 'private'
+    }
+  }
+  process.stdout.write(JSON.stringify(obj) + '\n')
+}
 const toolText = (id, text, isError = false) =>
   send({
     jsonrpc: '2.0',
@@ -241,7 +257,13 @@ async function onExtraToolCall(id, name, rawArgs) {
   delete args.toolSummary // agy adds this to every call
   try {
     const result = await callHost(name, args)
-    toolText(id, JSON.stringify(result ?? null))
+    if (name === 'dev_preview_screenshot' && typeof result?.image === 'string') {
+      send({
+        jsonrpc: '2.0',
+        id,
+        result: { content: [{ type: 'image', mimeType: 'image/jpeg', data: result.image }] }
+      })
+    } else toolText(id, JSON.stringify(result ?? null))
   } catch (e) {
     toolText(id, e.hostMessage ?? `Antigravity Desktop is not reachable: ${e.message}`, true)
   }
@@ -276,17 +298,41 @@ createInterface({ input: process.stdin, crlfDelay: Infinity }).on('line', (line)
   } catch {
     return
   }
+  if (!msg || typeof msg !== 'object') return
   const { id, method, params } = msg
   if (id === undefined || id === null) return // notifications (e.g. notifications/initialized)
+  const version = params?._meta?.['io.modelcontextprotocol/protocolVersion']
+  if (version !== undefined && version !== modern) {
+    send({
+      jsonrpc: '2.0',
+      id,
+      error: {
+        code: -32022,
+        message: 'Unsupported protocol version',
+        data: { supported: [modern, ...legacy], requested: version }
+      }
+    })
+    return
+  }
+  if (version === modern || method === 'server/discover') modernRequests.set(id, method)
   switch (method) {
+    case 'server/discover':
+      send({
+        jsonrpc: '2.0',
+        id,
+        result: { supportedVersions: [modern, ...legacy], capabilities: { tools: {} } }
+      })
+      return
     case 'initialize':
       send({
         jsonrpc: '2.0',
         id,
         result: {
-          protocolVersion: (params && params.protocolVersion) || '2024-11-05',
+          protocolVersion: legacy.includes(params?.protocolVersion)
+            ? params.protocolVersion
+            : legacy[0],
           capabilities: { tools: {} },
-          serverInfo: { name: 'agyhost', version: '0.1.0' }
+          serverInfo: info
         }
       })
       return

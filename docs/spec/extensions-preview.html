@@ -1,0 +1,216 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>扩展 · 设置交互稿</title>
+<link rel="stylesheet" href="../../src/renderer/src/styles.css">
+<style>
+  .settings {width:min(100%, 980px); margin:0 auto}
+  .settings-head {padding:22px 26px 24px}
+  .settings-body {gap:32px}
+  .settings-panel {padding:3px 5px 20px; scrollbar-width:thin}
+  .settings-nav span,.line,.toolbar,.tabs,.lookup,.row,.top,.logo {display:flex;align-items:center;gap:9px}
+  .settings-nav span {padding:0 12px;min-height:35px;color:var(--muted);border-radius:8px}
+  .settings-nav .now {color:var(--text);background:var(--accent-soft);font-weight:600}
+  .now svg,.logo svg {color:var(--accent)}
+  .top,.row {justify-content:space-between}
+  .note,.demo,.small,details p {color:var(--muted);font-size:13px;line-height:1.65}
+  .demo {margin-left:auto;font-size:12px}
+  h2,h3,p {margin:0}
+  h2 {font-size:18px}
+  h3 {font-size:13px;font-weight:600;margin:22px 0 9px}
+  .tabs {gap:26px;border-bottom:1px solid var(--border);margin:10px 0 18px}
+  .tabs button {display:flex;align-items:center;gap:7px;color:var(--muted);min-height:43px;border-bottom:2px solid transparent}
+  .tabs button:hover,summary:hover strong {color:var(--text)}
+  .tabs [aria-selected=true] {color:var(--accent);border-color:currentColor;font-weight:600}
+  .tabs small {font-variant-numeric:tabular-nums;font-weight:400;font-size:12px}
+  .toolbar {gap:12px;margin:0 0 16px}
+  .lookup,select {border:1px solid var(--border-strong);border-radius:8px;background:var(--surface);height:35px;padding:0 11px;color:var(--muted)}
+  .lookup {flex:1;min-width:0}
+  .lookup:focus-within {border-color:var(--accent)}
+  input[type=search] {width:100%;min-width:0;border:0;outline:none;background:none;font:inherit;color:var(--text)}
+  input::placeholder {color:var(--muted)}
+  select {font:13px var(--font);color:var(--text);cursor:pointer}
+  option {background:var(--bg)}
+  .list {background:var(--surface);border:1px solid var(--border);border-radius:12px}
+  details+details {border-top:1px solid var(--border)}
+  summary {list-style:none;cursor:pointer;display:flex;align-items:center;gap:13px;padding:13px 16px;border-radius:10px}
+  summary:hover {background:var(--surface)}
+  summary>.icon {color:var(--muted)}
+  [open]>summary>.icon {transform:rotate(90deg)}
+  .logo {color:var(--accent);background:var(--accent-soft);height:34px;width:34px;border-radius:9px;justify-content:center;flex:none}
+  .copy {flex:1;min-width:0;overflow-wrap:anywhere}
+  .copy strong {font-size:14px;font-weight:600}
+  .copy .note {margin-top:2px}
+  .meta {font-size:12px;color:var(--muted);flex:none}
+  .details {padding:0 16px 15px 63px;overflow-wrap:anywhere}
+  .details code {display:block;margin:8px 0 0;color:var(--text)}
+  .empty {text-align:center;padding:30px 15px}
+  .empty .logo {margin:0 auto 12px}
+  .empty p {margin-top:5px}
+  .plugin-switch {min-height:30px}
+  .btn {font-size:13px}
+  .plugin-card {padding:16px}
+  .plugin-card p {margin-top:7px}
+  .status {font-size:12px;color:var(--muted)}
+  [hidden] {display:none!important}
+  @media(max-width:780px) {
+    .settings-body {gap:14px;padding-inline:12px}
+    .settings-nav {width:120px}
+    .settings-head {padding-inline:14px}
+    .tabs {gap:18px}
+    summary {gap:9px;padding:12px}
+    .details {padding-left:12px}
+  }
+  @media(max-width:570px) {
+    .settings-nav,summary .logo,.demo .wide {display:none}
+    .tabs {gap:15px}
+    .toolbar {flex-wrap:wrap}
+    .lookup {min-width:155px}
+    .plugin-head,.plugin-meta {flex-wrap:wrap}
+  }
+  @media(prefers-reduced-motion:reduce){*::after,*{transition:none!important}}
+</style>
+<div class="app">
+  <div class="settings">
+    <header class="settings-head">
+      <span class="line" data-icon="chevronLeft">返回</span><h1 class="settings-title">设置</h1>
+      <span class="demo">交互稿<span class="wide"> · 仅演示，不修改本机配置</span></span>
+    </header>
+    <div class="settings-body">
+      <aside class="settings-nav" aria-label="设置导航示意">
+        <span data-icon="gear">通用</span><span data-icon="user">账户</span><span data-icon="gauge">用量</span>
+        <span data-icon="lock">agy 配置</span><span class="now" data-icon="puzzle">扩展</span><span data-icon="info">关于</span>
+      </aside>
+      <main class="settings-panel">
+        <div class="top"><h2>扩展</h2><div class="line"><span class="status" role="status"></span><button class="btn" id="refresh" data-icon="refresh">刷新</button></div></div>
+        <div class="tabs" role="tablist" aria-label="扩展类型">
+          <button role="tab" id="skills" aria-controls="panel" aria-selected="true" data-icon="book">技能 <small>9</small></button>
+          <button role="tab" id="mcp" aria-controls="panel" aria-selected="false" tabindex="-1" data-icon="server">MCP <small>1</small></button>
+          <button role="tab" id="plugins" aria-controls="panel" aria-selected="false" tabindex="-1" data-icon="puzzle">插件 <small>1</small></button>
+        </div>
+        <section id="panel" role="tabpanel" aria-labelledby="skills">
+            <div class="toolbar">
+              <label class="lookup" data-icon="search"><input type="search" placeholder="搜索技能名称或描述" aria-label="搜索技能名称或描述"></label>
+              <select aria-label="按来源筛选"><option value="">全部来源</option><option>自定义</option><option>内置</option></select>
+            </div>
+          <div id="skillView">
+            <div id="results" aria-live="polite"></div>
+          </div>
+          <div id="mcpView" hidden>
+            <p class="note">这里只显示服务配置。每个会话的实际连接情况可能不同。</p>
+            <h3>桌面内置 · 1</h3>
+            <div class="list"><details open><summary><span class="logo" data-icon="server"></span><div class="copy"><strong>agyhost</strong><p class="note">在对话中显示计划、提问和回合总结。</p></div><span class="meta">随会话加载</span><span data-icon="chevronDown"></span></summary>
+            <div class="details"><p>基础工具</p><code>update_plan · ask_choices · wrap_up</code></div></details></div>
+            <h3>agy 配置 · 0</h3>
+            <div class="list empty"><div class="logo" data-icon="terminal"></div><strong>尚未配置 MCP 服务</strong><p class="note">在 agy 中添加服务后，点击右上角的「刷新」查看。</p></div>
+          </div>
+          <div id="pluginView" hidden>
+            <h3>桌面插件 · 1</h3>
+            <div class="plugin-card">
+              <div class="plugin-head"><div class="plugin-meta"><span class="plugin-name">文档助手</span><span class="plugin-tag">示例</span><span class="meta">v0.1.0</span></div>
+              <label class="plugin-switch"><span id="enabled">已启用</span><input class="switch" type="checkbox" role="switch" checked aria-label="文档助手"></label></div>
+              <p class="note">在文件菜单中添加「复制为 Markdown 链接」。</p>
+              <div class="plugin-body"><label class="row">复制时保留文件扩展名<input class="switch" type="checkbox" role="switch" checked></label></div>
+            </div>
+            <h3>agy 插件 · 0</h3>
+            <div class="list empty"><div class="logo" data-icon="puzzle"></div><strong>尚未安装 agy 插件</strong><p class="note">通过 agy 安装的插件会显示在这里。桌面插件由应用单独管理。</p></div>
+          </div>
+          <div id="miss" class="list empty" hidden>
+            <strong role="status">没有匹配的结果</strong>
+            <p><button class="btn" id="reset">清除搜索</button></p>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+</div>
+<script>
+const paths = {
+  "chevronDown": "m6 9 6 6 6-6",
+  "chevronRight": "m9 6 6 6-6 6",
+  "chevronLeft": "m15 6-6 6 6 6",
+  "file": "M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8zM14 3v5h5",
+  "terminal": "m5 8 4 4-4 4M12 17h7",
+  "search": "M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM21 21l-5-5",
+  "globe": "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18",
+  "move": "M5 12h14M15 8l4 4-4 4",
+  "gear": "M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z",
+  "branch": "M6 3v12M18 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM6 21a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM18 9a9 9 0 0 1-9 9",
+  "gauge": "M3.34 19a10 10 0 1 1 17.32 0M12 14l4-4",
+  "lock": "M5 11h14a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2zM7 11V7a5 5 0 0 1 10 0v4",
+  "info": "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 16v-4M12 8h.01",
+  "user": "M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8z",
+  "puzzle": "M10 6V4a2 2 0 1 1 4 0v2h4v4a2 2 0 1 1 0 4v6H6v-4a2 2 0 1 0 0-4V6z",
+  "book": "M12 6C9 4 6 4 2 5v14c4-1 7-1 10 1 3-2 6-2 10-1V5c-4-1-7-1-10 1v14",
+  "server": "M3 3h18v7H3zM3 14h18v7H3zM7 6.5h.1M7 17.5h.1",
+  "clock": "M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 7v5l4 2",
+  "refresh": "M20 11a8 8 0 1 0-2 6M20 4v7h-7"
+}
+const icon = (key, size=16) => '<svg class="icon" width="'+size+'" height="'+size+'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="'+paths[key]+'"/></svg>'
+document.querySelectorAll('[data-icon]').forEach(el=>el.insertAdjacentHTML('afterbegin',icon(el.dataset.icon)))
+const skills = [
+  ['agent-reach','搜索公开网页，读取帖子、评论和视频字幕。','globe','自定义'],
+  ['agy-customizations','了解技能、规则、插件和 MCP 服务的加载方式。','gear'],
+  ['antigravity-guide','查询 Antigravity 的命令、快捷键和配置选项。','book'],
+  ['automation','按计划重复执行任务，例如每周整理一次工作摘要。','clock'],
+  ['document_deliverables','创建和交付文档。','file'],
+  ['migrate-agent-settings','将其他开发工具中的技能、规则和 MCP 配置迁移到 agy。','move'],
+  ['migrate-workflows','将旧版工作流转换为技能。','branch'],
+  ['run-workflow','用脚本编排多步任务。','terminal'],
+  ['swarm','让多个智能体协作处理同一项任务。','user']
+]
+const $ = s=>document.querySelector(s)
+const search=$('input[type=search]'), filter=$('select')
+function render(){
+  const term=search.value.trim().toLowerCase()
+  const rows=skills.filter(([name,desc,,source='内置'])=>(!filter.value || source===filter.value) && (name+' '+desc).toLowerCase().includes(term))
+  $('#results').innerHTML=rows.length?'<div class="list">'+rows.map(([name,desc,glyph,source='内置'])=>'<details><summary><span class="logo">'+icon(glyph,18)+'</span><div class="copy"><strong>'+name+'</strong><p class="note">'+desc+'</p></div><span class="meta">'+source+'</span>'+icon('chevronRight')+'</summary><div class="details"><p>允许模型自动调用 · '+(name==='swarm'?'否':'是')+'</p>'+(source==='自定义'?'<code>~/.gemini/skills/'+name+'/SKILL.md</code>':'')+'</div></details>').join('')+'</div>':'<div class="list empty"><strong>没有匹配的技能</strong><p><button class="btn" id="clear">清除筛选</button></p></div>'
+  if(!rows.length) $('#clear').onclick=()=>{search.value=filter.value='';update();search.focus()}
+}
+const tabs=[...document.querySelectorAll('[role=tab]')]
+const views=[$('#skillView'),$('#mcpView'),$('#pluginView')]
+const queries=['','','']
+let current=0
+function update(){
+  queries[current]=search.value
+  $('#miss').hidden=true
+  if(current===0) return render()
+  const term=search.value.trim().toLowerCase()
+  const view=views[current]
+  const matches=view.querySelector('.list:not(.empty),.plugin-card').textContent.toLowerCase().includes(term)
+  view.hidden=!matches
+  $('#miss').hidden=matches
+  view.querySelector('.empty').hidden=!!term
+  view.querySelector('.empty').previousElementSibling.hidden=!!term
+}
+$('#reset').onclick=()=>{search.value='';update();search.focus()}
+search.oninput=filter.onchange=update
+render()
+function show(index) {
+  current=index
+  filter.hidden=index!==0
+  search.value=queries[index]
+  search.placeholder=['搜索技能名称或描述','搜索服务名称或工具','搜索插件名称或描述'][index]
+  search.setAttribute('aria-label',search.placeholder)
+  tabs.forEach((t,i)=>{t.setAttribute('aria-selected',i===index);t.tabIndex=i===index?0:-1;views[i].hidden=i!==index})
+  $('#panel').setAttribute('aria-labelledby',tabs[index].id)
+  $('.status').textContent=''
+  update()
+}
+tabs.forEach((tab,i)=>{
+  tab.onclick=()=>show(i)
+  tab.onkeydown=e=>{
+    const j={ArrowRight:(i+1)%3,ArrowLeft:(i+2)%3,Home:0,End:2}[e.key]
+    if(j!==undefined){e.preventDefault();show(j);tabs[j].focus()}
+  }
+})
+$('#refresh').onclick=()=>{$('.status').textContent='示例已刷新'}
+$('.plugin-switch input').onchange=e=>{
+  const on=e.target.checked
+  $('#enabled').textContent=on?'已启用':'已停用'
+  $('.plugin-body').classList.toggle('off',!on)
+  $('.plugin-body input').disabled=!on
+}
+</script>
+</html>

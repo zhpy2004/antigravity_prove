@@ -14,6 +14,7 @@ files:
   - '!{CLAUDE.md,vitest.config.mts}'
 asarUnpack:
   - resources/**
+  - node_modules/node-pty/**
 win:
   executableName: antigravity-desktop
 nsis:

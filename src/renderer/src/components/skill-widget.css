@@ -1,0 +1,244 @@
+.skill-widget {
+  display: block;
+  max-width: 100%;
+  margin: 10px 0;
+  overflow-wrap: anywhere;
+}
+.skill-widget iframe {
+  display: block;
+  width: 100%;
+  height: clamp(260px, 46vh, 560px);
+  margin: 8px 0;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  resize: vertical;
+}
+.skill-widget [role='alert'] {
+  display: block;
+  font-size: 13px;
+  color: var(--muted);
+  margin-top: 6px;
+}
+.skill-widget .btn {
+  white-space: normal;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.swarm-overview {
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  margin: 8px 0 16px;
+  overflow-wrap: anywhere;
+}
+.swarm-overview summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.swarm-overview p {
+  margin: 6px 0;
+  white-space: pre-wrap;
+}
+
+.mcp-panel:not([hidden]) {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  align-items: center;
+  justify-content: center;
+}
+.mcp-panel[hidden] {
+  display: none;
+}
+.mcp-panel iframe {
+  width: 100%;
+  height: 100%;
+  border: 0;
+  display: block;
+}
+.skill-widget iframe[title][data-app] {
+  height: 150px;
+}
+.app-context {
+  font-size: 13px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.app-context summary {
+  color: var(--accent);
+  cursor: pointer;
+}
+.sidebar-apps {
+  margin: 0 8px 10px;
+  max-height: 24vh;
+  overflow: auto;
+  font-size: 13px;
+}
+.sidebar-apps > div {
+  padding: 7px 12px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.sidebar-apps .sidebar-item {
+  width: 100%;
+  padding-inline: 12px;
+}
+.item-star {
+  color: var(--accent);
+  fill: var(--accent);
+}
+.labels-editor {
+  position: fixed;
+  margin: 0;
+  padding: 0;
+  width: min(288px, 94vw);
+  background: color-mix(in srgb, var(--bg-2) 96%, var(--text));
+  color: var(--text);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+}
+.labels-editor::backdrop {
+  background: transparent;
+}
+.labels-editor form {
+  padding: 14px 16px;
+}
+.labels-editor header,
+.labels-editor footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.labels-editor label {
+  display: block;
+  margin: 12px 0;
+  font-size: 13px;
+}
+.labels-editor input {
+  display: block;
+  padding: 7px 9px;
+  margin-top: 5px;
+  width: 100%;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+}
+.labels-editor footer span {
+  font-size: 12px;
+  color: var(--muted);
+}
+.labels-editor [role='alert'] {
+  font-size: 12px;
+  color: var(--danger);
+}
+
+.work-panel .swarm-overview {
+  border: 0;
+  padding: 0;
+  margin: 0 0 20px;
+}
+.swarm-overview small,
+.swarm-shots figcaption {
+  font-size: 12px;
+  color: var(--muted);
+}
+.swarm-member,
+.swarm-shots header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.swarm-overview .swarm-member {
+  padding: 6px 0;
+}
+.swarm-shots {
+  margin: 22px 0 16px;
+}
+.swarm-shots figure {
+  margin: 12px 0;
+  padding: 10px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  border-radius: var(--radius);
+}
+.swarm-shots figcaption {
+  margin-top: 8px;
+}
+.swarm-shots figure button,
+.swarm-shots dialog button {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: zoom-in;
+}
+.swarm-shots img {
+  display: block;
+  width: 100%;
+  border-radius: 6px;
+  max-height: 42vh;
+  object-fit: contain;
+}
+.swarm-shots dialog {
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+.swarm-shots dialog img {
+  max-height: 90vh;
+  max-width: 90vw;
+  cursor: zoom-out;
+}
+.swarm-shots dialog::backdrop {
+  background: #06050ecc;
+}
+.work-panel .swarm-shots .swarm-shot {
+  display: flex;
+  gap: 12px;
+  width: 100%;
+  align-items: center;
+  padding: 10px 6px;
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  border-radius: 0;
+  text-align: left;
+  background: none;
+  color: var(--text);
+}
+.swarm-shot span {
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+.work-panel .swarm-shots .swarm-shot[aria-pressed='true'] {
+  color: var(--accent);
+}
+.work-panel .swarm-shots .swarm-shot:hover {
+  background: var(--hover);
+}
+
+.work-panel .swarm-shots .frame-thumb {
+  flex: none;
+  position: relative;
+  width: 78px;
+  height: 47px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  overflow: hidden;
+  background: var(--surface);
+}
+.frame-thumb canvas {
+  width: 100%;
+  height: 100%;
+}
+.frame-thumb small {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+}

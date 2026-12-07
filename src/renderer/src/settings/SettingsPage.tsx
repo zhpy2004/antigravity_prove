@@ -8,21 +8,24 @@ import { AccountSection } from './AccountSection'
 import { UsageSection } from './UsageSection'
 import { AgyConfigSection } from './AgyConfigSection'
 import { AboutSection } from './AboutSection'
-import { PluginsSection } from './PluginsSection'
+import { ExtensionsSection, type ExtensionTab } from './ExtensionsSection'
 
-export type SettingsSection = 'general' | 'account' | 'usage' | 'agy' | 'plugins' | 'about'
+export type SettingsSection = 'general' | 'account' | 'usage' | 'agy' | ExtensionTab | 'about'
 
-const SECTIONS: { id: SettingsSection; label: MessageKey; icon: IconName }[] = [
+type SettingsNav = Exclude<SettingsSection, ExtensionTab> | 'extensions'
+const SECTIONS: { id: SettingsNav; label: MessageKey; icon: IconName }[] = [
   { id: 'general', label: 'secGeneral', icon: 'gear' },
   { id: 'account', label: 'secAccount', icon: 'user' },
   { id: 'usage', label: 'secUsage', icon: 'gauge' },
   { id: 'agy', label: 'secAgy', icon: 'lock' },
-  { id: 'plugins', label: 'secPlugins', icon: 'puzzle' },
+  { id: 'extensions', label: 'secExtensions', icon: 'puzzle' },
   { id: 'about', label: 'secAbout', icon: 'info' }
 ]
 
 /** Settings in place of the chat area (the sidebar stays). Esc / Back return to the chat. */
 export function SettingsPage({
+  commands,
+  sessionId,
   api,
   host,
   section,
@@ -33,6 +36,8 @@ export function SettingsPage({
   startLogin = false,
   onLoginShown
 }: {
+  commands?: string[]
+  sessionId?: string
   api: AgyApi
   host: HostState
   section: SettingsSection
@@ -47,6 +52,8 @@ export function SettingsPage({
   onLoginShown?: () => void
 }): React.JSX.Element {
   const { t } = useI18n()
+  const extension = section === 'plugins' || section === 'mcp' || section === 'skills'
+  const active = extension ? 'extensions' : section
   return (
     <div className="settings">
       <div className="settings-head">
@@ -74,10 +81,10 @@ export function SettingsPage({
               key={s.id}
               id={`settings-tab-${s.id}`}
               role="tab"
-              aria-selected={section === s.id}
+              aria-selected={active === s.id}
               aria-controls="settings-panel"
-              className={section === s.id ? 'on' : undefined}
-              onClick={() => onSection(s.id)}
+              className={active === s.id ? 'on' : undefined}
+              onClick={() => onSection(s.id === 'extensions' ? 'skills' : s.id)}
             >
               <Icon name={s.icon} size={15} />
               {t(s.label)}
@@ -88,7 +95,7 @@ export function SettingsPage({
           className="settings-panel"
           id="settings-panel"
           role="tabpanel"
-          aria-labelledby={`settings-tab-${section}`}
+          aria-labelledby={`settings-tab-${active}`}
         >
           {section === 'general' && (
             <GeneralSection host={host} configOptions={configOptions} api={api} />
@@ -104,7 +111,18 @@ export function SettingsPage({
           )}
           {section === 'usage' && <UsageSection api={api} host={host} />}
           {section === 'agy' && <AgyConfigSection host={host} />}
-          {section === 'plugins' && <PluginsSection api={api} />}
+          {extension && (
+            <ExtensionsSection
+              commands={commands}
+              key={sessionId}
+              sessionId={sessionId}
+              onUse={onClose}
+              api={api}
+              host={host}
+              tab={section}
+              onTab={onSection}
+            />
+          )}
           {section === 'about' && <AboutSection api={api} host={host} />}
         </div>
       </div>

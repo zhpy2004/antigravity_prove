@@ -1,11 +1,12 @@
 /**
- * Results of agy's read-only slash commands (`agy -p "/<cmd>" --output-format json`), which
+ * Results of agy's read-only commands, including slash queries (`agy -p "/<cmd>" --output-format json`), which
  * answer without an agent turn and without spending quota. Shapes follow the real samples in
- * test/fixtures/agy-cli/. They are agy's output format, not a protocol: anything unexpected
- * parses to null and the UI falls back to the raw text.
+ * test/fixtures/agy-cli/. They are agy's output format, not a protocol: MCP and plugin inventories are
+ * sanitized in the main process and never include raw text.
  */
 
-export type AgyCliCommand = 'usage' | 'credits' | 'config' | 'permissions' | 'hooks' | 'skills'
+export type AgyCliCommand =
+  'usage' | 'credits' | 'config' | 'permissions' | 'hooks' | 'skills' | 'mcp' | 'plugins'
 
 export type AgyCliFailure = 'logged-out' | 'no-account-quota' | 'timeout' | 'failed' | 'unparsed'
 
@@ -81,10 +82,49 @@ export function parseConfig(data: unknown): Record<string, unknown> | null {
   return isObj(data) && isObj(data.config) ? data.config : null
 }
 
-/** `/skills` text: blocks separated by a blank line, each "name\tdescription". */
-export function parseSkills(text: string): { name: string; description: string }[] {
+export interface SkillInfo {
+  name: string
+  description: string
+  path?: string
+  builtin?: boolean
+  modelInvocable?: boolean
+}
+export interface McpInfo {
+  name: string
+  type: string
+  enabled: boolean
+}
+export interface AgyPluginInfo {
+  source?: string
+  skills?: string[]
+  mcpServers?: string[]
+  hooks?: string[]
+  agents?: string[]
+  rules?: string[]
+  name: string
+  enabled: boolean
+  version?: string
+  description?: string
+}
+
+/** Prefer structured records. Text records can have either one or two newlines between them. */
+export function parseSkills(text: string, data?: unknown): SkillInfo[] {
+  if (
+    isObj(data) &&
+    Array.isArray(data.skills) &&
+    data.skills.every((s) => isObj(s) && str(s.name)?.trim())
+  ) {
+    return data.skills.map((s) => ({
+      name: s.name,
+      description: str(s.description)?.trim() ?? '',
+      path: str(s.path),
+      builtin: typeof s.builtin === 'boolean' ? s.builtin : undefined,
+      modelInvocable: typeof s.model_invocable === 'boolean' ? s.model_invocable : undefined
+    }))
+  }
   return text
-    .split(/\r?\n\r?\n/)
+    .replace(/\r\n/g, '\n')
+    .split(/\n(?=\S+\t)/)
     .map((block) => block.trim())
     .filter(Boolean)
     .map((block) => {

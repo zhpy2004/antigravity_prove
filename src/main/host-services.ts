@@ -109,10 +109,15 @@ export class HostServices {
 
   async agyCli(cmd: AgyCliCommand, force = false): Promise<AgyCliResult> {
     // Anything else would reach agy as a real prompt (quota, history): refuse it.
-    if (!['usage', 'credits', 'config', 'permissions', 'hooks', 'skills'].includes(cmd))
+    if (
+      !['usage', 'credits', 'config', 'permissions', 'hooks', 'skills', 'mcp', 'plugins'].includes(
+        cmd
+      )
+    )
       throw new Error(`Not a read-only agy command: ${String(cmd)}`)
     const result = await this.d.cli.run(cmd, { force })
     this.d.broadcast({ type: 'cli', result })
+    if (cmd === 'mcp' || cmd === 'plugins') return result
     if (!result.ok && result.reason === 'logged-out') this.setLoggedOut(true)
     // A fresh answer means agy is logged in (e.g. after a login in a terminal). A cached one
     // from before a logout says nothing about now.

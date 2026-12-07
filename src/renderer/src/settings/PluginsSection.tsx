@@ -1,11 +1,19 @@
+import type { PluginInfo } from '../../../shared/plugin-api'
 import type { AgyApi } from '../../../shared/ipc-contract'
 import { useI18n } from '../i18n'
 import { SlotBoundary, usePlugins, useRegisteredPlugins, useToast } from '../plugins/PluginProvider'
 
 /** One card per plugin the main process knows: master switch, details, and its own settings. */
-export function PluginsSection({ api }: { api: AgyApi }): React.JSX.Element {
+export function PluginsSection({
+  api,
+  items
+}: {
+  api: AgyApi
+  items?: PluginInfo[]
+}): React.JSX.Element {
   const { t, lang } = useI18n()
-  const { infos, hostFor } = usePlugins()
+  const { infos: all, hostFor } = usePlugins()
+  const infos = items ?? all
   const registered = useRegisteredPlugins()
   const toast = useToast()
 
@@ -19,9 +27,7 @@ export function PluginsSection({ api }: { api: AgyApi }): React.JSX.Element {
 
   return (
     <div className="settings-section">
-      <div className="settings-section-head">
-        <h2>{t('secPlugins')}</h2>
-      </div>
+      {!items && <h2>{t('secPlugins')}</h2>}
       {infos.length === 0 ? (
         <div className="plugin-empty">
           <p>{t('pluginsEmpty')}</p>

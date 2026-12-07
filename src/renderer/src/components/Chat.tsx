@@ -3,8 +3,11 @@ import type { AgyApi } from '../../../shared/ipc-contract'
 import type { Attachment, SessionView, ToolItem, TranscriptItem } from '../../../shared/types'
 import type { ViewMode } from '../store'
 import { AskCard } from './AskCard'
+import { McpAppCards } from './SkillWidget'
 import { Markdown } from './Markdown'
 import { PermissionCard } from './PermissionCard'
+import { useElapsed, formatElapsed } from './useElapsed'
+import { mcpError } from '../mcp-error'
 import { ToolRow } from './ToolRow'
 import { AttachmentChips } from './AttachmentTray'
 import { ReviewCommentCards } from './ReviewCommentCards'
@@ -26,6 +29,9 @@ import { TurnNavigation } from './TurnNavigation'
 
 /** The reducer writes these notices in English; show them in the UI language. */
 function noticeText(text: string, t: Translate, resetAt?: number): string {
+  const skipped = /^(MCP_[A-Z_]+) ([a-z][a-z0-9_-]{0,31})$/.exec(text)
+  if (skipped) return t('appMcpSkipped', { id: skipped[2], reason: mcpError(skipped[1], t) })
+  if (/\bMCP_[A-Z_]+$/.test(text)) return mcpError(text, t)
   if (text === 'Interrupted') return t('interrupted')
   if (text.startsWith('Error: ')) {
     const msg = t('errorNotice', { message: text.slice(7) })
@@ -56,7 +62,7 @@ function UserMessage({
   // The composer sends review comments first, then plugin blocks, then the text; blocks on their
   // own (or before comments) are read too.
   const parsed = useMemo(() => {
-    const tags = new Set(owners.keys())
+    const tags = new Set([...owners.keys(), 'mcp-app-context'])
     let blocks: PromptBlock[] = []
     let body = text
     const lead = tags.size ? splitBlocks(body, tags) : null
@@ -100,6 +106,13 @@ function UserMessage({
       <div className="msg user">
         {parsed.comments.length > 0 && <ReviewCommentCards comments={parsed.comments} />}
         {parsed.blocks.map((b, i) => {
+          if (b.tag === 'mcp-app-context')
+            return (
+              <details key={i} className="app-context">
+                <summary>{b.label}</summary>
+                {b.text}
+              </details>
+            )
           const owner = owners.get(b.tag)
           if (!owner) return null
           const Render = owner.render
@@ -133,10 +146,12 @@ const PR_TAG = /<pr-created>([\s\S]*?)<\/pr-created>/g
  */
 function AgentText({
   text: full,
+  sessionId,
   api,
   live = false
 }: {
   text: string
+  sessionId: string
   api: AgyApi
   live?: boolean
 }): React.JSX.Element {
@@ -159,7 +174,11 @@ function AgentText({
   return (
     <>
       {parts.map((p, i) =>
-        'pr' in p ? <PrCard key={i} pr={p.pr} api={api} /> : <Markdown key={i} text={p.md} />
+        'pr' in p ? (
+          <PrCard key={i} pr={p.pr} api={api} />
+        ) : (
+          <Markdown key={i} text={p.md} api={api} sessionId={sessionId} />
+        )
       )}
     </>
   )
@@ -186,7 +205,7 @@ function Item({
     case 'agent':
       return (
         <div className="msg agent">
-          <AgentText text={item.text} api={api} live={live} />
+          <AgentText text={item.text} sessionId={sessionId} api={api} live={live} />
           <MessageActions sessionId={sessionId} text={item.text} />
         </div>
       )
@@ -430,6 +449,14 @@ export function Chat({
                 live={view.running && item === last && item.type === 'agent'}
               />
             ))}
+          {view.items.some((item) => item.type === 'tool') && (
+            <McpAppCards
+              key={view.sessionId}
+              api={api}
+              sessionId={view.sessionId}
+              revision={view.items.length * 2 + Number(view.running)}
+            />
+          )}
           {view.loading && view.items.length === 0 && (
             <div className="notice" role="status">
               {t('loadingSession')}
@@ -483,19 +510,11 @@ export function Chat({
 /** "Working… 12s": the counter starts when the indicator appears (one per turn). */
 function Working(): React.JSX.Element {
   const { t } = useI18n()
-  const [seconds, setSeconds] = useState(0)
-  useEffect(() => {
-    const start = Date.now()
-    const timer = setInterval(() => setSeconds(Math.floor((Date.now() - start) / 1000)), 1000)
-    return () => clearInterval(timer)
-  }, [])
+  const [start] = useState(Date.now)
+  const seconds = useElapsed(start)
   return (
     <div className="working" aria-label={t('working')}>
       {seconds > 0 ? t('workingFor', { time: formatElapsed(seconds, t) }) : t('workingDots')}
     </div>
   )
-}
-
-function formatElapsed(s: number, t: Translate): string {
-  return s < 60 ? t('seconds', { s }) : t('minutesSeconds', { m: Math.floor(s / 60), s: s % 60 })
 }

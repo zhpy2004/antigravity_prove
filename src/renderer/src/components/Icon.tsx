@@ -1,5 +1,11 @@
 // Small inline stroke icons (24-unit grid, currentColor). No icon dependency.
 const PATHS = {
+  star: 'M12 3l2.8 5.9 6.4.9-4.6 4.5 1.1 6.3-5.7-3-5.7 3 1.1-6.3-4.6-4.5 6.4-.9Z',
+  tag: 'M3 4h9l9 9-8 8-10-10ZM8 8h.5',
+  grid: 'M3 4h7v7H3zM14 4h7v7h-7zM3 15h7v6H3zM14 15h7v6h-7z',
+  book: 'M12 6C9 4 6 4 2 5v14c4-1 7-1 10 1 3-2 6-2 10-1V5c-4-1-7-1-10 1v14',
+  server: 'M3 3h18v7H3zM3 14h18v7H3zM7 6.5h.1M7 17.5h.1',
+  refresh: 'M20 11a8 8 0 1 0-2 6M20 4v7h-7',
   sidebar: 'M3 5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM9 3v18',
   rail: 'M3 5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM15 3v18',
   plus: 'M12 5v14M5 12h14',

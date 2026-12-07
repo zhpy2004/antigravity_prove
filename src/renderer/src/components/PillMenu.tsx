@@ -14,6 +14,7 @@ export interface MenuGroup {
     danger?: boolean
     /** On/off state of an option in a `toggles` group. */
     checked?: boolean
+    disabled?: boolean
   }[]
   current?: string
   /** Independent on/off switches (checkboxes) instead of one radio choice. */
@@ -126,9 +127,11 @@ export function PillMenu({
                       className={o.danger ? 'menu-item danger' : 'menu-item'}
                       role={g.toggles ? 'menuitemcheckbox' : 'menuitemradio'}
                       aria-checked={checked}
+                      aria-disabled={o.disabled || undefined}
                       data-group={g.id}
                       tabIndex={-1}
                       onClick={() => {
+                        if (o.disabled) return
                         g.onPick(o.value)
                         onOpenChange(false)
                         buttonRef.current?.focus()

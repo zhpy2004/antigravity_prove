@@ -25,18 +25,17 @@ const hostWith = (cli: HostState['cli']): HostState => ({
   refreshCli: vi.fn(async () => {})
 })
 
-test('agy config page: failed queries say so (not "Asking agy…" forever) and Refresh retries all four', async () => {
+test('agy config page: failed queries say so (not "Asking agy…" forever) and Refresh retries all three', async () => {
   const host = hostWith({
     config: failed('config'),
     permissions: failed('permissions'),
-    hooks: failed('hooks'),
-    skills: failed('skills')
+    hooks: failed('hooks')
   })
   render(<AgyConfigSection host={host} />)
   expect(screen.queryByText('Asking agy… (about 8 s)')).toBeNull()
-  expect(screen.getAllByText('agy could not be asked right now.').length).toBeGreaterThanOrEqual(4)
+  expect(screen.getAllByText('agy could not be asked right now.').length).toBeGreaterThanOrEqual(3)
   await userEvent.click(screen.getByRole('button', { name: 'Refresh' }))
-  for (const c of ['config', 'permissions', 'hooks', 'skills'])
+  for (const c of ['config', 'permissions', 'hooks'])
     expect(host.refreshCli).toHaveBeenCalledWith(c, true)
 })
 

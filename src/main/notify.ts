@@ -28,7 +28,9 @@ export function shouldNotify(
     const loc = tc.locations?.[0]?.path
     return {
       title: titles.permission,
-      body: command ?? (loc ? fileName(loc) : (tc.title ?? tc.name ?? ''))
+      body: ev.params.preview
+        ? (tc.name ?? '')
+        : (command ?? (loc ? fileName(loc) : (tc.title ?? tc.name ?? '')))
     }
   }
   if (ev.kind === 'ask') {

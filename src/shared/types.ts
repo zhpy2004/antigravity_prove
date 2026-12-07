@@ -14,6 +14,14 @@ export type ToolKind =
   | 'other'
 export type ToolStatus = 'pending' | 'in_progress' | 'completed' | 'failed'
 
+export interface ToolImage {
+  type: 'image'
+  data: string
+  mimeType: string
+}
+export type ToolBlock =
+  { type: 'text'; text: string } | ToolImage | { type: 'resource_link'; uri: string; name?: string }
+
 export interface AcpToolCall {
   toolCallId: string
   name?: string
@@ -26,8 +34,11 @@ export interface AcpToolCall {
   locations?: { path: string; line?: number }[]
   content?: (
     | { type: 'diff'; path: string; oldText?: string; newText: string }
-    | { type: 'content'; content: { type: 'text'; text: string } }
+    | ToolBlock
+    | { type: 'content'; content: ToolBlock }
   )[]
+  outputTruncated?: boolean
+  imagesOmitted?: boolean
 }
 
 export type AcpSessionUpdate =
@@ -62,6 +73,14 @@ export interface RequestPermissionParams {
   toolCall: AcpToolCall
   options: PermissionOption[]
 }
+// Main-process projection for approval cards. Only the original ACP request
+// retained by SessionManager can authorize a call.
+export interface PermissionView extends RequestPermissionParams {
+  canRemember?: boolean
+  sensitivePath?: boolean
+  preview?: { redacted: boolean; truncated: boolean; conflict: boolean }
+}
+
 export type PermissionOutcome =
   { outcome: { outcome: 'selected'; optionId: string } } | { outcome: { outcome: 'cancelled' } }
 export interface PromptResult {
@@ -87,9 +106,17 @@ export interface AgentInfo {
   version?: string
   authMethods: { id: string; name: string; description?: string }[]
   promptCapabilities: { image: boolean; embeddedContext: boolean }
+  canLoadSession?: boolean
   canLogout: boolean
 }
+export interface ConversationLabels {
+  tags?: string[]
+  pinned?: boolean
+  starred?: boolean
+  conversationGroupId?: string
+}
 export interface SessionSummary {
+  labels?: ConversationLabels
   sessionId: string
   title?: string
   cwd?: string
@@ -143,7 +170,7 @@ export type HostEvent =
   | { kind: 'ask_resolved'; askId: string; answers: AskAnswers | 'cancelled' }
   /** Not answered within the in-turn wait: the turn goes on without it, the card stays open. */
   | { kind: 'ask_deferred'; askId: string }
-  | { kind: 'permission'; requestKey: string; params: RequestPermissionParams }
+  | { kind: 'permission'; requestKey: string; params: PermissionView }
   | { kind: 'permission_resolved'; requestKey: string; resolution: PermissionResolution }
   | { kind: 'agent_exit'; code: number | null }
   | { kind: 'turn_error'; message: string } // session/prompt failed with an RPC error (agent still alive)
@@ -163,6 +190,10 @@ export interface ToolItem {
   paths: string[]
   diffs: { path: string; oldText?: string; newText: string }[]
   output?: string
+  outputTruncated?: boolean
+  images?: ToolImage[]
+  imagesOmitted?: boolean
+  startedAt?: number
   exitCode?: number
   rawInput?: unknown
 }
@@ -180,7 +211,7 @@ export type TranscriptItem =
   | {
       type: 'permission'
       id: string
-      params: RequestPermissionParams
+      params: PermissionView
       resolution?: PermissionResolution
     }
   | {
@@ -210,6 +241,8 @@ export interface SessionView {
   loading?: boolean
   /** Reloading to apply changed plugin features (set with `loading`). */
   applying?: boolean
+  /** Restore the previous transcript if an ACP reload fails mid-replay. */
+  beforeReload?: SessionView
   /** session/load was refused because the session's worktree was cleaned up. */
   worktreeGone?: boolean
   source?: 'desktop' | 'app'

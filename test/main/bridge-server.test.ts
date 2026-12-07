@@ -74,6 +74,22 @@ test('valid token + hostKey → 200 and handler called', async () => {
   expect(calls).toEqual([[s.hostKey, 'update_plan', { items }]])
 })
 
+test('revoking a child while reading the body never falls through to a host capability', async () => {
+  const parent = server.registerSession()
+  const handle = vi.fn()
+  const child = server.registerChild(parent.hostKey, 'demo', {
+    status: () => 'connected',
+    close: async () => {},
+    cancel: () => {},
+    handle
+  })
+  server.server!.once('request', () => server.revokeChild(parent.hostKey, 'demo'))
+  const response = await post(url + '/v1/call', { tool: 'update_plan', args: {} }, auth(child))
+  expect(response.status).toBe(403)
+  expect(handle).not.toHaveBeenCalled()
+  expect(calls).toHaveLength(0)
+})
+
 test('no token → 401', async () => {
   const s = server.registerSession()
   const r = await post(`${url}/v1/call`, { tool: 'x', args: {} }, { 'x-agyhost-key': s.hostKey })

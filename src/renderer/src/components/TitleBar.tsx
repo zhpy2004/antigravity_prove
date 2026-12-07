@@ -15,6 +15,7 @@ const VIEWS: { mode: ViewMode; label: MessageKey; tip: MessageKey }[] = [
  */
 export function TitleBar({
   title,
+  dev,
   project,
   sidebarOpen,
   onToggleSidebar,
@@ -24,6 +25,7 @@ export function TitleBar({
   onModeChange,
   running
 }: {
+  dev?: React.ReactNode
   title?: string
   project?: string
   sidebarOpen: boolean
@@ -57,6 +59,7 @@ export function TitleBar({
         {running && <span className="title-spinner" role="img" aria-label={t('running')} />}
       </div>
       <div className="titlebar-right">
+        {dev}
         {mode && (
           <div className="view-switch" role="radiogroup" aria-label={t('viewLabel')}>
             {VIEWS.map((v) => (

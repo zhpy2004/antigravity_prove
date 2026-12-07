@@ -1,0 +1,1175 @@
+<!doctype html>
+<html lang="zh-CN">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width,initial-scale=1"
+  /><title>右侧标签页 · 终端与应用预览</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      background: #121020;
+      color: #eeeaf9;
+      font:
+        14px 'Segoe UI',
+        'Microsoft YaHei UI',
+        sans-serif;
+      --line: #ffffff1b;
+      --muted: #a39cbf;
+      --purple: #b4a0ff;
+    }
+    button,
+    select,
+    input {
+      font: inherit;
+      color: inherit;
+      border: 1px solid var(--line);
+      background: #ffffff08;
+      border-radius: 7px;
+      padding: 6px 10px;
+    }
+    button,
+    select {
+      cursor: pointer;
+    }
+    button:hover,
+    button.on {
+      background: #9b80ff25;
+      color: #d1c6ff;
+    }
+    select option {
+      background: #211e32;
+    }
+    header,
+    .bar,
+    footer {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      padding: 9px 13px;
+      border-bottom: 1px solid var(--line);
+      flex-wrap: wrap;
+    }
+    header {
+      background: #201c34;
+      height: 54px;
+    }
+    small,
+    .muted,
+    footer {
+      color: var(--muted);
+    }
+    .sp {
+      flex: 1;
+    }
+    main {
+      display: flex;
+      height: calc(100vh - 54px);
+      min-height: 565px;
+    }
+    aside {
+      width: 190px;
+      background: linear-gradient(#211d37, #141224);
+      padding: 22px 13px;
+      border-right: 1px solid var(--line);
+    }
+    aside div {
+      margin-top: 12px;
+      padding: 10px;
+      border-radius: 8px;
+    }
+    aside div:first-of-type {
+      background: #ab92ff21;
+    }
+    article {
+      display: flex;
+      flex: 1;
+      min-width: 320px;
+      flex-direction: column;
+    }
+    .chat {
+      padding: 26px 7%;
+      flex: 1;
+      overflow: auto;
+    }
+    .question {
+      padding: 14px 17px;
+      background: #ffffff0a;
+      border: 1px solid var(--line);
+      border-radius: 15px;
+      margin-left: 9%;
+      line-height: 1.7;
+    }
+    .answer {
+      line-height: 1.85;
+      margin-top: 23px;
+    }
+    .green {
+      color: #61dbac;
+    }
+    textarea {
+      background: #211d33;
+      border: 1px solid #a291d74a;
+      border-radius: 14px;
+      padding: 15px;
+      color: inherit;
+      resize: none;
+      font: inherit;
+      margin: 0 5% 16px;
+      height: 86px;
+    }
+    .page {
+      flex: 1;
+      margin: 0 10px;
+      background: #fcfaf6;
+      color: #2f3931;
+      overflow: auto;
+      border-radius: 9px;
+      padding: 25px;
+    }
+    .page .cards {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+    }
+    .card {
+      background: white;
+      border: 1px solid #e0e1d9;
+      padding: 20px;
+      border-radius: 11px;
+    }
+    .card b {
+      font-size: 30px;
+      display: block;
+      margin-top: 10px;
+    }
+    .pick .card:hover {
+      outline: 3px solid #8962fa;
+      cursor: crosshair;
+    }
+    h1 {
+      font-size: 25px;
+      margin: 32px 0 18px;
+    }
+    .primary {
+      background: #7357dd;
+      color: white;
+    }
+    .bar {
+      font-size: 12px;
+    }
+    #url {
+      flex: 1;
+      min-width: 110px;
+    }
+    #logs {
+      padding: 12px 16px;
+      line-height: 1.8;
+      background: #100e1a;
+      font: 13px/1.7 Consolas;
+    }
+    .big {
+      position: fixed;
+      inset: 54px 0 0 0;
+      width: 100% !important;
+      height: auto !important;
+      z-index: 3;
+    }
+    [hidden] {
+      display: none !important;
+    }
+    button:focus-visible {
+      outline: 2px solid var(--purple);
+    }
+
+    header {
+      height: 50px;
+      font-size: 13px;
+      background: #1d1a2f;
+      padding: 0 18px;
+    }
+    header small {
+      font-size: 13px;
+      margin-left: 7px;
+    }
+    main {
+      height: calc(100dvh - 50px);
+      min-height: 0;
+    }
+    article {
+      min-height: 0;
+    }
+    .chat {
+      padding: 30px 7%;
+    }
+    .answer p {
+      margin: 12px 0;
+    }
+    textarea {
+      margin: 0 6% 22px;
+      background: #1c192d;
+      height: 108px;
+    }
+    aside {
+      background: #191629;
+      font-size: 13px;
+    }
+    aside div {
+      margin-top: 7px;
+    }
+    aside small {
+      font-size: 12px;
+      display: block;
+      margin: 0 10px 15px;
+    }
+    #tools {
+      display: flex;
+      position: relative;
+      flex-direction: column;
+      width: 44%;
+      min-width: 380px;
+      border-left: 1px solid var(--line);
+      background: #100f1b;
+    }
+    #tools.big {
+      position: fixed;
+      inset: 50px 0 0;
+    }
+    svg {
+      fill: none;
+      stroke: currentColor;
+      stroke-width: 1.6;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+      width: 17px;
+      height: 17px;
+      flex: none;
+    }
+    button {
+      border: 0;
+      background: none;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 7px;
+      padding: 6px;
+      color: #c2bdd9;
+    }
+    button:focus-visible,
+    input:focus-visible,
+    textarea:focus-visible {
+      outline: 2px solid var(--purple);
+      outline-offset: -2px;
+    }
+    button:disabled {
+      opacity: 0.45;
+      cursor: default;
+    }
+    #toggle {
+      padding: 7px 10px;
+      font-size: 13px;
+    }
+    #toggle[aria-expanded='true'] {
+      background: rgba(175, 153, 255, 0.12);
+      color: #cbbeff;
+    }
+    .toolhead,
+    #tabs,
+    .tab,
+    .address {
+      display: flex;
+      align-items: center;
+    }
+    .toolhead {
+      flex: none;
+      height: 44px;
+      padding: 0 9px 0 5px;
+      gap: 3px;
+      background: #1b182c;
+      border-bottom: 1px solid var(--line);
+    }
+    #tabs {
+      overflow-x: auto;
+      min-width: 0;
+      scrollbar-width: thin;
+      scrollbar-color: #605980 transparent;
+      height: 100%;
+    }
+    .tab {
+      position: relative;
+      flex: none;
+      gap: 1px;
+      border-bottom: 2px solid transparent;
+      height: 100%;
+      padding: 2px 6px 0 5px;
+    }
+    .tab.selected {
+      border-bottom-color: #b199ff;
+      background: #a293ff0d;
+    }
+    .tab.selected [role='tab'] {
+      color: #e7defe;
+    }
+    [role='tab'] {
+      height: 100%;
+      font-size: 13px;
+      white-space: nowrap;
+      color: #b0abc7;
+      padding: 0 6px;
+    }
+    [role='tab']:hover {
+      background: transparent;
+      color: #fff;
+    }
+    [role='tab'] svg {
+      width: 15px;
+      height: 15px;
+    }
+    .close {
+      width: 23px;
+      height: 23px;
+      color: #aba5c3;
+      border-radius: 5px;
+    }
+    .close svg {
+      width: 13px;
+      height: 13px;
+    }
+    .close:hover {
+      background: #ffffff17;
+      color: white;
+    }
+    #add,
+    #more {
+      flex: none;
+      width: 30px;
+      height: 30px;
+    }
+    #menu {
+      position: absolute;
+      z-index: 4;
+      top: 41px;
+      right: 9px;
+      background: #262238;
+      border: 1px solid #49415f;
+      padding: 5px;
+      min-width: 170px;
+      box-shadow: 0 10px 24px #0005;
+      border-radius: 10px;
+    }
+    #menu button {
+      display: flex;
+      width: 100%;
+      justify-content: flex-start;
+      padding: 8px 12px;
+      color: #ece9f9;
+      font-size: 13px;
+    }
+    #menu hr {
+      border: 0;
+      border-top: 1px solid var(--line);
+      margin: 4px;
+    }
+    #panel,
+    #browser {
+      display: flex;
+      flex: 1;
+      flex-direction: column;
+      min-height: 0;
+    }
+    #term {
+      flex: 1;
+      overflow: auto;
+      padding: 20px;
+    }
+    pre {
+      font:
+        14px/1.8 Consolas,
+        monospace;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+      margin: 0;
+    }
+    .link {
+      font: inherit;
+      display: inline;
+      padding: 0;
+      color: #9acbff;
+      text-decoration: underline;
+      text-underline-offset: 3px;
+    }
+    .prompt {
+      color: #c5adff;
+    }
+    .cursor {
+      display: inline-block;
+      width: 8px;
+      height: 16px;
+      background: #b69cff;
+      vertical-align: middle;
+    }
+    .address {
+      padding: 8px 10px;
+      gap: 5px;
+      background: #181525;
+    }
+    .address input {
+      min-width: 0;
+      flex: 1;
+      font-size: 13px;
+      padding: 7px 10px;
+    }
+    #web {
+      border-radius: 0;
+      margin: 0;
+    }
+    .card {
+      padding: 16px;
+    }
+    #offline {
+      margin: auto;
+      text-align: center;
+      color: var(--muted);
+    }
+    #offline button {
+      margin-top: 10px;
+      background: #7557de;
+      color: white;
+      padding: 8px 16px;
+    }
+    #logs {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      justify-content: space-between;
+      font:
+        12px/1.6 'Segoe UI',
+        sans-serif;
+      color: #c3bcda;
+    }
+    #logs button {
+      padding: 3px;
+    }
+    dialog {
+      color: inherit;
+      background: #221e34;
+      border: 1px solid #4b4365;
+      padding: 20px;
+      border-radius: 15px;
+      max-width: min(360px, 93vw);
+    }
+    dialog::backdrop {
+      background: #06041288;
+    }
+    dialog h2 {
+      font-size: 16px;
+      margin: 0 0 10px;
+    }
+    dialog p {
+      font-size: 13px;
+      line-height: 1.7;
+      color: #c0bcd0;
+    }
+    dialog form {
+      display: flex;
+      justify-content: flex-end;
+      gap: 10px;
+    }
+    dialog button {
+      padding: 8px 14px;
+      background: #ffffff0c;
+    }
+    .danger {
+      background: #a63a50;
+      color: #fff;
+    }
+    @media (max-width: 1100px) {
+      aside {
+        display: none;
+      }
+      #tools {
+        width: 49%;
+        min-width: 0;
+      }
+    }
+    @media (max-width: 730px) {
+      #tools {
+        position: fixed;
+        inset: 50px 0 0;
+        width: 100%;
+        z-index: 2;
+      }
+      header {
+        padding: 0 10px;
+      }
+      header small {
+        display: none;
+      }
+      .tab {
+        padding-inline: 2px;
+      }
+      .toolhead {
+        padding-inline: 4px;
+      }
+      #term {
+        padding: 14px;
+      }
+      pre {
+        font-size: 13px;
+      }
+    }
+    #extra {
+      overflow: auto;
+      padding: 20px;
+      line-height: 1.8;
+    }
+    #extra h2 {
+      font-size: 16px;
+      margin: 0 0 14px;
+    }
+    #extra section {
+      padding: 17px 0;
+      border-top: 1px solid var(--line);
+    }
+    #extra input,
+    #extra select {
+      max-width: 100%;
+      margin: 6px 0;
+    }
+    #extra textarea {
+      margin: 8px 0;
+      width: 100%;
+      display: block;
+    }
+    #extra .edit {
+      font:
+        14px/1.8 Consolas,
+        monospace;
+      height: 45vh;
+      background: transparent;
+    }
+    #extra button {
+      background: #a491ff16;
+      color: #c9bdff;
+      padding: 6px 12px;
+      margin: 3px 2px;
+      font-size: 13px;
+    }
+    #extra button.primary {
+      background: #7357dd;
+      color: white;
+    }
+    #extra label,
+    #extra small {
+      display: block;
+      margin: 6px 0;
+    }
+    #menu {
+      max-height: calc(100% - 53px);
+      overflow: auto;
+    }
+    .taskboard {
+      font-size: 13px;
+      padding: 12px 14px;
+      overflow: auto;
+      min-height: 0;
+    }
+    .taskboard details {
+      border-radius: 7px;
+    }
+    .taskboard summary {
+      display: flex;
+      align-items: center;
+      gap: 11px;
+      min-height: 43px;
+      padding: 0 12px;
+      list-style: none;
+      cursor: pointer;
+      border-radius: 7px;
+    }
+    .taskboard summary:hover,
+    .taskboard details[open] {
+      background: var(--hover, #ffffff08);
+    }
+    .taskboard .task-state {
+      width: 12px;
+      text-align: center;
+      flex: none;
+      color: var(--muted);
+      font:
+        13px 'Segoe UI Symbol',
+        sans-serif;
+    }
+    .taskboard .task-running:before {
+      content: '';
+      display: block;
+      width: 7px;
+      height: 7px;
+      margin: auto;
+      border-radius: 50%;
+      background: var(--ok, #50d8ae);
+    }
+    .taskboard .task-name {
+      min-width: 0;
+      flex: 1;
+      overflow: hidden;
+      white-space: nowrap;
+      text-overflow: ellipsis;
+    }
+    .taskboard .task-ended .task-name,
+    .taskboard time {
+      color: var(--muted);
+    }
+    .taskboard time {
+      font:
+        12px 'Segoe UI',
+        sans-serif;
+      font-variant-numeric: tabular-nums;
+    }
+    .taskboard .task-body {
+      padding: 0 6px 10px 35px;
+      position: relative;
+      display: flex;
+      align-items: flex-start;
+      gap: 6px;
+    }
+    .taskboard .task-body pre {
+      flex: 1;
+      min-width: 0;
+      font:
+        12px/1.65 Consolas,
+        monospace;
+      color: var(--muted);
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+      max-height: 190px;
+      overflow: auto;
+      margin: 0;
+      padding: 3px 0;
+    }
+    .taskboard .task-actions {
+      position: absolute;
+      right: 6px;
+      top: 27px;
+      z-index: 2;
+      background: var(--panel, #211f32);
+      border: 1px solid var(--border, var(--line));
+      box-shadow: 0 8px 20px #0003;
+      border-radius: 8px;
+      padding: 4px;
+    }
+    .taskboard .task-actions button {
+      display: block;
+      text-align: left;
+      width: 100%;
+    }
+    #extra:has(.taskboard) {
+      padding: 0;
+    }
+    #extra .taskboard button {
+      background: transparent;
+      color: inherit;
+      margin: 0;
+      padding: 4px 9px;
+    }
+    #extra .taskboard button:hover {
+      background: #ffffff10;
+    }
+    #extra .taskboard .task-more {
+      color: var(--muted);
+      line-height: 17px;
+      font-size: 16px;
+    }
+  </style>
+  <header>
+    <b>Antigravity Desktop</b><small> /　orchard</small><span class="sp"></span>
+    <button
+      id="toggle"
+      aria-controls="tools"
+      aria-expanded="true"
+      title="收起工具面板，保留所有标签"
+    >
+      <svg viewBox="0 0 20 20" aria-hidden="true">
+        <rect x="2" y="3" width="16" height="14" rx="3" />
+        <path d="M11 3v14" /></svg
+      >工具
+    </button>
+  </header>
+  <main>
+    <aside>
+      <small>orchard</small>
+      <div>优化概览页面</div>
+      <div class="muted">修复日期筛选</div>
+      <div class="muted">整理样式变量</div>
+    </aside>
+    <article>
+      <div class="chat">
+        <div class="question">把仪表盘调整成两列，启动本地服务检查一下窄屏布局。</div>
+        <div class="answer">
+          <b style="color: var(--purple)">✦　Antigravity</b>
+          <p>
+            已将统计卡片排成两列。开发服务已启动，可以<a
+              href="#preview"
+              id="previewLink"
+              style="color: var(--purple); text-underline-offset: 3px"
+              >打开预览</a
+            >检查窄屏布局。
+          </p>
+          <small>Dashboard.tsx　<span class="green">+18</span>　−6</small>
+        </div>
+      </div>
+      <small style="padding: 0 6% 12px">交互稿 · 点击右侧 ＋ 试用各面板</small>
+      <textarea id="draft" aria-label="消息草稿" placeholder="继续描述你的需求…"></textarea>
+    </article>
+    <section id="tools" aria-label="开发工具">
+      <div class="toolhead">
+        <div id="tabs" role="tablist" aria-label="已打开的工具"></div>
+        <button
+          id="add"
+          aria-label="新建标签页"
+          title="新建标签页"
+          aria-expanded="false"
+          aria-controls="menu"
+        >
+          <svg viewBox="0 0 20 20"><path d="M10 4v12M4 10h12" /></svg></button
+        ><span class="sp"></span>
+        <button
+          id="more"
+          aria-label="更多操作"
+          title="更多操作"
+          aria-expanded="false"
+          aria-controls="menu"
+        >
+          <svg viewBox="0 0 20 20">
+            <path stroke-width="3" d="M4 10h.01m5.99 0h.01m5.99 0h.01" />
+          </svg>
+        </button>
+      </div>
+      <div id="menu" hidden></div>
+      <section id="panel" role="tabpanel" tabindex="0">
+        <div id="extra" hidden></div>
+        <div id="term">
+          <pre id="out"></pre>
+          <span class="cursor" aria-hidden="true"></span>
+        </div>
+        <div id="browser" hidden>
+          <div class="address">
+            <button id="reload" title="刷新页面" aria-label="刷新页面">
+              <svg viewBox="0 0 20 20"><path d="M16 8a6.5 6.5 0 1 0 0 5M16 3v5h-5" /></svg>
+            </button>
+            <input id="url" aria-label="预览地址" value="http://localhost:5173/" />
+            <button id="pick" aria-label="选取元素" title="选取元素" aria-pressed="false">
+              <svg viewBox="0 0 20 20"><path d="M3 7V3h4m6 0h4v4M3 13v4h4m1-9 9 3-4 2-2 4z" /></svg>
+            </button>
+            <button id="capture" title="截图加入草稿" aria-label="截图加入草稿">
+              <svg viewBox="0 0 20 20">
+                <path d="M2 6h4l2-3h4l2 3h4v10H2z" />
+                <circle cx="10" cy="10.5" r="3" />
+              </svg>
+            </button>
+          </div>
+          <div id="web" class="page">
+            <b>◒　Orchard</b>
+            <h1>项目概览</h1>
+            <p>过去 7 天　·　全部项目</p>
+            <div class="cards">
+              <div class="card">活动项目<b>24</b></div>
+              <div class="card">已完成<b>147</b></div>
+              <div class="card">待处理<b>19</b></div>
+              <div class="card">完成率<b>88%</b></div>
+            </div>
+          </div>
+          <div id="offline" hidden>本地服务已停止<br /><button id="start">启动服务</button></div>
+          <div id="logs" hidden>
+            <span id="message"></span
+            ><button onclick="document.getElementById('logs').hidden = true" aria-label="关闭提示">
+              ×
+            </button>
+          </div>
+        </div>
+      </section>
+    </section>
+  </main>
+  <dialog id="confirmClose" aria-labelledby="title">
+    <h2 id="title">关闭正在运行的终端？</h2>
+    <p id="detail"></p>
+    <form method="dialog">
+      <button value="cancel" autofocus>取消</button
+      ><button class="danger" value="close">结束并关闭</button>
+    </form>
+  </dialog>
+  <script>
+    const $ = (id) => document.getElementById(id)
+    const icons = {
+      term: '<path d="M3 5l5 5-5 5m7 0h7"/>',
+      browser: '<rect x="2" y="3" width="16" height="14" rx="3"/><path d="M2 7h16"/>',
+      close: '<path d="M5 5l10 10M5 15 15 5"/>'
+    }
+    const icon = (name) => '<svg viewBox="0 0 20 20" aria-hidden="true">' + icons[name] + '</svg>'
+    const demo =
+      'PS E:\\orchard> npm run dev\n\n  VITE   ready in 263 ms\n\n  ➜  Local:   http://localhost:5173/\n\n  14:26:08  [vite] 热更新 /src/Dashboard.tsx\n  14:26:09  [vite] 热更新 /src/dashboard.css\n'
+    let seq = 0,
+      items = [],
+      current = null,
+      server = null,
+      menuOwner = null,
+      pending = null,
+      selection = ''
+    function button(label, click) {
+      const b = document.createElement('button')
+      b.textContent = label
+      b.onclick = click
+      return b
+    }
+    function selectTab(tab, focus = true) {
+      closeMenu()
+      current = tab
+      $('tools').hidden = false
+      $('toggle').setAttribute('aria-expanded', 'true')
+      $('toggle').title = '收起工具面板，保留所有标签'
+      $('tabs').replaceChildren()
+      for (const item of items) {
+        const active = item === current
+        const group = document.createElement('div')
+        group.className = 'tab' + (active ? ' selected' : '')
+        group.setAttribute('role', 'presentation')
+        const select = button(item.label, () => selectTab(item))
+        select.id = 'tab' + item.id
+        select.setAttribute('role', 'tab')
+        select.setAttribute('aria-selected', active)
+        select.setAttribute('aria-controls', 'panel')
+        select.tabIndex = active ? 0 : -1
+        select.insertAdjacentHTML('afterbegin', icon(item.browser ? 'browser' : 'term'))
+        const close = button('', () => requestClose(item))
+        close.className = 'close'
+        close.innerHTML = icon('close')
+        close.title = '关闭 ' + item.label
+        close.setAttribute('aria-label', close.title)
+        group.append(select, close)
+        $('tabs').append(group)
+      }
+      const active = $('tab' + tab.id)
+      $('panel').setAttribute('aria-labelledby', active.id)
+      const page = pages[tab.kind]
+      $('extra').hidden = !page
+      if (page) {
+        $('extra').innerHTML =
+          '<h2>' + tab.kind + '</h2>' + page + '<p class="green" role="status"></p>'
+        $('extra')
+          .querySelectorAll('button')
+          .forEach(
+            (b) =>
+              (b.onclick = () => {
+                if (b.dataset.open) newTab(b.dataset.open)
+                else {
+                  $('extra').querySelector('.green[role]').textContent =
+                    '演示 · ' + b.textContent + ' 已执行'
+                  if (b.textContent === '暂停') b.textContent = '恢复'
+                }
+              })
+          )
+      }
+      if (tab.kind === '后台任务') {
+        $('extra').querySelector('h2').hidden = true
+        const board = $('extra').querySelector('.taskboard')
+        for (const row of board.querySelectorAll('details')) {
+          const more = row.querySelector('.task-more')
+          const menu = row.querySelector('.task-actions')
+          const toggle = row.querySelector('[data-toggle]')
+          const show = (open) => {
+            menu.hidden = !open
+            more.setAttribute('aria-expanded', String(open))
+          }
+          row.ontoggle = () => show(false)
+          more.onclick = () => show(menu.hidden)
+          row.onkeydown = (e) => {
+            if (e.key === 'Escape' && !menu.hidden) {
+              e.stopPropagation()
+              show(false)
+              more.focus()
+            }
+          }
+          toggle.onclick = () => {
+            const active = row.classList.toggle('task-ended') === false
+            const state = row.querySelector('.task-state')
+            state.classList.toggle('task-running', active)
+            state.title = active ? '运行中' : '已停止'
+            state.setAttribute('aria-label', state.title)
+            state.textContent = active ? '' : '–'
+            toggle.textContent = active ? '停止' : '重试'
+            row.querySelector('pre').textContent = active ? '正在重新运行…' : '任务已停止'
+            show(false)
+            more.focus()
+          }
+        }
+      }
+      $('term').hidden = !!page || tab.browser
+      $('browser').hidden = !tab.browser
+      if (page) {
+      } else if (!tab.browser) renderOutput()
+      else syncPage()
+      active.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+      if (focus) active.focus({ preventScroll: true })
+    }
+    function newTab(kind, focus = true) {
+      if (pages[kind] && items.some((x) => x.kind === kind))
+        return selectTab(items.find((x) => x.kind === kind))
+      const browser = kind === '应用预览'
+      if (browser) {
+        const old = items.find((x) => x.browser)
+        if (old) return selectTab(old, focus)
+        $('url').value = 'http://localhost:5173/'
+        $('logs').hidden = true
+        pickMode(false)
+      }
+      let label = kind,
+        n = 1
+      while (items.some((t) => t.label === label)) label = kind + ' ' + ++n
+      const tab = { id: ++seq, label, browser, kind, text: browser ? '' : promptFor(kind) }
+      items.push(tab)
+      selectTab(tab, focus)
+      return tab
+    }
+    function promptFor(kind) {
+      return kind === 'CMD'
+        ? 'E:\\orchard> '
+        : kind === 'Git Bash'
+          ? '~/orchard $ '
+          : 'PS E:\\orchard> '
+    }
+    function requestClose(item) {
+      closeMenu()
+      if (item === server) {
+        pending = item
+        $('detail').textContent =
+          '关闭 ' + item.label + ' 会停止 npm run dev。若要保留运行中的服务，可收起工具面板。'
+        $('confirmClose').returnValue = 'cancel'
+        $('confirmClose').showModal()
+      } else removeTab(item)
+    }
+    $('confirmClose').onclose = () => {
+      if ($('confirmClose').returnValue === 'close' && pending) {
+        server = null
+        removeTab(pending)
+      }
+      pending = null
+    }
+    function removeTab(item) {
+      const index = items.indexOf(item)
+      if (index < 0) return
+      items.splice(index, 1)
+      if (!items.length) {
+        current = null
+        $('tabs').replaceChildren()
+        hideTools()
+        return
+      }
+      selectTab(current === item ? items[Math.min(index, items.length - 1)] : current)
+    }
+    function hideTools() {
+      closeMenu()
+      $('tools').classList.remove('big')
+      $('tools').hidden = true
+      $('toggle').setAttribute('aria-expanded', 'false')
+      $('toggle').title = '打开工具面板'
+      $('toggle').focus()
+    }
+    $('toggle').onclick = () => {
+      if (!$('tools').hidden) return hideTools()
+      if (current) return selectTab(current)
+      newTab('PowerShell')
+    }
+    function renderOutput() {
+      $('out').replaceChildren()
+      for (const part of current.text.split(
+        /(http:\/\/localhost:5173\/|VITE|➜|PS E:\\orchard>|14:26:0[89])/
+      )) {
+        const el = part.startsWith('http')
+          ? button(part, () => newTab('应用预览'))
+          : document.createElement('span')
+        el.textContent = part
+        if (part.startsWith('http')) el.className = 'link'
+        if (part === 'VITE' || part === '➜') el.className = 'green'
+        if (part.startsWith('PS ')) el.className = 'prompt'
+        if (part.startsWith('14:')) el.className = 'muted'
+        $('out').append(el)
+      }
+    }
+    function syncPage() {
+      $('web').hidden = !server
+      $('offline').hidden = !!server
+      for (const id of ['pick', 'capture', 'reload']) $(id).disabled = !server
+      if (!server) pickMode(false)
+    }
+    function run(on) {
+      if (on) {
+        const prev = current
+        if (!server) server = newTab('PowerShell', false)
+        server.text = demo
+        selectTab(prev)
+      } else if (server) {
+        server.text += '\n服务已退出\n' + promptFor(server.kind)
+        server = null
+      }
+      $('logs').hidden = true
+      syncPage()
+    }
+    function showMessage(msg) {
+      $('message').textContent = msg
+      $('logs').hidden = false
+    }
+    function closeMenu() {
+      if (menuOwner) menuOwner.setAttribute('aria-expanded', 'false')
+      $('menu').hidden = true
+      menuOwner = null
+    }
+    function menu(owner) {
+      if (menuOwner === owner) return closeMenu()
+      closeMenu()
+      menuOwner = owner
+      owner.setAttribute('aria-expanded', 'true')
+      const box = $('menu')
+      box.replaceChildren()
+      box.hidden = false
+      const add = (label, fn, disabled = false) => {
+        const row = button(label, () => {
+          closeMenu()
+          owner.focus()
+          fn()
+        })
+        row.disabled = disabled
+        box.append(row)
+      }
+      if (owner === $('add')) {
+        for (const kind of ['PowerShell', 'CMD', 'Git Bash']) add(kind, () => newTab(kind))
+        box.append(document.createElement('hr'))
+        add('应用预览', () => newTab('应用预览'))
+        for (const name of Object.keys(pages)) add(name, () => newTab(name))
+      } else {
+        if (current.browser) {
+          add(server ? '停止服务' : '启动服务', () => run(!server))
+          if (server) add('重启服务', () => run(true))
+          add('控制台', () => showMessage('控制台 · 暂无错误'))
+          add('服务日志', () => showMessage(server ? 'VITE · ready in 263 ms' : '服务已停止'))
+          add('验证页面', () => showMessage(server ? 'HTTP 200 · 无控制台错误' : '请先启动服务'))
+        } else {
+          add('引用选区', () => appendDraft(selection), !selection)
+          add('清屏', () => {
+            current.text = ''
+            renderOutput()
+          })
+          add('重启终端', () => {
+            current.text = current === server ? demo : promptFor(current.kind)
+            renderOutput()
+          })
+        }
+        box.append(document.createElement('hr'))
+        add($('tools').classList.contains('big') ? '还原面板' : '展开面板', () =>
+          $('tools').classList.toggle('big')
+        )
+        add('收起面板', hideTools)
+      }
+      const right = $('tools').getBoundingClientRect().right - owner.getBoundingClientRect().right
+      box.style.right =
+        Math.max(8, Math.min(right, $('tools').clientWidth - box.offsetWidth - 8)) + 'px'
+      box.querySelector('button:enabled').focus()
+    }
+    $('term').onmouseup = () => {
+      selection = getSelection().toString()
+    }
+    $('term').oncontextmenu = (e) => {
+      e.preventDefault()
+      selection = getSelection().toString()
+      menu($('more'))
+    }
+    $('add').onclick = () => menu($('add'))
+    $('more').onclick = () => menu($('more'))
+    document.addEventListener('pointerdown', (e) => {
+      if (menuOwner && !$('menu').contains(e.target) && !menuOwner.contains(e.target)) closeMenu()
+    })
+    $('tabs').onkeydown = (e) => {
+      if (e.target.getAttribute('role') !== 'tab') return
+      if (e.key === 'Delete') {
+        e.preventDefault()
+        requestClose(current)
+        return
+      }
+      const n = items.length,
+        i = items.indexOf(current)
+      const next = { ArrowLeft: (i + n - 1) % n, ArrowRight: (i + 1) % n, Home: 0, End: n - 1 }[
+        e.key
+      ]
+      if (next !== undefined) {
+        e.preventDefault()
+        selectTab(items[next])
+      }
+    }
+    function appendDraft(text) {
+      $('draft').value += ($('draft').value ? '\n' : '') + text
+      $('draft').focus()
+    }
+    function pickMode(on) {
+      $('web').classList.toggle('pick', on)
+      $('pick').classList.toggle('on', on)
+      $('pick').setAttribute('aria-pressed', on)
+    }
+    $('pick').onclick = () => pickMode(!$('web').classList.contains('pick'))
+    $('web').onclick = (e) => {
+      if ($('web').classList.contains('pick')) {
+        appendDraft('[页面元素] ' + (e.target.closest('.card') || e.target).innerText)
+        pickMode(false)
+      }
+    }
+    $('capture').onclick = () => appendDraft('[应用截图 · ' + $('url').value + ']')
+    $('reload').onclick = () => showMessage('已刷新 · ' + $('url').value)
+    $('url').onkeydown = (e) => {
+      if (e.key === 'Enter') showMessage('交互稿仅展示本地示例')
+    }
+    $('previewLink').onclick = (e) => {
+      e.preventDefault()
+      newTab('应用预览')
+    }
+    $('start').onclick = () => run(true)
+    document.onkeydown = (e) => {
+      if ($('confirmClose').open) return
+      if (e.key === 'Escape') {
+        if (menuOwner) {
+          menuOwner.focus()
+          closeMenu()
+        } else pickMode(false)
+      }
+      if (e.ctrlKey && (e.code === 'Backquote' || (e.shiftKey && e.code === 'KeyB'))) {
+        e.preventDefault()
+        const browser = e.code === 'KeyB'
+        if (current && current.browser === browser && !$('tools').hidden) return hideTools()
+        const match = items.find((t) => t.browser === browser)
+        if (match) selectTab(match)
+        else newTab(browser ? '应用预览' : 'PowerShell')
+      }
+    }
+    const pages = {
+      'Dashboard.tsx':
+        '<small>src / Dashboard.tsx</small><label><input type=checkbox> 自动保存</label><textarea class=edit>export function Dashboard() {\n  return &lt;Stats /&gt;\n}</textarea><button class=primary>保存</button><button>重新加载</button><small>检测到外部修改时保留草稿并提示冲突。</small>',
+      截图批注:
+        '<div class=page><h1>项目概览</h1><div style="border:2px solid #dc4646;padding:16px">活动项目　24</div></div><p>在截图上拖动框选</p><textarea placeholder="描述需要修改的地方"></textarea><button>撤销</button><button class=primary>加入草稿</button>',
+      后台任务:
+        '<div class=taskboard><details name="tasks" class="task-active"><summary><span role="img" aria-label="运行中" title="运行中" class="task-state task-running"></span><span class=task-name>前端开发服务器</span><time>12:34</time></summary><div class=task-body><pre>VITE ready · http://localhost:5173/</pre><button aria-label="前端开发服务器的操作" aria-expanded="false" class=task-more>···</button><div class=task-actions hidden><button data-open="应用预览">打开预览</button><button data-toggle>停止</button></div></div></details><details name="tasks" class="task-active"><summary><span role="img" aria-label="运行中" title="运行中" class="task-state task-running"></span><span class=task-name>检查移动端布局</span><time>01:26</time></summary><div class=task-body><pre>正在检查统计卡片的换行与间距…</pre><button aria-label="检查移动端布局的操作" aria-expanded="false" class=task-more>···</button><div class=task-actions hidden><button data-open="并行协作">查看会话</button><button data-toggle>停止</button></div></div></details><details name="tasks" class="task-ended"><summary><span role="img" aria-label="已完成" title="已完成" class="task-state ">✓</span><span class=task-name>核对数据接口</span><time>00:48</time></summary><div class=task-body><pre>4 个接口均返回预期数据。</pre><button aria-label="核对数据接口的操作" aria-expanded="false" class=task-more>···</button><div class=task-actions hidden><button data-toggle>重试</button></div></div></details><details name="tasks" class="task-ended"><summary><span role="img" aria-label="已完成" title="已完成" class="task-state ">✓</span><span class=task-name>运行组件测试</span><time>00:12</time></summary><div class=task-body><pre>18 tests passed</pre><button aria-label="运行组件测试的操作" aria-expanded="false" class=task-more>···</button><div class=task-actions hidden><button data-toggle>重试</button></div></div></details></div>',
+      并行协作:
+        '<small>同一项目 · 每行一个独立任务</small><textarea>检查移动端布局\n核对数据接口</textarea><button class=primary>并行启动</button><section><select><option>检查移动端布局</option><option>核对数据接口</option></select><textarea placeholder="发送带来源标注的消息"></textarea><button>发送到会话</button><button>查看结果</button></section>',
+      定时任务:
+        '<section>每日代码检查　<small>每个工作日 09:00</small><button>立即执行</button><button>暂停</button><button>历史</button></section><section><input value="每日代码检查"><textarea>检查近期修改，列出需要关注的问题。</textarea><select><option>工作日</option><option>每天</option><option>每周</option><option>一次</option><option>自定义 Cron</option></select> <input type=time value="09:00"><label>项目　orchard　·　当前模型</label><select><option>默认权限</option><option>计划模式</option></select><label><input type=checkbox checked> 错过后补跑一次</label><button class=primary>保存任务</button></section>',
+      代码审查:
+        '<button class=primary>开始审查</button><button>修复全部未解决项</button><section><small>Dashboard.tsx · 第 24 行</small><b>窄屏下固定列宽导致溢出</b><p>调整列宽，并验证小窗口布局。</p><button data-open="差异">定位到差异</button><button>修复</button><button>忽略</button></section><button>重新验证</button>',
+      'PR 与 CI':
+        '<section>PR #42 · 优化概览页面<div class=green>✓ 单元测试</div><p style="color:#ff9999">× 浏览器回归测试</p><button>查看详情</button><button>请求修复</button></section><section><label><input type=checkbox> 自动修复失败检查与可信评审意见</label><label><input type=checkbox> 满足条件后自动合并</label><label><input type=checkbox> 合并或关闭后自动归档</label><small>自动化默认关闭，开启前确认仓库及 PR。</small></section>',
+      差异: '<h2>Dashboard.tsx</h2><pre class=green>+ grid-template-columns: repeat(2, 1fr)</pre><button data-open="代码审查">代码审查</button><button data-open="PR 与 CI">PR 与 CI</button>',
+      计划: '<p class=green>✓ 调整概览页面</p><p>◉ 检查移动端布局</p><p class=muted>○ 运行回归测试</p>'
+    }
+    server = newTab('PowerShell', false)
+    server.text = demo
+    newTab('应用预览', false)
+    newTab('后台任务', false)
+  </script>
+</html>

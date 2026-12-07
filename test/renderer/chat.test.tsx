@@ -54,7 +54,7 @@ test('PermissionCard: Allow for this session resolves with remember=true; card s
   const view = applyHostEvent(turn1View(), {
     kind: 'permission',
     requestKey: 'rk',
-    params: fx('permission-write.json')
+    params: { ...fx('permission-write.json'), canRemember: true }
   })
   render(<Chat view={view} mode="normal" api={api} />)
   const card = screen.getByTestId('permission-card')
@@ -293,4 +293,56 @@ describe('git action messages', () => {
     render(<Chat view={view} mode="normal" api={fakeApi()} />)
     expect(screen.queryByRole('button', { name: /PR #/ })).toBeNull()
   })
+})
+
+test('external approval shows destinations, bounded argument details and no session grant', async () => {
+  const api = fakeApi()
+  const params = {
+    ...fx('permission-write.json'),
+    canRemember: false,
+    preview: { redacted: true, truncated: true, conflict: true },
+    toolCall: {
+      name: 'mcp_demo_go',
+      title: 'Visit',
+      toolCallId: 't',
+      args: { url: 'https://example.invalid', method: 'GET', key: '••••' }
+    }
+  }
+  const view = applyHostEvent(emptyView('s1'), { kind: 'permission', requestKey: 'm', params })
+  render(<Chat view={view} mode="normal" api={api} />)
+  const card = within(screen.getByTestId('permission-card'))
+  expect(card.getByText('https://example.invalid')).toBeVisible()
+  expect(card.getByText('GET')).toBeVisible()
+  expect(card.queryByRole('button', { name: 'Allow for this session' })).toBeNull()
+  expect(card.getByText(/••••/)).toBeVisible()
+  await userEvent.click(card.getByText(/View arguments/))
+  expect(card.getByText(/••••/)).not.toBeVisible()
+  await userEvent.click(card.getByText(/View arguments/))
+  expect(card.getByText(/••••/)).toBeVisible()
+  expect(card.getByText(/truncated/i)).toBeVisible()
+  expect(card.getByText(/disagree/i)).toBeVisible()
+  await userEvent.click(card.getByRole('button', { name: 'Allow once' }))
+  expect(api.resolvePermission).toHaveBeenCalledWith('s1', 'm', 'allow', false)
+})
+
+test('deny-only, cancel-only and sensitive approvals expose only valid actions', async () => {
+  const api = fakeApi()
+  const params = { ...fx('permission-write.json'), canRemember: false }
+  const build = (options: unknown[]) =>
+    applyHostEvent(emptyView('s1'), {
+      kind: 'permission',
+      requestKey: 'r',
+      params: { ...params, options }
+    })
+  const { rerender } = render(<Chat view={build([params.options[1]])} mode="normal" api={api} />)
+  const card = within(screen.getByTestId('permission-card'))
+  expect(card.queryByRole('button', { name: /Allow/ })).toBeNull()
+  await userEvent.click(card.getByRole('button', { name: 'Deny' }))
+  expect(api.resolvePermission).toHaveBeenCalledWith('s1', 'r', 'deny', false)
+  rerender(<Chat view={build([])} mode="normal" api={api} />)
+  await userEvent.click(card.getByRole('button', { name: 'Cancel' }))
+  expect(api.resolvePermission).toHaveBeenCalledWith('s1', 'r', 'cancelled', false)
+  rerender(<Chat view={build(params.options)} mode="normal" api={api} />)
+  expect(card.queryByRole('button', { name: 'Allow for this session' })).toBeNull()
+  expect(card.getByRole('button', { name: 'Allow once' })).toBeVisible()
 })

@@ -1,11 +1,14 @@
 import { memo, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { AgyApi, FilePreview } from '../../../shared/ipc-contract'
 import { folderName } from '../../../shared/paths'
+import { SkillWidget } from './SkillWidget'
 import { FilePreviewContext, type FileTarget } from '../file-links'
 import { usePathMenu } from './use-path-menu'
 import { useI18n } from '../i18n'
 import { Icon } from './Icon'
 import { Markdown } from './Markdown'
+import { drafts, draftKey } from './editor-drafts'
+import { TextEditor } from './TextEditor'
 import { DocumentPages } from './DocumentPages'
 
 const ERRORS = {
@@ -68,7 +71,7 @@ export function FilePreviewPane({
   onClose: () => void
   onFiles: () => void
 }): React.JSX.Element {
-  const { t } = useI18n()
+  const { t, lang } = useI18n()
   const [result, setResult] = useState<FilePreview | null>(null)
   const documentFailed = useCallback(
     (reason: 'tooLarge' | 'documentFailed' = 'documentFailed') =>
@@ -79,6 +82,7 @@ export function FilePreviewPane({
   const [source, setSource] = useState(!!target.line)
   const close = useRef<HTMLButtonElement>(null)
   const { path, line } = target
+  const [editing, edit] = useState(() => drafts.has(draftKey(sessionId, path)))
   const open = useContext(FilePreviewContext)
   const paths = usePathMenu(api, sessionId)
   const parent = result?.kind === 'directory' ? result.parent : target.parent
@@ -158,6 +162,13 @@ export function FilePreviewPane({
     if (!result.text) return <p role="status">{t('previewEmpty')}</p>
     if (result.kind === 'markdown' && !source)
       return <PreviewMarkdown text={result.text} documentPath={path} />
+    if (result.kind === 'text' && /\.html?$/i.test(path))
+      return (
+        <>
+          <SkillWidget key={sessionId + path} api={api} sessionId={sessionId} path={path} />
+          <Source text={result.text} line={line} />
+        </>
+      )
     return <Source text={result.text} line={line} />
   }
   return (
@@ -216,15 +227,32 @@ export function FilePreviewPane({
           </button>
         )}
         <span title={path}>{path}</span>
-        {result?.kind === 'markdown' && (
+        {!editing && (result?.kind === 'text' || result?.kind === 'markdown') && (
+          <button onClick={() => edit(true)}>{lang === 'zh' ? '编辑' : 'Edit'}</button>
+        )}
+        {!editing && result?.kind === 'markdown' && (
           <button type="button" onClick={() => setSource(!source)}>
             {t(source ? 'previewRender' : 'previewSource')}
           </button>
         )}
       </div>
-      <div className="preview-body" key={String(source)} tabIndex={0}>
-        {content()}
-      </div>
+      {editing ? (
+        <TextEditor
+          api={api}
+          id={sessionId}
+          path={path}
+          onPreview={() => {
+            edit(false)
+            void api
+              .previewFile(sessionId, path)
+              .then(setResult, () => setResult({ kind: 'error', reason: 'unavailable' }))
+          }}
+        />
+      ) : (
+        <div className="preview-body" key={String(source)} tabIndex={0}>
+          {content()}
+        </div>
+      )}
     </aside>
   )
 }

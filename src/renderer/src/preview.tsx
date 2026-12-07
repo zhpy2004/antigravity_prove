@@ -14,7 +14,7 @@ import type {
   AcpSessionUpdate,
   ManagerEvent,
   QueuedPrompt,
-  RequestPermissionParams,
+  PermissionView,
   SessionInit
 } from '../../shared/types'
 import turn1 from '../../../test/fixtures/turn1-updates.json'
@@ -107,7 +107,25 @@ async function replay(): Promise<void> {
     event: {
       kind: 'permission',
       requestKey: 'perm-1',
-      params: permissionWrite as RequestPermissionParams
+      params:
+        params.get('permission') === 'mcp'
+          ? {
+              sessionId: SID,
+              toolCall: {
+                toolCallId: 'm1',
+                name: 'mcp_browser_navigate',
+                title: params.get('lang') === 'en' ? 'Visit website' : '访问网页',
+                args: {
+                  url: 'https://docs.example.org/guide?token=••••',
+                  method: 'GET',
+                  headers: '••••'
+                }
+              },
+              options: (permissionWrite as PermissionView).options,
+              canRemember: false,
+              preview: { redacted: true, truncated: false, conflict: false }
+            }
+          : { ...(permissionWrite as PermissionView), canRemember: false, sensitivePath: true }
     }
   })
   emit({
@@ -143,7 +161,9 @@ const CLI: Record<AgyCliCommand, { response: string; command: { data: unknown } 
   config: cliConfig,
   permissions: cliPermissions,
   hooks: cliHooks,
-  skills: cliSkills
+  skills: cliSkills,
+  mcp: { response: '', command: { data: [] } },
+  plugins: { response: '', command: { data: [] } }
 }
 let previewSettings: AppSettings = {
   ...DEFAULT_SETTINGS,
@@ -163,6 +183,9 @@ let previewSettings: AppSettings = {
 }
 
 const api: AgyApi = {
+  async changeConversation(_id, labels) {
+    return labels
+  },
   async listSessions() {
     return [
       {
@@ -230,7 +253,17 @@ const api: AgyApi = {
   },
   cancel: ok,
   sendNow: ok,
-  resolvePermission: ok,
+  async resolvePermission(sessionId, requestKey, choice) {
+    emit({
+      sessionId,
+      type: 'host',
+      event: {
+        kind: 'permission_resolved',
+        requestKey,
+        resolution: choice === 'allow' ? 'allowed' : choice === 'deny' ? 'denied' : 'cancelled'
+      }
+    })
+  },
   async answerAsk(sessionId, askId, answers) {
     emit({ sessionId, type: 'host', event: { kind: 'ask_resolved', askId, answers } })
   },
@@ -270,6 +303,30 @@ const api: AgyApi = {
   setPluginEnabled: ok,
   async pluginCall() {
     return undefined
+  },
+  async work() {
+    return { runs: [], sessions: [], schedules: [], findings: [] }
+  },
+  async dev() {
+    return { terminals: [] }
+  },
+  async extension() {
+    return { skills: [] }
+  },
+  async inspectMcp() {
+    return {}
+  },
+  async managedMcp() {
+    return []
+  },
+  async changeMcp() {
+    return 'cancelled' as const
+  },
+  async sessionMcp() {
+    return []
+  },
+  async setSessionMcp() {
+    return 'reloaded' as const
   },
   async sessionFeatures() {
     return []
@@ -429,6 +486,12 @@ const api: AgyApi = {
     return { kind: path === 'docs' ? 'directory' : 'file', path }
   },
   explorePath: ok,
+  async mcpApp() {
+    return { cards: [] }
+  },
+  async widgetPreview() {
+    throw Error('WIDGET_DENIED')
+  },
   async previewFile(_id, path) {
     if (path === 'docs')
       return {
@@ -538,7 +601,16 @@ if (params.get('page') === 'settings') {
     gear.click()
     if (!section) return
     const pickTab = (): void => {
-      const tab = document.getElementById(`settings-tab-${section}`)
+      const nested = section === 'plugins' || section === 'mcp'
+      const tab = document.getElementById(
+        `settings-tab-${nested || section === 'skills' ? 'extensions' : section}`
+      )
+      if (nested && tab) {
+        const child = document.getElementById(`ext-${section}`)
+        if (child) return child.click()
+        tab.click()
+        return void setTimeout(pickTab, 50)
+      }
       if (tab) tab.click()
       else setTimeout(pickTab, 50)
     }

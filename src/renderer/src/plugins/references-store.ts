@@ -6,6 +6,7 @@ import type { PromptBlock } from '../../../shared/prompt-blocks'
 // so a restart drops them. Arrays are replaced, never mutated, so snapshots stay stable.
 /** A block plus the size its chip shows: `chars` when the plugin gave a valid one, else the text length. */
 export interface Reference extends PromptBlock {
+  appViewId?: string
   chars?: number
 }
 
@@ -35,6 +36,18 @@ export function addReference(sessionId: string, ref: Reference): void {
   const { chars } = ref
   if (typeof chars === 'number' && Number.isInteger(chars) && chars >= 0) next.chars = chars
   put(sessionId, [...getReferences(sessionId), next])
+}
+
+/** Replace only this app view's context. A send in progress may still hold the previous object. */
+export function replaceAppReference(
+  sessionId: string,
+  id: string,
+  label: string,
+  text: string
+): void {
+  const next = getReferences(sessionId).filter((r) => r.appViewId !== id)
+  if (text) next.push({ tag: 'mcp-app-context', label, text, appViewId: id })
+  put(sessionId, next)
 }
 
 /** How many characters a reference chip shows. */

@@ -19,6 +19,48 @@ export class HostBridgeServer {
   private http: Server | null = null
   private tokens = new Map<string, Buffer>() // hostKey → token bytes
 
+  private closing = new Set<Promise<void>>()
+  private children = new Map<
+    string,
+    {
+      parent: string
+      name: string
+      handle: BridgeHandler
+      close: () => Promise<void>
+      status: () => 'connecting' | 'connected' | 'disconnected' | 'error'
+      cancel: () => void
+    }
+  >()
+
+  registerChild(
+    parent: string,
+    name: string,
+    binding: {
+      handle: BridgeHandler
+      close: () => Promise<void>
+      status: () => 'connecting' | 'connected' | 'disconnected' | 'error'
+      cancel: () => void
+    }
+  ): { hostKey: string; token: string } {
+    if (!this.tokens.has(parent)) throw new Error('unknown session')
+    const grant = this.registerSession()
+    this.children.set(grant.hostKey, { parent, name, ...binding })
+    return grant
+  }
+
+  connection(
+    parent: string,
+    name: string
+  ): 'connecting' | 'connected' | 'disconnected' | 'error' | undefined {
+    return [...this.children.values()].find((c) => c.parent === parent && c.name === name)?.status()
+  }
+  cancelChildren(parent: string): void {
+    for (const child of this.children.values()) if (child.parent === parent) child.cancel()
+  }
+  revokeChild(parent: string, name: string): void {
+    for (const [key, c] of this.children)
+      if (c.parent === parent && c.name === name) this.unregisterSession(key)
+  }
   constructor(private handler: BridgeHandler) {}
 
   private baseUrl: string | null = null
@@ -60,9 +102,21 @@ export class HostBridgeServer {
 
   unregisterSession(hostKey: string): void {
     this.tokens.delete(hostKey)
+    const child = this.children.get(hostKey)
+    if (child) {
+      const closing = child
+        .close()
+        .catch(() => {})
+        .finally(() => this.closing.delete(closing))
+      this.closing.add(closing)
+    }
+    this.children.delete(hostKey)
+    for (const [key, c] of this.children) if (c.parent === hostKey) this.unregisterSession(key)
   }
 
-  stop(): Promise<void> {
+  async stop(): Promise<void> {
+    for (const key of this.tokens.keys()) this.unregisterSession(key)
+    await Promise.all(this.closing)
     const srv = this.http
     this.http = null
     if (!srv) return Promise.resolve()
@@ -116,6 +170,8 @@ export class HostBridgeServer {
       return reply(413, { error: e instanceof Error ? e.message : 'bad body' })
     }
 
+    // A slow body can outlive its grant. Never route a revoked child to the host handler.
+    if (this.tokens.get(hostKey) !== expected) return reply(403, { error: 'forbidden' })
     let body: { tool?: unknown; args?: unknown } | null
     try {
       body = JSON.parse(raw)
@@ -127,7 +183,11 @@ export class HostBridgeServer {
       body.args && typeof body.args === 'object' ? (body.args as Record<string, unknown>) : {}
 
     try {
-      const result = await this.handler(hostKey, body.tool, args)
+      const result = await (this.children.get(hostKey)?.handle ?? this.handler)(
+        hostKey,
+        body.tool,
+        args
+      )
       reply(200, { result: result ?? null })
     } catch (e) {
       reply(500, { error: e instanceof Error ? e.message : String(e) })

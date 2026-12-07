@@ -25,6 +25,9 @@ export function fakeApi(): AgyApi & { [K in keyof AgyApi]: ReturnType<typeof vi.
   return {
     newSession: vi.fn(async () => ({ sessionId: 'new', configOptions: [] })),
     loadSession: vi.fn(async (id: string) => ({ sessionId: id, configOptions: [] })),
+    changeConversation: vi.fn(
+      async (_id: string, labels: import('../../src/shared/types').ConversationLabels) => labels
+    ),
     listSessions: vi.fn(async () => []),
     send: vi.fn(async () => 'sent' as const),
     cancel: vi.fn(async () => {}),
@@ -95,6 +98,8 @@ export function fakeApi(): AgyApi & { [K in keyof AgyApi]: ReturnType<typeof vi.
     openPath: vi.fn(async () => {}),
     previewPathInfo: vi.fn(async (_id: string, path: string) => ({ kind: 'file' as const, path })),
     explorePath: vi.fn(async () => {}),
+    mcpApp: vi.fn(async () => ({ cards: [] })),
+    widgetPreview: vi.fn(async () => 'agy-widget://preview/test'),
     previewFile: vi.fn(async () => ({ kind: 'text' as const, text: 'Preview' })),
     archiveSession: vi.fn(async () => ({ ok: true as const })),
     unarchiveSession: vi.fn(async () => {}),
@@ -110,6 +115,14 @@ export function fakeApi(): AgyApi & { [K in keyof AgyApi]: ReturnType<typeof vi.
     pluginList: vi.fn(async () => []),
     setPluginEnabled: vi.fn(async () => {}),
     pluginCall: vi.fn(async () => undefined),
+    work: vi.fn(async () => ({ runs: [], sessions: [], schedules: [], findings: [] })),
+    dev: vi.fn(async () => ({ terminals: [] })),
+    extension: vi.fn(async () => ({ skills: [] })),
+    inspectMcp: vi.fn(async () => ({})),
+    managedMcp: vi.fn(async () => []),
+    sessionMcp: vi.fn(async () => []),
+    setSessionMcp: vi.fn(async () => 'reloaded' as const),
+    changeMcp: vi.fn(async () => 'saved' as const),
     sessionFeatures: vi.fn(async () => []),
     setSessionFeature: vi.fn(async () => 'reloaded' as const),
     onHost: vi.fn(() => () => {})
