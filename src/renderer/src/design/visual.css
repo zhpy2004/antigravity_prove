@@ -1,9 +1,3 @@
-@media (min-width: 1200px) {
-  [data-client-prototype] .titlebar {
-    padding-right: 486px;
-  }
-}
-
 [data-visual='on'] {
   --night: #070b1c;
   --night-panel: #0e152d;

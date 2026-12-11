@@ -1,9 +1,3 @@
-/* Three versions share the caption-button space in the standalone preview. */
-.proto-compare button {
-  min-width: 34px;
-  padding-inline: 5px;
-}
-
 @media (prefers-reduced-motion: no-preference) {
   [data-motion='on'] {
     --motion-ease: cubic-bezier(0.22, 0.72, 0.26, 1);

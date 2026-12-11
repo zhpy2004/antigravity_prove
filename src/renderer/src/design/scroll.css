@@ -1,6 +1,3 @@
-[data-client-prototype] .titlebar {
-  padding-right: 246px;
-}
 /* Reuse the transcript's own reading position and return-to-bottom action. */
 [data-scroll='on'] .chat-stage {
   timeline-scope: --transcript-position;

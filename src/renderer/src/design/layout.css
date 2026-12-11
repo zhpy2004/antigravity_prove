@@ -1,28 +1,16 @@
-/* Keep review controls out of the application's toolbar at either size. */
-[data-client-prototype] .titlebar {
-  padding-right: 388px;
+[data-material] .queue-list {
+  max-block-size: min(8rem, 16dvh);
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
 }
-.proto-compare select {
-  display: none;
+[data-material] .turn-nav {
+  bottom: calc(0px - var(--queue-height, 0px));
 }
-@media (max-width: 1199px) {
-  [data-client-prototype] .titlebar {
-    padding-right: 91px;
-  }
-  .proto-compare button {
-    display: none;
-  }
-  .proto-compare select {
-    display: block;
-    height: 100%;
-    border: 0;
-    border-radius: 5px;
-    padding-inline: 6px;
-    font: inherit;
-    font-size: 12px;
-    color: var(--text);
-    background: var(--bg-2);
-  }
+[data-material] .turn-ticks {
+  max-height: max(
+    var(--tick-height),
+    round(down, min(50%, calc(100% - 2 * var(--queue-height, 0px))), var(--tick-height))
+  );
 }
 
 [data-layout='on'] .welcome {

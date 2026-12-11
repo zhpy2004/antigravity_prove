@@ -1,8 +1,3 @@
-/* Keep all six review controls within the caption area. */
-[data-client-prototype] .titlebar {
-  padding-right: 292px;
-}
-
 /* Use the client's installed UI and monospace families in both themes. */
 [data-typography='on'] {
   --type-label-weight: 600;

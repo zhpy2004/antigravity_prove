@@ -1,6 +1,3 @@
-[data-client-prototype] .titlebar {
-  padding-right: 198px;
-}
 [data-pointer='on'] :is(.menu-item, .settings-nav button, .rail-card-head):focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: -2px;

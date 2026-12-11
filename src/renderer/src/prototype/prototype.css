@@ -34,17 +34,3 @@
   color: var(--text);
   box-shadow: var(--shadow);
 }
-[data-client-prototype] .queue-list {
-  max-block-size: min(8rem, 16dvh);
-  overflow-y: auto;
-  overscroll-behavior-y: contain;
-}
-[data-client-prototype] .turn-nav {
-  bottom: calc(0px - var(--queue-height, 0px));
-}
-[data-client-prototype] .turn-ticks {
-  max-height: max(
-    var(--tick-height),
-    round(down, min(50%, calc(100% - 2 * var(--queue-height, 0px))), var(--tick-height))
-  );
-}

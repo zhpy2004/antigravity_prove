@@ -5,10 +5,10 @@ import type { AgyApi } from '../../../shared/ipc-contract'
 import type { Attachment, QueuedPrompt } from '../../../shared/types'
 import { splitReviewComments } from '../../../shared/review-comments'
 
-// Compensate for the dock's extra height in the prototype's turn-navigation layout.
-function measurePreviewQueue(queue: HTMLDivElement | null): (() => void) | undefined {
-  const main = queue?.closest<HTMLElement>('[data-client-prototype] .main')
-  if (!queue || !main) return
+// Keep the turn navigator centered as the message queue changes height.
+function measureQueue(queue: HTMLDivElement | null): (() => void) | undefined {
+  const main = queue?.closest<HTMLElement>('.main')
+  if (!queue || !main || typeof ResizeObserver === 'undefined') return
   const measure = (): void => {
     main.style.setProperty('--queue-height', queue.getBoundingClientRect().height + 'px')
   }
@@ -43,7 +43,7 @@ export function QueueList({
   const [dragId, setDragId] = useState<string | null>(null)
   if (items.length === 0) return null
   return (
-    <div className="queue" ref={measurePreviewQueue}>
+    <div className="queue" ref={measureQueue}>
       <div className="queue-head">
         {t(running ? 'queuedWhileRunning' : 'queuedWhileGone', { count: items.length })}
       </div>

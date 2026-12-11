@@ -1,35 +1,4 @@
-/* The browser has no Windows caption buttons. Use their reserved space for the review control. */
-.proto-compare {
-  position: fixed;
-  z-index: 80;
-  top: calc((var(--titlebar-h) - 30px) / 2);
-  right: 8px;
-  display: flex;
-  align-items: center;
-  height: 30px;
-  gap: 2px;
-  padding: 2px;
-  border: 1px solid var(--border-strong);
-  border-radius: 9px;
-  background: var(--bg-2);
-}
-.proto-compare button {
-  min-height: 24px;
-  min-width: 42px;
-  padding: 1px 8px;
-  border-radius: 6px;
-  color: var(--muted);
-  font: 12px/1.4 var(--font);
-}
-.proto-compare button[aria-pressed='true'] {
-  color: var(--text);
-  background: var(--accent-soft);
-  font-weight: 650;
-}
-.proto-compare button:hover {
-  color: var(--text);
-}
-.proto-material-filters {
+.glass-filters {
   position: fixed;
   pointer-events: none;
 }
@@ -364,7 +333,7 @@ html[data-material='study']
   inset: 0;
   border-radius: inherit;
   pointer-events: none;
-  backdrop-filter: url(#proto-glass-rim);
+  backdrop-filter: url(#glass-rim);
   mask-image: linear-gradient(
     to bottom,
     black,
@@ -395,8 +364,5 @@ html[data-material='study']
       .reply-bubble
     )::before {
     display: none;
-  }
-  .proto-compare button[aria-pressed='true'] {
-    outline: 1px solid Highlight;
   }
 }

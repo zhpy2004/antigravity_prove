@@ -1,13 +1,3 @@
-@media (min-width: 1200px) {
-  [data-client-prototype] .titlebar {
-    padding-right: 424px;
-  }
-}
-@media (max-width: 1199px) {
-  [data-client-prototype] .titlebar {
-    padding-right: 110px;
-  }
-}
 .ux-commands {
   white-space: nowrap;
 }
