@@ -1,6 +1,8 @@
 import { memo, useEffect, useRef, useState } from 'react'
 import type { ToolImage, ToolItem } from '../../../shared/types'
 import { useI18n } from '../i18n'
+import { fileLanguage } from '../code-ink-context'
+import { CodeInk } from './CodeInk'
 
 function Thumbnail({ image, index }: { image: ToolImage; index: number }): React.JSX.Element {
   const { t } = useI18n()
@@ -48,7 +50,15 @@ function Thumbnail({ image, index }: { image: ToolImage; index: number }): React
   )
 }
 
-function Output({ text, exitCode }: { text: string; exitCode?: number }): React.JSX.Element {
+function Output({
+  text,
+  exitCode,
+  language
+}: {
+  text: string
+  exitCode?: number
+  language?: string
+}): React.JSX.Element {
   const { t } = useI18n()
   const [all, setAll] = useState(false)
   const [copied, setCopied] = useState<'copied' | 'toolCopyError' | null>(null)
@@ -82,7 +92,13 @@ function Output({ text, exitCode }: { text: string; exitCode?: number }): React.
         </div>
       )}
       <pre className="tool-output">
-        {all ? text : preview}
+        {language ? (
+          <CodeInk text={all ? text : preview} language={language} />
+        ) : all ? (
+          text
+        ) : (
+          preview
+        )}
         {long && !all ? '…' : ''}
         {exitCode !== undefined ? '\n[exit ' + exitCode + ']' : ''}
       </pre>
@@ -103,7 +119,17 @@ export const ToolResults = memo(function ToolResults({ item }: { item: ToolItem 
       )}
       {item.imagesOmitted && <div className="tool-meta">{t('toolImagesOmitted')}</div>}
       {item.outputTruncated && <div className="tool-meta">{t('toolCut')}</div>}
-      {item.output !== undefined && <Output text={item.output} exitCode={item.exitCode} />}
+      {item.output !== undefined && (
+        <Output
+          text={item.output}
+          exitCode={item.exitCode}
+          language={
+            item.kind === 'read' && item.paths.length === 1
+              ? fileLanguage(item.paths[0])
+              : undefined
+          }
+        />
+      )}
     </>
   )
 })

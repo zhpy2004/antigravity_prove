@@ -1,0 +1,79 @@
+[data-client-prototype] .titlebar {
+  padding-right: 246px;
+}
+/* Reuse the transcript's own reading position and return-to-bottom action. */
+[data-scroll='on'] .chat-stage {
+  timeline-scope: --transcript-position;
+}
+[data-scroll='on'] .chat-stage > .chat {
+  scroll-timeline: --transcript-position block;
+}
+@supports (animation-timeline: scroll()) {
+  [data-scroll='on'] .chat-stage::before {
+    content: '';
+    position: absolute;
+    z-index: 2;
+    inset: 0 0 auto;
+    height: 2px;
+    background: var(--accent);
+    transform-origin: left;
+    visibility: hidden;
+    pointer-events: none;
+    animation: transcript-position linear both;
+    /* Keep the timeline separate from the animation shorthand in the offline CSS bundle. */
+    animation-timeline: --transcript-position !important;
+  }
+}
+@keyframes transcript-position {
+  from {
+    visibility: visible;
+    transform: scaleX(0);
+  }
+  to {
+    visibility: hidden;
+    transform: scaleX(1);
+  }
+}
+[data-scroll='on'] .to-bottom {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  width: auto;
+  padding-inline: 10px;
+  border-radius: 16px;
+}
+[data-scroll='on'] .to-bottom::after {
+  content: attr(aria-label);
+  font-size: 12px;
+}
+[data-scroll='on']:not([data-typography='on']) .sidebar-group > .group-row,
+[data-scroll='on']
+  :is(
+    .rail-card > .rail-card-head,
+    .rail-card > .rail-card-headrow,
+    .settings-panel[aria-labelledby='settings-tab-general'] .settings-section > h3
+  ) {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--bg-2);
+}
+[data-scroll='on'] :is(.rail-card > .rail-card-head, .rail-card > .rail-card-headrow) {
+  border-radius: var(--radius) var(--radius) 0 0;
+}
+[data-scroll='on'] :is(.settings-panel, .rail, .sidebar-list) {
+  scroll-padding-block-start: 36px;
+}
+@media (pointer: coarse) {
+  [data-scroll='on'] .tools-tabs {
+    scroll-snap-type: x proximity;
+  }
+  [data-scroll='on'] .tools-tab {
+    scroll-snap-align: start;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-scroll='on'] .chat-stage::before {
+    content: none !important;
+  }
+}

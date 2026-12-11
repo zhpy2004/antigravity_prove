@@ -1,0 +1,443 @@
+@media (min-width: 1200px) {
+  [data-client-prototype] .titlebar {
+    padding-right: 486px;
+  }
+}
+
+[data-visual='on'] {
+  --night: #070b1c;
+  --night-panel: #0e152d;
+  --night-header: #191e3b;
+  --starlight: #91caff;
+  --violet-light: #b099ff;
+  --orbit-line: #43527d;
+  --sky-glass: color-mix(in srgb, var(--night-panel) 90%, transparent);
+  --sky-wash: linear-gradient(112deg, var(--night-header), var(--night-panel) 68%);
+  --ion-band: linear-gradient(105deg, var(--starlight), var(--violet-light));
+  --bloom: #597efe2c;
+  --nebula:
+    radial-gradient(ellipse at 84% 16%, #6748d62e, transparent 38%),
+    radial-gradient(ellipse at 61% 4%, #2a6edc2e, transparent 49%),
+    radial-gradient(ellipse at 20% 92%, #414cc422, transparent 42%);
+}
+@media (prefers-color-scheme: light) {
+  [data-visual='on'] {
+    --night: #eef1ff;
+    --night-panel: #f9faff;
+    --night-header: #e0e8ff;
+    --starlight: #2859aa;
+    --violet-light: #6641af;
+    --orbit-line: #9daed6;
+    --bloom: #517ee52b;
+    --nebula:
+      radial-gradient(ellipse at 88% 18%, #ad8eff48, transparent 42%),
+      radial-gradient(ellipse at 50% 8%, #84befa54, transparent 54%);
+  }
+}
+
+/* Paint the sky once beneath all three columns, including the sidebar resize target. */
+[data-visual='on'] .app {
+  background: var(--night);
+}
+[data-visual='on'] .workspace > :is(.sidebar, .rail) {
+  background: transparent;
+  backdrop-filter: none;
+  border-inline-color: transparent;
+}
+[data-visual='on'] .sidebar::after {
+  content: none;
+}
+[data-visual='on'] .app:has(> .starfield)::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background: var(--nebula);
+}
+[data-visual='on'] .starfield {
+  mask-image: linear-gradient(105deg, #000 12%, #0007 36%, #0008 60%, #000 88%);
+}
+[data-visual='on'] .starfield > svg path {
+  fill: #d7d5ff;
+}
+[data-visual='on'] .starfield > circle:nth-child(3n) {
+  fill: #9cccff;
+}
+[data-visual='on'] .starfield > circle:nth-child(5n) {
+  fill: #b7a0ff;
+}
+@media (prefers-color-scheme: dark) and (forced-colors: none) {
+  [data-visual='on'] .app:has(> .starfield)::after {
+    content: '';
+    position: fixed;
+    z-index: -1;
+    pointer-events: none;
+    inset: var(--titlebar-h) 0 auto auto;
+    width: min(70vw, 940px);
+    height: min(42vh, 420px);
+    background:
+      radial-gradient(ellipse 17px 1px at 74% 33%, #f3f7ff, transparent),
+      radial-gradient(ellipse 1px 14px at 74% 33%, #f3f7ff, transparent),
+      radial-gradient(circle at 74% 33%, #fff 1px, #a9d0ffb0 2px, #83a9ff36 5px, transparent 15px),
+      radial-gradient(circle at 67% 39%, #dbe4ff 1px, #8d9dff70 2px, transparent 5px),
+      radial-gradient(circle at 84% 28%, #e7d8ff 1px, #b59cff60 2px, transparent 7px),
+      linear-gradient(
+        160deg,
+        transparent 35%,
+        #647ef910 45%,
+        #a194ff16 50%,
+        #7866f80f 54%,
+        transparent 64%
+      );
+    mask-image: radial-gradient(ellipse 55% 65% at 68% 35%, black 18%, transparent 95%);
+  }
+}
+
+/* Use the welcome container for sizing so a scrollbar fits inside the end inset. */
+[data-visual='on'] .welcome-main.column {
+  --welcome-inset: 24px;
+  padding-inline: var(--welcome-inset) 0;
+}
+[data-visual='on'] .welcome-main > * {
+  inline-size: calc(min(100cqw, var(--column)) - 2 * var(--welcome-inset));
+}
+[data-visual='on'] .usage-overview .range-toggle {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+}
+
+/* A diffuse glow leaves the overview as one continuous surface. */
+[data-visual='on'] .usage-overview,
+[data-visual='on'] .usage-overview:hover {
+  position: relative;
+  isolation: isolate;
+  background: var(--sky-wash);
+  border: 1px solid var(--orbit-line);
+  border-radius: 18px;
+  box-shadow:
+    inset 0 1px #a1c6ff28,
+    0 12px 42px -24px var(--bloom);
+}
+[data-visual='on'] .usage-overview::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  pointer-events: none;
+  background: radial-gradient(ellipse at 5% 94%, #4d5dc42b, transparent 49%);
+}
+[data-visual='on'] .ov-left {
+  padding-block-end: 8px;
+}
+[data-visual='on'] .ov-big {
+  color: var(--text);
+  background: var(--ion-band);
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+[data-visual='on'] .ov-foot {
+  border: 0;
+}
+[data-visual='on'] .quota-bar > span,
+[data-visual='on'] .plan-meter > span {
+  background: var(--ion-band);
+}
+
+[data-visual='on'] .msg.user {
+  background: var(--sky-wash);
+  border-color: var(--orbit-line);
+  border-radius: 16px 16px 5px 16px;
+}
+[data-visual='on'] .composer {
+  border-color: var(--orbit-line);
+  background: var(--sky-glass);
+  box-shadow:
+    inset 0 1px #b9cfff20,
+    0 8px 28px -12px var(--bloom);
+}
+[data-visual='on'] .composer:focus-within {
+  border-color: var(--starlight);
+  box-shadow:
+    0 0 0 2px var(--bloom),
+    0 6px 24px -9px var(--bloom);
+}
+[data-visual='on'] .composer:focus-within::before {
+  background: var(--ion-band);
+}
+[data-visual='on'] .composer-bar {
+  background: none;
+}
+[data-visual='on'] .plan-box {
+  border-color: var(--orbit-line);
+  background: var(--sky-wash);
+  box-shadow: inset 2px 0 var(--starlight);
+}
+[data-visual='on'] .plan-box:has(.recap) {
+  box-shadow: inset 2px 0 var(--ok);
+}
+[data-visual='on'] .plan-steps .current {
+  background: linear-gradient(90deg, var(--bloom), transparent 82%);
+}
+[data-visual='on'] .current .step-mark::after {
+  background: var(--starlight);
+  box-shadow: 0 0 8px var(--starlight);
+}
+[data-visual='on'] .rail-card,
+[data-visual='on'] .rail-card:has(.rail-card-head[aria-expanded='true']),
+[data-visual='on'] .ux-palette {
+  border-color: var(--orbit-line);
+  background: var(--night-panel);
+  box-shadow: inset 0 1px #b9cfff20;
+}
+html[data-visual='on'][data-scroll='on'] .rail-card > :is(.rail-card-head, .rail-card-headrow) {
+  background: var(--night-panel);
+  box-shadow: none;
+}
+[data-visual='on'] :is(.rail-card, .plan-box) {
+  position: relative;
+}
+[data-visual='on'] .rail-card:has(.rail-card-head[aria-expanded='false']) {
+  overflow: clip;
+}
+html[data-visual='on']
+  .rail-card:has(.rail-card-head[aria-expanded='false'])
+  :is(.rail-card-head, .rail-card-headrow) {
+  border-radius: inherit;
+}
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+  [data-visual='on'] :is(.rail-card-head, .plan-head):hover {
+    background-image: none;
+  }
+  [data-visual='on'] :is(.rail-card, .plan-box):hover::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: 2;
+    pointer-events: none;
+    border-radius: inherit;
+    background: radial-gradient(
+      ellipse 145px 96px at var(--point-x) var(--point-y),
+      color-mix(in srgb, var(--starlight) 16%, transparent),
+      color-mix(in srgb, var(--violet-light) 7%, transparent) 55%,
+      transparent
+    );
+  }
+}
+[data-visual='on'] :is(.settings-head, .tools-bar),
+[data-visual='on']
+  .tools-content
+  :is(.diff-toolbar, .preview-head, .editor-actions, .dev-browser form.dev-line) {
+  background: var(--sky-wash);
+  box-shadow: none;
+}
+
+/* Use the existing gaps for grouping inside cards, menus and tool panels. */
+[data-visual='on']
+  :is(
+    .changes-pr,
+    .ext-list li + li,
+    .diff-file + .diff-file,
+    .plugin-body,
+    .dev-foot,
+    .dev-log,
+    .work-panel section,
+    .sidebar-archived,
+    .sidebar-foot
+  ) {
+  border-top: 0;
+}
+[data-visual='on']
+  :is(
+    .queue,
+    .diff-path,
+    .settings-row,
+    .stats-table th,
+    .stats-table td,
+    .ext-tabs,
+    .preview-head,
+    .preview-path,
+    .diff-toolbar,
+    .dp-orphans,
+    .dp-outdated,
+    .dev-line,
+    .tools-bar,
+    .work-panel .swarm-shots .swarm-shot
+  ) {
+  border-bottom: 0;
+}
+[data-visual='on'] .dp-cell.right {
+  border-left: 0;
+}
+[data-visual='on'] .menu-sep {
+  background: transparent;
+}
+[data-visual='on'] .work-panel hr {
+  border: 0;
+}
+[data-visual='on'] .settings-nav button.on {
+  background: var(--bloom);
+  box-shadow: inset 0 -2px var(--starlight);
+}
+
+/* Keep each tab and its close action in one silhouette. */
+[data-visual='on'] .tools-bar {
+  height: 44px;
+  padding-inline: 8px;
+  gap: 6px;
+  background: var(--night-panel);
+}
+[data-visual='on'] .tools-tabs {
+  gap: 3px;
+  max-width: calc(100% - 72px);
+}
+[data-visual='on'] .tools-tab {
+  height: 32px;
+  gap: 1px;
+  padding: 0 3px 0 5px;
+  border: 1px solid transparent;
+  border-radius: 9px;
+}
+[data-visual='on'] .tools-tab.current {
+  border-color: color-mix(in srgb, var(--orbit-line) 85%, var(--starlight));
+  background: linear-gradient(115deg, var(--night-header), var(--night-panel));
+  box-shadow: inset 0 1px color-mix(in srgb, var(--starlight) 12%, transparent);
+}
+[data-visual='on'] .tools-tab:not(.current):hover {
+  background: var(--surface-2);
+}
+[data-visual='on'] .tools-bar .tools-glyph {
+  display: block;
+  flex: none;
+}
+[data-visual='on'] .tools-text-glyph {
+  display: none;
+}
+[data-visual='on'] .tools-bar button[role='tab'] {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 0 4px;
+  height: 28px;
+  max-width: 166px;
+  background: transparent;
+}
+[data-visual='on'] .tools-tab.current .tools-glyph {
+  color: var(--starlight);
+}
+[data-visual='on'] .tools-tab-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+[data-visual='on'] .tools-bar :is(.tools-x, .tools-add, .tools-more) {
+  display: grid;
+  place-items: center;
+  flex: none;
+  padding: 0;
+}
+[data-visual='on'] .tools-bar .tools-x {
+  width: 24px;
+  height: 24px;
+}
+[data-visual='on'] .tools-bar .tools-x .tools-glyph {
+  color: var(--muted);
+}
+[data-visual='on'] .tools-bar :is(.tools-add, .tools-more) {
+  width: 28px;
+  min-width: 28px;
+  height: 28px;
+}
+[data-visual='on'] .tools-bar .tools-add {
+  anchor-name: --tool-add;
+  border: 0;
+  background: transparent;
+  border-radius: 50%;
+  color: var(--starlight);
+}
+@media (hover: hover) {
+  [data-visual='on'] .tools-bar .tools-add:hover {
+    background: var(--bloom);
+  }
+}
+[data-visual='on'] .tools-bar button:focus-visible {
+  outline: 2px solid var(--starlight);
+  outline-offset: -2px;
+}
+@supports (left: anchor(left)) {
+  [data-visual='on'] .tools-menu.add {
+    position-anchor: --tool-add;
+    width: min(204px, calc(100% - 16px));
+    min-width: 0;
+    right: auto;
+    left: clamp(8px, anchor(left), calc(100% - 212px));
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+  [data-visual='on'] .app:has(> .starfield)::before {
+    animation: sky-drift 14s ease-in-out infinite alternate;
+  }
+  [data-visual='on'] .starfield > svg path {
+    animation: star-breathe 4.8s ease-in-out infinite alternate;
+  }
+  [data-visual='on'] .starfield > svg:nth-child(3n) path {
+    animation-delay: -3s;
+  }
+  [data-visual='on'] .current .step-mark::after {
+    animation: task-pulse 1.8s ease-in-out infinite alternate;
+  }
+  [data-visual='on'] .composer:focus-within {
+    animation: focus-bloom 420ms ease-out;
+  }
+}
+@keyframes sky-drift {
+  from {
+    transform: scale(1.04);
+  }
+  to {
+    transform: translateY(2%) scale(1.1);
+  }
+}
+@keyframes star-breathe {
+  from {
+    opacity: 0.38;
+  }
+  to {
+    opacity: 0.94;
+  }
+}
+@keyframes task-pulse {
+  from {
+    transform: scale(0.85);
+  }
+  to {
+    transform: scale(1.15);
+  }
+}
+@keyframes focus-bloom {
+  45% {
+    box-shadow:
+      0 0 0 3px var(--bloom),
+      0 0 22px var(--bloom);
+  }
+}
+@media (forced-colors: active) {
+  [data-visual='on'] .app:has(> .starfield)::before,
+  [data-visual='on'] .usage-overview::before {
+    content: none;
+  }
+  [data-visual='on'] .ov-big {
+    background: none;
+    color: CanvasText;
+    -webkit-text-fill-color: CanvasText;
+  }
+  [data-visual='on'] .composer:focus-within {
+    border-color: Highlight;
+  }
+  [data-visual='on'] :is(.settings-nav button.on, .tools-tab.current) {
+    outline: 1px solid Highlight;
+    outline-offset: -2px;
+  }
+}

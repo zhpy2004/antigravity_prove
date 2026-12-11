@@ -1,4 +1,6 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useContext, useEffect, useState } from 'react'
+import { UxStudyContext } from './ux-study-context'
+import { CommandMenu } from './components/CommandMenu'
 import type { AgyApi } from '../../shared/ipc-contract'
 import { FULL_ACCESS } from '../../shared/full-access'
 import { folderName } from '../../shared/paths'
@@ -74,6 +76,7 @@ export default function App({ api = window.agy }: { api?: AgyApi }): React.JSX.E
 
 function Shell({ api, host }: { api: AgyApi; host: HostState }): React.JSX.Element {
   const { t, lang } = useI18n()
+  const uxStudy = useContext(UxStudyContext)
   const s = useSessions(api)
   const [mode, setMode] = useState<ViewMode>('normal')
   const [page, setPage] = useState<'chat' | 'settings'>('chat')
@@ -283,7 +286,67 @@ function Shell({ api, host }: { api: AgyApi; host: HostState }): React.JSX.Eleme
       >
         {settings.appearance.starfield && <Starfield />}
         <TitleBar
-          dev={dock.id ? <DevButtons dock={dock} /> : undefined}
+          dev={
+            <>
+              {uxStudy && (
+                <CommandMenu
+                  actions={[
+                    {
+                      id: 'general',
+                      label: t('settings') + ' · ' + t('secGeneral'),
+                      terms: 'settings general theme 设置 主题',
+                      run: () => {
+                        setSection('general')
+                        setPage('settings')
+                      }
+                    },
+                    {
+                      id: 'usage',
+                      label: t('settings') + ' · ' + t('secUsage'),
+                      terms: 'usage quota 用量 配额',
+                      run: onOpenUsage
+                    },
+                    {
+                      id: 'extensions',
+                      label: t('settings') + ' · ' + t('secExtensions'),
+                      terms: 'extensions plugins skills mcp 扩展 插件 技能',
+                      run: () => {
+                        setSection('skills')
+                        setPage('settings')
+                      }
+                    },
+                    ...(inSettings
+                      ? [
+                          {
+                            id: 'back',
+                            label: t('back'),
+                            terms: 'chat home 返回 会话 首页',
+                            run: () => setPage('chat')
+                          }
+                        ]
+                      : []),
+                    ...(dock.id
+                      ? [
+                          {
+                            id: 'terminal',
+                            label: lang === 'zh' ? '打开终端' : 'Open terminal',
+                            terms: 'terminal powershell 终端',
+                            run: () => dock.show('terminal')
+                          },
+                          {
+                            id: 'diff',
+                            label: lang === 'zh' ? '查看文件差异' : 'View file changes',
+                            terms: 'diff changes 文件 改动 差异',
+                            run: () => openDiff()
+                          }
+                        ]
+                      : [])
+                  ]}
+                />
+              )}
+              {dock.id ? <DevButtons dock={dock} /> : null}
+            </>
+          }
           title={
             inSettings
               ? t('settings')

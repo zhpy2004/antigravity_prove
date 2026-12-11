@@ -1,0 +1,61 @@
+[data-client-prototype] .titlebar {
+  padding-right: 198px;
+}
+[data-pointer='on'] :is(.menu-item, .settings-nav button, .rail-card-head):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+[data-pointer='on'] .sidebar-row:focus-within .item-more {
+  opacity: 1;
+}
+@media (hover: none), (pointer: coarse) {
+  [data-pointer='on'] :is(.item-more, .file-more) {
+    opacity: 1;
+  }
+  [data-pointer='on'] .sidebar-row:has(.item-more) .item-time {
+    visibility: hidden;
+  }
+}
+@media (hover: hover) and (pointer: fine) {
+  [data-pointer='on'] :is(.settings-row, .sidebar-row):hover {
+    background-color: var(--surface);
+  }
+  [data-pointer='on'] .settings-row:has(.switch):hover .switch:enabled {
+    outline: 1px solid var(--study-rim);
+    outline-offset: 2px;
+  }
+  [data-pointer='on'] .queue-row:active {
+    cursor: grabbing;
+  }
+}
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  [data-pointer='on'] :is(.item-more, .file-more) {
+    transition: opacity 105ms ease-out;
+  }
+  [data-pointer='on'] .recent-folders .chip:hover,
+  [data-pointer='on'] .swarm-shot:hover .frame-thumb {
+    transform: perspective(340px) rotateX(var(--lean-x, 0deg)) rotateY(var(--lean-y, 0deg))
+      translateY(-1px);
+    box-shadow: 0 3px 8px -4px var(--study-shadow);
+  }
+  [data-pointer='on'] :is(.rail-card-head, .plan-head, .tools-tab):hover {
+    background-image: radial-gradient(
+      ellipse 88px 34px at var(--point-x, 50%) var(--point-y, 50%),
+      var(--accent-soft),
+      transparent
+    );
+  }
+  [data-pointer='on'] :is(.send-button, .recap .btn, .tools-add, .tools-more, .settings-back) {
+    position: relative;
+  }
+  [data-pointer='on']
+    :is(.send-button, .recap .btn, .tools-add, .tools-more, .settings-back)::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    opacity: 0;
+    border-radius: inherit;
+    background: var(--study-rim);
+    pointer-events: none;
+  }
+}

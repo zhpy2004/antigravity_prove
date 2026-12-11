@@ -1,0 +1,50 @@
+.proto-picker {
+  width: min(400px, 90vw);
+  background: var(--bg-2);
+  color: var(--text);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-lg);
+  padding: 18px;
+  box-shadow: var(--shadow);
+}
+.proto-picker h2 {
+  font-size: 16px;
+  margin: 0 0 12px;
+}
+.proto-picker button {
+  display: block;
+  text-align: left;
+  width: 100%;
+  margin: 4px 0;
+}
+.proto-picker::backdrop {
+  background: #100b234f;
+  backdrop-filter: blur(3px);
+}
+.proto-notice {
+  position: fixed;
+  bottom: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 999;
+  padding: 8px 14px;
+  background: var(--bg-2);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  color: var(--text);
+  box-shadow: var(--shadow);
+}
+[data-client-prototype] .queue-list {
+  max-block-size: min(8rem, 16dvh);
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+}
+[data-client-prototype] .turn-nav {
+  bottom: calc(0px - var(--queue-height, 0px));
+}
+[data-client-prototype] .turn-ticks {
+  max-height: max(
+    var(--tick-height),
+    round(down, min(50%, calc(100% - 2 * var(--queue-height, 0px))), var(--tick-height))
+  );
+}

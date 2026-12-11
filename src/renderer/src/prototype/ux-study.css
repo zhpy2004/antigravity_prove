@@ -1,0 +1,109 @@
+@media (min-width: 1200px) {
+  [data-client-prototype] .titlebar {
+    padding-right: 424px;
+  }
+}
+@media (max-width: 1199px) {
+  [data-client-prototype] .titlebar {
+    padding-right: 110px;
+  }
+}
+.ux-commands {
+  white-space: nowrap;
+}
+.ux-palette {
+  width: min(440px, calc(100vw - 32px));
+  max-height: 75dvh;
+  margin: auto;
+  padding: 16px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--bg-2);
+  color: var(--text);
+  box-shadow: var(--shadow);
+  user-select: text;
+  -webkit-app-region: no-drag;
+}
+.ux-palette::backdrop {
+  background: rgb(0 0 0 / 38%);
+}
+.ux-palette header,
+.ux-queue-edit form > div {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.ux-palette header {
+  justify-content: space-between;
+  margin-bottom: 12px;
+}
+.ux-palette input,
+.ux-queue-edit textarea {
+  width: 100%;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text);
+  padding: 7px 9px;
+  font: inherit;
+}
+.ux-palette [role='listbox'] {
+  max-height: 42dvh;
+  overflow-y: auto;
+  margin-top: 8px;
+}
+.ux-palette [role='option'] {
+  padding: 9px 10px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.ux-palette [role='option'][aria-selected='true'] {
+  background: var(--accent-soft);
+  box-shadow: inset 2px 0 var(--accent);
+}
+.ux-palette [role='option']:hover {
+  background: var(--hover);
+}
+.ux-palette p {
+  margin: 10px 0 2px;
+  color: var(--muted);
+}
+.ux-queue-edit {
+  display: flex;
+  gap: 4px;
+  align-items: baseline;
+  flex: 1;
+  min-width: 0;
+}
+.ux-queue-edit .queue-text {
+  text-align: start;
+  cursor: text;
+}
+.ux-queue-edit .queue-text:hover {
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
+}
+.ux-queue-edit form {
+  width: 100%;
+}
+.ux-queue-edit textarea {
+  display: block;
+  resize: vertical;
+  min-height: 40px;
+  max-height: 14dvh;
+  margin-bottom: 4px;
+}
+.queue-row:has(.ux-queue-edit form) .queue-actions {
+  display: none;
+}
+.ux-undo {
+  color: var(--accent);
+  font-size: 12px;
+  white-space: nowrap;
+}
+@media (forced-colors: active) {
+  .ux-palette [aria-selected='true'] {
+    outline: 1px solid Highlight;
+    outline-offset: -2px;
+  }
+}

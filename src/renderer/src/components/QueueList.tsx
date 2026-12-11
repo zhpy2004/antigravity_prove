@@ -1,7 +1,25 @@
-import { useState } from 'react'
+import { useContext, useState } from 'react'
+import { QueueMessageEdit } from './QueueMessageEdit'
+import { UxStudyContext } from '../ux-study-context'
 import type { AgyApi } from '../../../shared/ipc-contract'
 import type { Attachment, QueuedPrompt } from '../../../shared/types'
 import { splitReviewComments } from '../../../shared/review-comments'
+
+// Compensate for the dock's extra height in the prototype's turn-navigation layout.
+function measurePreviewQueue(queue: HTMLDivElement | null): (() => void) | undefined {
+  const main = queue?.closest<HTMLElement>('[data-client-prototype] .main')
+  if (!queue || !main) return
+  const measure = (): void => {
+    main.style.setProperty('--queue-height', queue.getBoundingClientRect().height + 'px')
+  }
+  measure()
+  const observer = new ResizeObserver(measure)
+  observer.observe(queue, { box: 'border-box' })
+  return () => {
+    observer.disconnect()
+    main.style.removeProperty('--queue-height')
+  }
+}
 import { Icon } from './Icon'
 import { useI18n } from '../i18n'
 
@@ -21,10 +39,11 @@ export function QueueList({
   onEdit?: (text: string, attachments?: Attachment[]) => void
 }): React.JSX.Element | null {
   const { t } = useI18n()
+  const ux = useContext(UxStudyContext)
   const [dragId, setDragId] = useState<string | null>(null)
   if (items.length === 0) return null
   return (
-    <div className="queue">
+    <div className="queue" ref={measurePreviewQueue}>
       <div className="queue-head">
         {t(running ? 'queuedWhileRunning' : 'queuedWhileGone', { count: items.length })}
       </div>
@@ -44,6 +63,10 @@ export function QueueList({
               data-testid="queue-row"
               draggable
               onDragStart={(e) => {
+                if (e.currentTarget.querySelector('textarea')) {
+                  e.preventDefault()
+                  return
+                }
                 setDragId(q.id)
                 e.dataTransfer?.setData('text/plain', q.id)
               }}
@@ -56,9 +79,13 @@ export function QueueList({
               }}
             >
               <Icon name="grip" size={14} />
-              <span className="queue-text" title={shown}>
-                {shown}
-              </span>
+              {ux !== null && n === 0 ? (
+                <QueueMessageEdit item={q} api={api} enabled={ux} />
+              ) : (
+                <span className="queue-text" title={shown}>
+                  {shown}
+                </span>
+              )}
               {q.attachments?.length ? (
                 <span
                   className="queue-att"

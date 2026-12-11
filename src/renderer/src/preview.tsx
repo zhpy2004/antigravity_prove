@@ -43,7 +43,8 @@ const previewOptions = sessionNew.configOptions.map((o) =>
     ? { ...o, options: [...o.options, { value: 'full-access', name: 'Full access' }] }
     : o
 )
-const view = params.get('view') ?? 'running'
+const prototype = document.documentElement.hasAttribute('data-client-prototype')
+const view = params.get('view') ?? (prototype ? 'welcome' : 'running')
 const SID = 'preview-1'
 let listeners: ((e: ManagerEvent) => void)[] = []
 const emit = (e: ManagerEvent): void => listeners.forEach((l) => l(e))
@@ -551,7 +552,18 @@ const api: AgyApi = {
 }
 
 const page = params.get('page')
-if (page === 'plugins') {
+if (prototype) {
+  void Promise.all([import('./prototype/client'), import('./prototype/MaterialComparison')]).then(
+    async ([{ createPrototype }, { MaterialComparison }]) => {
+      const client = await createPrototype(api, previewOptions)
+      createRoot(document.getElementById('root')!).render(
+        <MaterialComparison>
+          <App api={client} />
+        </MaterialComparison>
+      )
+    }
+  )
+} else if (page === 'plugins') {
   renderPluginsPreview(
     api,
     previewOptions.find((o) => o.id === 'mode')
@@ -591,7 +603,7 @@ if (page === 'plugins') {
   )
 } else createRoot(document.getElementById('root')!).render(<App api={api} />)
 
-if (params.get('page') === 'settings') {
+if (!prototype && params.get('page') === 'settings') {
   // ?page=settings[&section=usage]: open the settings page the way a user would (sidebar gear,
   // then the section tab). Preview-only; App's own state is untouched.
   const section = params.get('section')
@@ -617,7 +629,7 @@ if (params.get('page') === 'settings') {
     pickTab()
   }
   openSettings()
-} else if (view !== 'welcome' && page !== 'plugins' && page !== 'pet') {
+} else if (!prototype && view !== 'welcome' && page !== 'plugins' && page !== 'pet') {
   // Open the first session the way a user would.
   const tryOpen = (): void => {
     const item = document.querySelector<HTMLButtonElement>('.sidebar-item')

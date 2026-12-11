@@ -57,6 +57,9 @@
   scrollbar-width: none;
   height: 100%;
 }
+.tools-bar .tools-glyph {
+  display: none;
+}
 .tools-tab {
   padding: 0 6px 0 10px;
   gap: 3px;

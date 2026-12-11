@@ -1,0 +1,169 @@
+/* Keep review controls out of the application's toolbar at either size. */
+[data-client-prototype] .titlebar {
+  padding-right: 388px;
+}
+.proto-compare select {
+  display: none;
+}
+@media (max-width: 1199px) {
+  [data-client-prototype] .titlebar {
+    padding-right: 91px;
+  }
+  .proto-compare button {
+    display: none;
+  }
+  .proto-compare select {
+    display: block;
+    height: 100%;
+    border: 0;
+    border-radius: 5px;
+    padding-inline: 6px;
+    font: inherit;
+    font-size: 12px;
+    color: var(--text);
+    background: var(--bg-2);
+  }
+}
+
+[data-layout='on'] .welcome {
+  container: welcome / inline-size;
+  --column: 980px;
+}
+[data-layout='on'] .welcome-main {
+  padding-block: 24px;
+}
+[data-layout='on'] .welcome-title {
+  text-align: start;
+}
+[data-layout='on'] .recent-folders {
+  justify-content: flex-start;
+  margin-top: 0;
+}
+@container welcome (min-width: 780px) {
+  [data-layout='on'] .usage-overview {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(145px, 0.3fr);
+    column-gap: 24px;
+    padding: 20px 24px;
+  }
+  [data-layout='on'] .ov-head {
+    grid-column: 1 / -1;
+    margin-bottom: 20px;
+  }
+  [data-layout='on'] .ov-foot {
+    grid-template-columns: 1fr;
+    align-content: start;
+    margin: 0;
+    border: 0;
+    border-inline-start: 1px solid var(--border);
+    padding: 0 0 0 18px;
+  }
+  [data-layout='on'] .ov-stat {
+    flex-direction: row;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+    text-align: start;
+  }
+  [data-layout='on'] .ov-empty {
+    grid-column: 1 / -1;
+  }
+}
+@container welcome (max-width: 540px) {
+  [data-layout='on'] .ov-body {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+  [data-layout='on'] .ov-foot {
+    grid-template-columns: repeat(auto-fit, minmax(min(74px, 100%), 1fr));
+    row-gap: 12px;
+  }
+}
+
+/* Size the right rail with the window while leaving the user's left split adjustable. */
+[data-layout='on'] .rail {
+  width: clamp(220px, 20vw, 320px);
+}
+[data-layout='on'] .settings {
+  container: preferences / inline-size;
+}
+[data-layout='on'] .settings-body {
+  display: grid;
+  grid-template-columns: clamp(110px, 16%, 170px) minmax(0, 760px);
+  column-gap: clamp(12px, 2vw, 32px);
+}
+[data-layout='on'] .settings-nav {
+  width: auto;
+  min-height: 0;
+  overflow-y: auto;
+}
+[data-layout='on'] .settings-panel {
+  max-width: none;
+  min-height: 0;
+  scrollbar-gutter: stable;
+}
+@container preferences (min-width: 680px) {
+  [data-layout='on'] .settings-row > select {
+    width: 42%;
+    max-width: 300px;
+  }
+}
+@container preferences (max-width: 600px) {
+  [data-layout='on'] .settings-body {
+    padding-inline: 12px;
+    grid-template-columns: 94px minmax(0, 1fr);
+    column-gap: 10px;
+  }
+  [data-layout='on'] .settings-row:has(> select) {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 4px;
+    padding-block: 8px;
+  }
+  [data-layout='on'] .settings-row > select {
+    max-width: 100%;
+    min-width: 0;
+  }
+}
+
+/* Keep conversations and tools visible together on smaller desktop windows. */
+@media (min-width: 761px) and (max-width: 1099px) and (min-height: 740px) {
+  [data-layout='on'] .workspace:has(> .workspace-tools:not(.tools-large)) {
+    --tool-height: clamp(232px, 34dvh, 460px);
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) var(--tool-height);
+    grid-template-areas: 'chat' 'tools';
+  }
+  [data-layout='on'] .workspace:has(> .sidebar):has(> .workspace-tools:not(.tools-large)) {
+    grid-template-columns: var(--sidebar-w) minmax(0, 1fr);
+    grid-template-areas: 'sidebar chat' 'sidebar tools';
+  }
+  [data-layout='on'] .workspace:has(> .workspace-tools:not(.tools-large)) > .sidebar {
+    grid-area: sidebar;
+    display: flex;
+    width: 100%;
+  }
+  [data-layout='on'] .workspace:has(> .workspace-tools:not(.tools-large)) > .main {
+    grid-area: chat;
+    display: flex;
+    min-height: 0;
+  }
+  [data-layout='on'] .workspace > .workspace-tools:not(.tools-large) {
+    grid-area: tools;
+    width: 100% !important;
+    min-width: 0;
+    max-width: none;
+    border-inline-start: 0;
+    border-top: 1px solid var(--border-strong);
+  }
+  [data-layout='on'] .workspace-tools:not(.tools-large) .tools-grip {
+    display: none;
+  }
+  [data-layout='on'] .workspace-tools:not(.tools-large) .tools-menu {
+    max-height: calc(var(--tool-height) - 46px);
+  }
+  [data-layout='on'] .workspace:has(> .workspace-tools:not(.tools-large)) .queue-list {
+    max-block-size: min(6rem, 10dvh);
+  }
+}

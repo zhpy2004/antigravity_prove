@@ -8,6 +8,7 @@ import type { Dock, Pane, ToolTab } from './dev-dock'
 import { closeDraft } from './editor-drafts'
 import { WorkPanel } from './WorkPanel'
 import { McpPanel } from './SkillWidget'
+import { Icon, type IconName } from './Icon'
 import './workspace-tools.css'
 const labels: Record<Pane, [string, string]> = {
   mcpApp: ['应用', 'App'],
@@ -21,6 +22,19 @@ const labels: Record<Pane, [string, string]> = {
   schedule: ['定时任务', 'Scheduled tasks'],
   review: ['代码审查', 'Code review'],
   pr: ['PR 与 CI', 'PR & CI']
+}
+const tabIcons: Record<Pane, IconName> = {
+  terminal: 'terminal',
+  browser: 'globe',
+  file: 'file',
+  diff: 'branch',
+  plan: 'book',
+  tasks: 'activity',
+  parallel: 'grid',
+  schedule: 'refresh',
+  review: 'search',
+  pr: 'branch',
+  mcpApp: 'puzzle'
 }
 export function WorkspaceTools({
   dock: d,
@@ -234,15 +248,18 @@ export function WorkspaceTools({
                     }
                   }}
                 >
-                  {tab.kind === 'terminal' ? '›_  ' : ''}
-                  {name}
+                  <Icon className="tools-glyph" name={tabIcons[tab.kind]} size={15} />
+                  {tab.kind === 'terminal' && <span className="tools-text-glyph">›_ </span>}
+                  <span className="tools-tab-label">{name}</span>
                 </button>
                 <button
                   className="tools-x"
                   aria-label={(zh ? '关闭 ' : 'Close ') + name}
+                  title={(zh ? '关闭 ' : 'Close ') + name}
                   onClick={() => void close(tab)}
                 >
-                  ×
+                  <Icon className="tools-glyph" name="x" size={12} />
+                  <span className="tools-text-glyph">×</span>
                 </button>
               </div>
             )
@@ -256,10 +273,12 @@ export function WorkspaceTools({
               k === 'add' ? (zh ? '新建标签页' : 'New tab') : zh ? '更多操作' : 'More actions'
             }
             aria-haspopup="menu"
+            title={k === 'add' ? (zh ? '新建标签页' : 'New tab') : zh ? '更多操作' : 'More actions'}
             aria-expanded={menu === k}
             onClick={() => setMenu(menu === k ? undefined : k)}
           >
-            {k === 'add' ? '＋' : '···'}
+            <Icon className="tools-glyph" name={k === 'add' ? 'plus' : 'more'} size={16} />
+            <span className="tools-text-glyph">{k === 'add' ? '＋' : '···'}</span>
           </button>
         ))}
         {menu && (

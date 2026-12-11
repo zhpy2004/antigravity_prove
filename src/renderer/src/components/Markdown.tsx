@@ -3,6 +3,7 @@ import ReactMarkdown, { defaultUrlTransform } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { FilePreviewContext, fileTarget } from '../file-links'
 import { SkillWidget } from './SkillWidget'
+import { CodeInk } from './CodeInk'
 import type { AgyApi } from '../../../shared/ipc-contract'
 import { remarkAgentEmbeds, remarkLocalLinks } from '../remark-local-links'
 
@@ -86,12 +87,26 @@ export function Markdown({
           components={{
             // A document preview must not fetch embedded URLs or read arbitrary local files.
             ...(documentPath ? { img: ({ alt }: { alt?: string }) => <span>{alt}</span> } : {}),
-            a: DesktopLink
+            a: DesktopLink,
+            code: MarkdownCode
           }}
         >
           {text}
         </ReactMarkdown>
       </div>
     </LinkContext.Provider>
+  )
+}
+
+function MarkdownCode({ className, children }: React.ComponentProps<'code'>): React.JSX.Element {
+  const lang = className?.match(/(?:^|\s)language-([\w-]+)/i)?.[1]?.toLowerCase()
+  return (
+    <code className={className}>
+      {lang && typeof children === 'string' ? (
+        <CodeInk text={children} language={lang} />
+      ) : (
+        children
+      )}
+    </code>
   )
 }

@@ -1,0 +1,180 @@
+<!doctype html>
+<html lang="zh-CN">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>项目走查看板</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      font:
+        14px/1.55 'Segoe UI',
+        'Microsoft YaHei',
+        sans-serif;
+    }
+    body {
+      margin: 0;
+      padding: 20px;
+      background: Canvas;
+      color: CanvasText;
+    }
+    h1 {
+      font-size: 21px;
+      margin: 0 0 14px;
+    }
+    button,
+    input {
+      font: inherit;
+    }
+    form {
+      display: flex;
+      gap: 6px;
+      margin: 14px 0;
+    }
+    input[type='text'] {
+      min-width: 0;
+      flex: 1;
+    }
+    button,
+    input[type='text'] {
+      border: 1px solid #8888;
+      border-radius: 7px;
+      padding: 6px 9px;
+    }
+    button {
+      cursor: pointer;
+    }
+    ul {
+      list-style: none;
+      padding: 0;
+    }
+    li {
+      border-bottom: 1px solid #8885;
+      padding: 10px 0;
+    }
+    li label {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    li:has(:checked) span {
+      text-decoration: line-through;
+      opacity: 0.7;
+    }
+  </style>
+  <h1>项目走查看板</h1>
+  <p id="count" role="status"></p>
+  <ul></ul>
+  <form>
+    <input type="text" aria-label="待办事项" placeholder="新增待办事项" required /><button>
+      添加
+    </button>
+  </form>
+  <script>
+    const tasks = [
+      ['检查输入框焦点', true],
+      ['查看文件差异', false],
+      ['核对浅色主题', false]
+    ]
+    function draw() {
+      const list = document.querySelector('ul')
+      list.replaceChildren()
+      tasks.forEach((task) => {
+        const li = document.createElement('li'),
+          label = document.createElement('label'),
+          box = document.createElement('input'),
+          text = document.createElement('span')
+        box.type = 'checkbox'
+        box.checked = task[1]
+        text.textContent = task[0]
+        box.onchange = () => {
+          task[1] = box.checked
+          count()
+        }
+        label.append(box, text)
+        li.append(label)
+        list.append(li)
+      })
+      count()
+    }
+    function count() {
+      document.querySelector('#count').textContent =
+        '已完成 ' + tasks.filter((x) => x[1]).length + ' / ' + tasks.length + ' 项'
+    }
+    document.querySelector('form').onsubmit = (e) => {
+      e.preventDefault()
+      const field = e.target.querySelector('input')
+      if (field.value.trim()) tasks.push([field.value.trim(), false])
+      field.value = ''
+      draw()
+    }
+    // The browser prototype has no Electron capture surface. Paint the current local
+    // board using its live element positions, including any tasks added in this frame.
+    window.addEventListener('message', (event) => {
+      if (event.source !== parent || event.data?.prototype !== 'capture') return
+      const canvas = document.createElement('canvas')
+      canvas.width = Math.max(1, innerWidth)
+      canvas.height = Math.max(1, innerHeight)
+      const c = canvas.getContext('2d')
+      const body = getComputedStyle(document.body)
+      c.fillStyle = body.backgroundColor
+      c.fillRect(0, 0, canvas.width, canvas.height)
+      for (const node of document.querySelectorAll('h1,#count,li span,button,input')) {
+        const r = node.getBoundingClientRect(),
+          style = getComputedStyle(node)
+        c.strokeStyle = '#888'
+        if (node.matches('button,input')) c.strokeRect(r.x, r.y, r.width, r.height)
+        const text =
+          node.type === 'checkbox'
+            ? node.checked
+              ? '✓'
+              : ''
+            : node.value || node.placeholder || node.textContent
+        c.font = style.fontWeight + ' ' + style.fontSize + ' ' + style.fontFamily
+        c.fillStyle = body.color
+        c.textBaseline = 'middle'
+        c.fillText(text.trim(), r.x + (node.matches('button,input') ? 3 : 0), r.y + r.height / 2)
+      }
+      parent.postMessage(
+        { prototype: 'capture', image: canvas.toDataURL('image/jpeg', 0.9).split(',')[1] },
+        '*'
+      )
+    })
+    let picking = false
+    window.addEventListener('message', (event) => {
+      if (event.source === parent && event.data?.prototype === 'pick') {
+        picking = event.data.on
+        document.body.style.cursor = picking ? 'crosshair' : ''
+      }
+    })
+    document.addEventListener(
+      'click',
+      (event) => {
+        if (!picking) return
+        event.preventDefault()
+        event.stopImmediatePropagation()
+        picking = false
+        document.body.style.cursor = ''
+        const node = event.target
+        parent.postMessage(
+          {
+            prototype: 'element',
+            text:
+              node.tagName.toLowerCase() +
+              ' · ' +
+              (node.innerText || node.placeholder || node.type || '').slice(0, 160)
+          },
+          '*'
+        )
+      },
+      true
+    )
+    document.addEventListener('keydown', (event) => {
+      if (picking && event.key === 'Escape') {
+        picking = false
+        document.body.style.cursor = ''
+        parent.postMessage({ prototype: 'element', text: '' }, '*')
+      }
+    })
+    draw()
+  </script>
+</html>

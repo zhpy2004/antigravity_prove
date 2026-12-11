@@ -133,7 +133,7 @@ export function TerminalSurface({
             t.write(e.data)
           }
         pending = []
-        t.focus()
+        if (!document.activeElement?.matches('.tools-tab [role="tab"]:focus-visible')) t.focus()
       })
       .catch(() => notice(zh ? '终端初始化失败' : 'Terminal initialization failed'))
     return () => {

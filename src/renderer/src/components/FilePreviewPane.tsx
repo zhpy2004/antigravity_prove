@@ -10,6 +10,7 @@ import { Markdown } from './Markdown'
 import { drafts, draftKey } from './editor-drafts'
 import { TextEditor } from './TextEditor'
 import { DocumentPages } from './DocumentPages'
+import { fileLanguage, useCodeInk } from '../code-ink-context'
 
 const ERRORS = {
   tooLarge: 'previewLarge',
@@ -24,14 +25,20 @@ const ERRORS = {
 /** Group lines in a single text node per column, even for large generated files. */
 const Source = memo(function Source({
   text,
+  path,
   line
 }: {
   text: string
+  path: string
   line?: number
 }): React.JSX.Element {
   const active = useRef<HTMLElement>(null)
   const lines = text.split(/\r\n?|\n/)
   const selected = line && line <= lines.length ? line : null
+  const source = selected ? lines.join('\n') : text
+  const paint = useCodeInk(source, fileLanguage(path))
+  const start = selected && selected > 1 ? lines.slice(0, selected - 1).join('\n').length + 1 : 0
+  const end = start + (selected ? lines[selected - 1].length : 0)
   useLayoutEffect(() => {
     active.current?.scrollIntoView?.({ block: 'center' })
   }, [selected])
@@ -41,12 +48,12 @@ const Source = memo(function Source({
       <code>
         {selected ? (
           <>
-            {selected > 1 && lines.slice(0, selected - 1).join('\n') + '\n'}
-            <mark ref={active}>{lines[selected - 1] || ' '}</mark>
-            {selected < lines.length && '\n' + lines.slice(selected).join('\n')}
+            {paint(0, start)}
+            <mark ref={active}>{end > start ? paint(start, end) : ' '}</mark>
+            {paint(end)}
           </>
         ) : (
-          text
+          paint()
         )}
       </code>
     </pre>
@@ -89,7 +96,8 @@ export function FilePreviewPane({
   const exploreLabel = t(result?.kind === 'directory' ? 'openInExplorer' : 'revealInFolder')
   const name = folderName(path)
   useEffect(() => {
-    close.current?.focus()
+    if (!document.activeElement?.matches('.tools-tab [role="tab"]:focus-visible'))
+      close.current?.focus()
     let stale = false
     api.previewFile(sessionId, path).then(
       (data) => {
@@ -166,10 +174,10 @@ export function FilePreviewPane({
       return (
         <>
           <SkillWidget key={sessionId + path} api={api} sessionId={sessionId} path={path} />
-          <Source text={result.text} line={line} />
+          <Source text={result.text} line={line} path={path} />
         </>
       )
-    return <Source text={result.text} line={line} />
+    return <Source text={result.text} line={line} path={path} />
   }
   return (
     <aside

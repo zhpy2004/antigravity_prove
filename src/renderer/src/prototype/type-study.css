@@ -1,0 +1,161 @@
+/* Keep all six review controls within the caption area. */
+[data-client-prototype] .titlebar {
+  padding-right: 292px;
+}
+
+/* Use the client's installed UI and monospace families in both themes. */
+[data-typography='on'] {
+  --type-label-weight: 600;
+  --type-heading-weight: 650;
+}
+[data-typography='on'] .welcome-title {
+  font-size: clamp(1.625rem, 2.3vw, 2.125rem);
+  font-weight: var(--type-heading-weight);
+  line-height: 1.25;
+  text-wrap: balance;
+}
+[data-typography='on'] .ov-big {
+  font-size: clamp(2rem, 2.8vw, 2.5rem);
+  font-weight: 650;
+  line-height: 1.12;
+  letter-spacing: -0.025em;
+}
+[data-typography='on']
+  :is(
+    .ov-big,
+    .ov-stat dd,
+    .ov-model-pct,
+    .part-num,
+    .item-time,
+    .plan-count,
+    .queue-head,
+    .working,
+    .diff-file-counts,
+    .quota-card-left
+  ) {
+  font-variant-numeric: lining-nums tabular-nums;
+}
+[data-typography='on'] .ov-stat dt {
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+[data-typography='on'] .ov-stat dd {
+  font-size: 1.125rem;
+  line-height: 1.35;
+}
+
+/* Let prose breathe, while keeping code and paths independently selectable. */
+[data-typography='on'] .chat-stage .msg.agent {
+  font-size: clamp(0.9375rem, calc(0.815rem + 0.45cqi), 1.03125rem);
+  line-height: 1.78;
+}
+[data-typography='on'] .preview-body .markdown {
+  font-size: 1rem;
+  line-height: 1.78;
+}
+[data-typography='on'] .markdown :is(p, ul, ol) {
+  max-inline-size: 42em;
+  line-break: strict;
+  overflow-wrap: anywhere;
+}
+[data-typography='on'] .markdown :is(p, ul, ol):not(:last-child) {
+  margin-block-end: 0.85em;
+}
+[data-typography='on'] .markdown :is(h1, h2, h3) {
+  font-weight: var(--type-heading-weight);
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+[data-typography='on'] .markdown h1 {
+  font-size: 1.48em;
+}
+[data-typography='on'] .markdown h2 {
+  font-size: 1.24em;
+}
+[data-typography='on'] .markdown h3 {
+  font-size: 1.08em;
+}
+[data-typography='on'] :is(.markdown code, .preview-code, .tools-editor) {
+  font-family: var(--mono);
+  font-variant-ligatures: none;
+  font-variant-numeric: tabular-nums slashed-zero;
+}
+[data-typography='on'] :is(.preview-code, .tools-editor, .markdown pre) {
+  font-size: 0.875rem;
+  line-height: 1.65;
+}
+[data-typography='on'] :is(.markdown pre, .preview-code) > code {
+  font-size: inherit;
+  line-height: inherit;
+}
+[data-typography='on'] .composer > textarea {
+  font-size: 1rem;
+  line-height: 1.65;
+}
+[data-typography='on'] .recap p {
+  line-height: 1.65;
+}
+[data-typography='on']
+  :is(.plan-count, .recap p > span, .rail-card-head, .tools-tab.current [role='tab']) {
+  font-weight: var(--type-label-weight);
+}
+[data-typography='on'] :is(.settings-note, .ov-note) {
+  color: var(--muted);
+}
+[data-typography='on'] .code-keyword {
+  color: var(--accent);
+}
+[data-typography='on'] .code-name {
+  color: color-mix(in srgb, var(--plan) 72%, var(--text));
+}
+[data-typography='on'] .code-value {
+  color: color-mix(in srgb, var(--ok) 60%, var(--text));
+}
+[data-typography='on'] .code-comment {
+  color: var(--muted);
+}
+@media (forced-colors: active) {
+  [data-typography='on'] .code-keyword {
+    font-weight: 700;
+  }
+}
+[data-typography='on'] .settings-title {
+  font-size: 1.375rem;
+  font-weight: var(--type-heading-weight);
+}
+[data-typography='on'] :is(.settings-section h2, .work-panel h3) {
+  font-size: 1.125rem;
+  font-weight: var(--type-heading-weight);
+  line-height: 1.4;
+}
+[data-typography='on'] .settings-section h3 {
+  font-size: 0.875rem;
+  font-weight: var(--type-label-weight);
+}
+[data-typography='on'] .settings-note {
+  font-size: 0.8125rem;
+  line-height: 1.6;
+}
+[data-typography='on'] .settings-nav button[aria-selected='true'] {
+  font-weight: 650;
+}
+@media (prefers-reduced-motion: no-preference) {
+  [data-typography='on'] .settings-nav button {
+    transition: font-weight 130ms ease-out;
+  }
+  [data-typography='on'] .recap p > span {
+    animation: type-reveal 160ms ease-out;
+  }
+}
+@keyframes type-reveal {
+  from {
+    opacity: 0.65;
+  }
+}
+@media (forced-colors: active) {
+  [data-typography='on'] .ov-big {
+    color: CanvasText;
+    background: none;
+  }
+}
