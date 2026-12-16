@@ -1,0 +1,94 @@
+.fork-status {
+  margin-inline: -2px -3px;
+}
+.fork-name {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.fork-origin {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 18px;
+  font-size: 12.5px;
+  user-select: none;
+}
+.fork-origin::before,
+.fork-origin::after {
+  content: '';
+  height: 1px;
+  background: var(--border-strong);
+  flex: 1;
+}
+.fork-origin button {
+  max-width: calc(100% - 24px);
+  white-space: nowrap;
+  color: var(--starlight);
+}
+.fork-origin button:focus-visible,
+.msg-action:is([data-fork-at], [data-branches]):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.fork-dialog .fork-point {
+  display: flex;
+  align-items: center;
+  margin: 0 0 16px;
+  gap: 10px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.fork-point span:first-child {
+  flex: none;
+  color: var(--starlight);
+}
+.fork-dialog label {
+  display: block;
+  font-size: 13px;
+  font-weight: 600;
+}
+.fork-dialog label input {
+  display: block;
+  margin-top: 6px;
+  font-size: 14px;
+  font-weight: 400;
+}
+.fork-dialog form p {
+  font-size: 13px;
+  line-height: 1.65;
+  margin: 12px 0 18px;
+}
+.fork-dialog [role='alert'] {
+  margin-top: 6px;
+  color: color-mix(in srgb, var(--danger) 84%, var(--text));
+  font-size: 13px;
+}
+.fork-dialog ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.fork-list ul {
+  margin-left: min(16px, 4%);
+  border-left: 1px solid var(--border-strong);
+}
+.fork-list .menu-item {
+  grid-template-columns: 16px minmax(0, 1fr) auto;
+  min-height: 36px;
+}
+.fork-list .menu-item .desc {
+  grid-column: 3;
+}
+@media (forced-colors: active) {
+  .fork-origin::before,
+  .fork-origin::after {
+    background: CanvasText;
+  }
+}
+
+.fork-shortened {
+  color: var(--muted);
+  font-size: 12px;
+  text-align: center;
+}

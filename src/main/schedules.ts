@@ -1,59 +1,30 @@
-import { Cron } from 'croner'
+import { retryFileOp } from './file-retry'
 import { readFileSync, writeFileSync, renameSync, existsSync, realpathSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import type { Schedule, ScheduleInput } from '../shared/work'
-export function nextTime(
-  rule: Pick<ScheduleInput, 'once' | 'cron'>,
-  now: number
-): number | undefined {
-  if (rule.once !== undefined) {
-    if (!Number.isSafeInteger(rule.once) || rule.once > 8640000000000000 || rule.cron)
-      throw Error('SCHEDULE_DATE')
-    return rule.once > now ? rule.once : undefined
-  }
-  if (
-    typeof rule.cron !== 'string' ||
-    rule.cron.length > 128 ||
-    rule.cron.trim().split(/\s+/).length !== 5 ||
-    !/^[\d,*/\- ]+$/.test(rule.cron)
-  )
-    throw Error('SCHEDULE_CRON')
-  const next = new Cron(rule.cron).nextRun(new Date(now))?.getTime()
-  if (!next) throw Error('SCHEDULE_CRON')
-  return next
+import { nextTime, validateSchedule } from '../shared/schedule-rules'
+export { nextTime, validateSchedule } from '../shared/schedule-rules'
+
+/** Include every execution field, never client-supplied approval or run metadata. */
+function settings(value: ScheduleInput): Omit<ScheduleInput, 'enabled'> {
+  const { name, prompt, cron, once, catchUp, model, mode, mcp, skills } = value
+  return { name, prompt, cron, once, catchUp, model, mode, mcp, skills }
 }
-function validList(v: unknown): v is string[] | undefined {
+
+export function alreadyApproved(old: Schedule | undefined, value: ScheduleInput): boolean {
   return (
-    v === undefined ||
-    (Array.isArray(v) &&
-      v.length <= 64 &&
-      v.every((s) => typeof s === 'string' && /^[A-Za-z0-9_.:-]{1,128}$/.test(s)))
+    !!old &&
+    (old.approved === true || old.enabled) &&
+    JSON.stringify(settings(old)) === JSON.stringify(settings(value))
   )
 }
-export function validateSchedule(rule: ScheduleInput): void {
-  if (
-    !rule ||
-    typeof rule.name !== 'string' ||
-    !rule.name.trim() ||
-    rule.name.length > 120 ||
-    typeof rule.prompt !== 'string' ||
-    !rule.prompt.trim() ||
-    rule.prompt.length > 12000 ||
-    !['default', 'plan', 'accept-edits'].includes(rule.mode) ||
-    typeof rule.enabled !== 'boolean' ||
-    typeof rule.catchUp !== 'boolean' ||
-    !validList(rule.mcp) ||
-    !validList(rule.skills) ||
-    (rule.model !== undefined && (typeof rule.model !== 'string' || rule.model.length > 160))
-  )
-    throw Error('SCHEDULE_INPUT')
-}
+
 export class Schedules {
   rows: Schedule[] = []
   private busy = new Set<string>()
   constructor(
     private file: string,
-    private execute: (row: Schedule) => Promise<string>,
+    private execute: (row: Schedule, started: (session: string) => void) => Promise<string>,
     private now: () => number = Date.now
   ) {
     if (existsSync(file)) {
@@ -78,7 +49,7 @@ export class Schedules {
   persist(): void {
     const temp = this.file + '.tmp'
     writeFileSync(temp, JSON.stringify(this.rows, null, 2), { mode: 0o600 })
-    renameSync(temp, this.file)
+    retryFileOp(() => renameSync(temp, this.file))
   }
   find(id: string, cwd: string): Schedule {
     const row = this.rows.find((t) => t.id === id && t.cwd === realpathSync(cwd))
@@ -92,7 +63,9 @@ export class Schedules {
     const old = id ? this.find(id, cwd) : undefined
     if (old && this.busy.has(old.id)) throw Error('SCHEDULE_BUSY')
     const row: Schedule = {
-      ...value,
+      ...settings(value),
+      enabled: value.enabled,
+      approved: value.enabled || alreadyApproved(old, value),
       id: old?.id ?? randomUUID(),
       parent,
       cwd: realpathSync(cwd),
@@ -151,8 +124,13 @@ export class Schedules {
     try {
       this.persist()
       if (realpathSync(row.cwd) !== row.cwd) throw Error('SCHEDULE_FOLDER')
-      entry.session = await this.execute(row)
-      entry.status = 'running'
+      // Bind before send: a very fast completion (or RPC error) can beat the launch promise.
+      const started = (session: string): void => {
+        entry.session = session
+        entry.status = 'running'
+      }
+      const session = await this.execute(row, started)
+      if (!entry.session) started(session)
     } catch (e) {
       entry.status = 'failed'
       throw e

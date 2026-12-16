@@ -1,3 +1,4 @@
+import type { ScheduleDraft } from './schedule-fields'
 import { useEffect, useState, useCallback } from 'react'
 import type { AgyApi } from '../../../shared/ipc-contract'
 import type { Attachment } from '../../../shared/types'
@@ -25,6 +26,8 @@ export interface ToolTab {
   trigger?: HTMLElement
 }
 type Layout = {
+  scheduleDraft?: ScheduleDraft
+  scheduleRequest?: string
   tabs: ToolTab[]
   current?: string
   hidden?: boolean

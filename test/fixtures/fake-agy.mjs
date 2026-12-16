@@ -181,6 +181,24 @@ const scripts = {
   async crash() {
     process.exit(3)
   },
+  async 'schedule-with-agyhost'(sessionId) {
+    const mcp = startMcp(sessions.get(sessionId).mcpServers[0])
+    const task = { name: 'Weekday check', cron: '0 18 * * 1-5', prompt: 'Summarize changes' }
+    try {
+      await mcp.init()
+      if (await permissionFor(sessionId, 'mcp_agyhost_work_schedule', task)) {
+        const answer = await mcp.callTool('work_schedule', task)
+        if (LOG)
+          appendFileSync(
+            LOG,
+            JSON.stringify({ method: 'fake/schedule', params: answer.result }) + '\n'
+          )
+      }
+      return 'end_turn'
+    } finally {
+      mcp.kill()
+    }
+  },
   async 'call-agyhost'(sessionId) {
     const mcp = startMcp(sessions.get(sessionId).mcpServers[0])
     await mcp.init()

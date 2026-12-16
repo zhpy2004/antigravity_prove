@@ -1,0 +1,59 @@
+import { memo, useMemo, useState } from 'react'
+import type { ToolItem } from '../../../shared/types'
+import { useI18n } from '../i18n'
+import { Diff } from './Diff'
+import { Icon } from './Icon'
+import { summarizeChanges } from './turn-changes'
+
+export const TurnChanges = memo(
+  function TurnChanges({ diffs }: { diffs: ToolItem['diffs'] }): React.JSX.Element | null {
+    const [open, setOpen] = useState(false)
+    const { t } = useI18n()
+    const { files, totals, edits } = useMemo(() => summarizeChanges(diffs), [diffs])
+    if (!files) return null
+    return (
+      <div className="turn-changes">
+        <button
+          type="button"
+          className="changes-toggle"
+          aria-expanded={open}
+          onClick={() => setOpen(!open)}
+        >
+          <Icon name="pencil" size={16} />
+          <span>{t(files === 1 ? 'activityChangedOne' : 'activityChanged', { count: files })}</span>
+          {totals && (
+            <span
+              className="changes-counts"
+              role="img"
+              aria-label={t('activityLineCounts', totals)}
+            >
+              <span>+{totals.added}</span>
+              <span>−{totals.removed}</span>
+            </span>
+          )}
+          <Icon name={open ? 'chevronDown' : 'chevronRight'} size={14} />
+        </button>
+        {open &&
+          edits.map(({ edit, changes }, i) =>
+            changes?.length ? (
+              <div className="diff" key={i}>
+                <div className="diff-path">{edit.path}</div>
+                <pre className="diff-body">
+                  {changes.map((line, n) => (
+                    <span key={n} className={`diff-line ${line.kind}`}>
+                      {line.text}
+                    </span>
+                  ))}
+                </pre>
+              </div>
+            ) : (
+              <Diff key={i} {...edit} />
+            )
+          )}
+      </div>
+    )
+  },
+  // Streaming into a later turn recreates the list, not the individual edits.
+  (prev, next) =>
+    prev.diffs.length === next.diffs.length && prev.diffs.every((edit, i) => edit === next.diffs[i])
+)

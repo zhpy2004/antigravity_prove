@@ -199,7 +199,7 @@ const api: AgyApi = {
       },
       {
         sessionId: 'n1',
-        title: '检查示例文档第二节',
+        title: '开始连载第二卷第11章',
         cwd: '/d%3A/sample-notes',
         source: 'desktop',
         inProject: true,
@@ -207,7 +207,7 @@ const api: AgyApi = {
       },
       {
         sessionId: 'n2',
-        title: '检查示例文档第一节',
+        title: '开始连载第二卷第1章',
         cwd: '/d%3A/sample-notes',
         source: 'desktop',
         inProject: true,
@@ -215,7 +215,7 @@ const api: AgyApi = {
       },
       {
         sessionId: 'n3',
-        title: 'Example notes project',
+        title: 'AI Custom Web Novel Creation',
         cwd: '/d%3A/sample-notes',
         source: 'desktop',
         inProject: true,
@@ -223,7 +223,7 @@ const api: AgyApi = {
       },
       {
         sessionId: 'c1',
-        title: 'Example illustration',
+        title: 'Red Panda Riding Bicycle',
         cwd: 'C:\\agy-home',
         source: 'desktop',
         inProject: false,
@@ -248,6 +248,9 @@ const api: AgyApi = {
       configOptions: previewOptions,
       tierName: 'Antigravity Starter Quota'
     } as SessionInit
+  },
+  async forkSession() {
+    throw Error('FORK_SESSION')
   },
   async send() {
     return 'sent'

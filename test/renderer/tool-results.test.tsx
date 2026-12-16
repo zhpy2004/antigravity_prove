@@ -20,7 +20,8 @@ test.each(['x'.repeat(15000), 'row\n'.repeat(201)])(
   async (prefix) => {
     const user = userEvent.setup()
     const output = prefix + 'END'
-    const { container } = render(<ToolRow item={{ ...item, output, exitCode: 1 }} mode="verbose" />)
+    const { container } = render(<ToolRow item={{ ...item, output, exitCode: 1 }} />)
+    await user.click(screen.getByRole('button', { name: 'Exit code 1 Preview' }))
     const pre = container.querySelector('pre')!
     expect(pre.textContent).not.toContain('END')
     expect(pre.textContent).toContain('[exit 1]')
@@ -40,9 +41,9 @@ test('failed copy and omitted results are visible', async () => {
   render(
     <ToolRow
       item={{ ...item, imagesOmitted: true, outputTruncated: true, output: 'x'.repeat(10000) }}
-      mode="verbose"
     />
   )
+  await user.click(screen.getByRole('button', { name: 'Preview' }))
   await user.click(screen.getByRole('button', { name: 'Copy output' }))
   expect(screen.getByText('Copy failed')).toBeInTheDocument()
   expect(screen.getByText(/Some images/)).toBeInTheDocument()
@@ -51,10 +52,7 @@ test('failed copy and omitted results are visible', async () => {
 
 test('image decoding waits for expansion and a broken image shows a fallback', () => {
   render(
-    <ToolRow
-      item={{ ...item, images: [{ type: 'image', mimeType: 'image/png', data: 'AAAA' }] }}
-      mode="normal"
-    />
+    <ToolRow item={{ ...item, images: [{ type: 'image', mimeType: 'image/png', data: 'AAAA' }] }} />
   )
   expect(screen.queryByRole('img')).toBeNull()
   fireEvent.click(screen.getByRole('button', { name: /Images/ }))
@@ -80,14 +78,14 @@ test('only live calls tick, survive partial updates, cross both thresholds and s
       { sessionUpdate: 'tool_call_update', toolCallId: 't', title: 'changed' },
       start + 9000
     )
-    const { rerender } = render(<ToolRow item={next.items[0] as ToolItem} mode="normal" />)
+    const { rerender } = render(<ToolRow item={next.items[0] as ToolItem} />)
     act(() => vi.advanceTimersByTime(30000))
     expect(screen.getByText('30s')).toBeInTheDocument()
     expect(screen.getByRole('status')).toHaveTextContent('Still waiting')
     act(() => vi.advanceTimersByTime(90000))
     expect(screen.getByRole('status')).toHaveTextContent('External actions may continue')
     const done = applyUpdate(next, { ...call, status: 'completed' }, Date.now())
-    rerender(<ToolRow item={done.items[0] as ToolItem} mode="normal" />)
+    rerender(<ToolRow item={done.items[0] as ToolItem} />)
     expect(screen.queryByRole('status')).toBeNull()
     expect(vi.getTimerCount()).toBe(0)
     const events: HostEvent[] = [

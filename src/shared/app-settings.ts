@@ -9,7 +9,6 @@ export const PET_COATS: readonly PetCoat[] = ['purple', 'black']
 export interface AppSettings {
   lang: 'system' | 'zh' | 'en'
   theme: 'system' | 'light' | 'dark'
-  defaultView: 'normal' | 'thinking' | 'verbose'
   /** Mode / model / thinking level for new sessions (also what the welcome screen last picked). */
   newSession: { model?: string; thought_level?: string; mode?: string }
   /** System notifications while the window is in the background. */
@@ -43,7 +42,6 @@ export interface AppSettings {
 export const DEFAULT_SETTINGS: AppSettings = {
   lang: 'system',
   theme: 'system',
-  defaultView: 'normal',
   newSession: {},
   notifications: { permission: true, ask: true, turnEnd: true },
   diff: { layout: 'unified', hideWhitespace: false, wordHighlight: true, paneWidth: 560 },
@@ -97,7 +95,6 @@ export function normalizeSettings(raw: unknown): AppSettings {
   return {
     lang: oneOf(r.lang, ['system', 'zh', 'en'], d.lang),
     theme: oneOf(r.theme, ['system', 'light', 'dark'], d.theme),
-    defaultView: oneOf(r.defaultView, ['normal', 'thinking', 'verbose'], d.defaultView),
     newSession: {
       ...(ns.model ? { model: ns.model } : {}),
       ...(ns.thought_level ? { thought_level: ns.thought_level } : {}),

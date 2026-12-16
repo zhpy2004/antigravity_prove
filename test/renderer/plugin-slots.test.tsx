@@ -25,16 +25,12 @@ afterEach(() => {
 })
 
 /** Mounts the real title bar inside a plugin provider whose list says `infos` are installed. */
-async function renderBar(
-  plugins: RendererPlugin[],
-  infos: PluginInfo[],
-  bar: { mode?: 'normal' } = { mode: 'normal' }
-): Promise<void> {
+async function renderBar(plugins: RendererPlugin[], infos: PluginInfo[]): Promise<void> {
   const api = fakeApi()
   api.pluginList.mockResolvedValue(infos)
   render(
     <PluginProvider api={api} plugins={plugins} activeSession={() => null} openSettings={() => {}}>
-      <TitleBar sidebarOpen onToggleSidebar={() => {}} onModeChange={() => {}} {...bar} />
+      <TitleBar sidebarOpen onToggleSidebar={() => {}} />
     </PluginProvider>
   )
   await act(async () => {})
@@ -44,12 +40,11 @@ function follows(a: Node, b: Node): boolean {
   return Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING)
 }
 
-test('titlebar items render between the view switch and the language button', async () => {
+test('titlebar items render before the language button', async () => {
   await renderBar([fakeRenderer], [info(fakeRenderer)])
   const item = await screen.findByTestId('fake-titlebarItems')
-  const views = screen.getByRole('radiogroup')
+  expect(screen.queryByRole('radiogroup')).toBeNull()
   const lang = screen.getByRole('button', { name: /switch to|切换到/i })
-  expect(follows(views, item)).toBe(true)
   expect(follows(item, lang)).toBe(true)
   // wrapped in its own element inside the right-hand group
   const wrap = item.closest('.titlebar-plugin')
@@ -57,16 +52,9 @@ test('titlebar items render between the view switch and the language button', as
   expect(wrap!.parentElement).toHaveClass('titlebar-right')
 })
 
-test('titlebar items still render when the view switch is absent', async () => {
-  await renderBar([fakeRenderer], [info(fakeRenderer)], {})
-  const item = await screen.findByTestId('fake-titlebarItems')
-  expect(screen.queryByRole('radiogroup')).toBeNull()
-  expect(follows(item, screen.getByRole('button', { name: /switch to|切换到/i }))).toBe(true)
-})
-
 test('with no plugins the title bar has no plugin wrappers', async () => {
   await renderBar([], [])
-  expect(screen.getByRole('radiogroup')).toBeInTheDocument()
+  expect(screen.queryByRole('radiogroup')).toBeNull()
   expect(document.querySelector('.titlebar-plugin')).toBeNull()
 })
 
@@ -81,7 +69,7 @@ test('a throwing titlebar item hides itself without hurting the rest of the bar'
   await renderBar([throwingRenderer, fakeRenderer], [info(throwingRenderer), info(fakeRenderer)])
   // the healthy plugin's item and the built-in controls are all still there
   expect(await screen.findByTestId('fake-titlebarItems')).toBeInTheDocument()
-  expect(screen.getByRole('radiogroup')).toBeInTheDocument()
+  expect(screen.queryByRole('radiogroup')).toBeNull()
   expect(screen.getByRole('button', { name: /switch to|切换到/i })).toBeInTheDocument()
   expect(err.mock.calls.some((c) => String(c[0]).includes('bad'))).toBe(true)
 })
@@ -122,7 +110,7 @@ async function renderChat(
   api.pluginList.mockResolvedValue(infos)
   render(
     <PluginProvider api={api} plugins={plugins} activeSession={() => null} openSettings={() => {}}>
-      <Chat view={chatView()} mode="normal" api={api} />
+      <Chat view={chatView()} api={api} />
     </PluginProvider>
   )
   await act(async () => {})
@@ -184,7 +172,7 @@ test('a reply with no text has no toolbar', async () => {
     sessionUpdate: 'agent_message_chunk',
     content: { type: 'text', text: '   ' }
   })
-  render(<Chat view={view} mode="normal" api={api} />)
+  render(<Chat view={view} api={api} />)
   expect(screen.queryByRole('group', { name: 'Message actions' })).toBeNull()
 })
 
@@ -234,7 +222,7 @@ test('plugin action labels follow the UI language', async () => {
         activeSession={() => null}
         openSettings={() => {}}
       >
-        <Chat view={chatView()} mode="normal" api={api} />
+        <Chat view={chatView()} api={api} />
       </PluginProvider>
     </I18nContext.Provider>
   )
@@ -540,20 +528,19 @@ function toolView(name: string, rawInput: unknown): SessionView {
 async function renderToolChat(
   view: SessionView,
   plugin: RendererPlugin,
-  infos: PluginInfo[],
-  mode: 'normal' | 'verbose' = 'normal'
+  infos: PluginInfo[]
 ): Promise<void> {
   const api = fakeApi()
   api.pluginList.mockResolvedValue(infos)
   render(
     <PluginProvider api={api} plugins={[plugin]} activeSession={() => null} openSettings={() => {}}>
-      <Chat view={view} mode={mode} api={api} />
+      <Chat view={view} api={api} />
     </PluginProvider>
   )
   await act(async () => {})
 }
 
-test('plugin tool cards show in normal view', async () => {
+test('plugin tool cards stay outside work details', async () => {
   await renderToolChat(toolView('mcp_agyhost_fake_note', { text: 'hi' }), fakeRenderer, [
     info(fakeRenderer)
   ])
@@ -597,16 +584,17 @@ test('disabled plugin tool falls back to a tool row', async () => {
     info(fakeRenderer, { enabled: false })
   ])
   expect(screen.queryByTestId('fake-toolCards')).toBeNull()
+  await userEvent.click(screen.getByRole('button', { name: 'Work details' }))
   expect(document.querySelector('.chat')!.textContent).toMatch(/note/i)
 })
 
-test('built-in host tools stay hidden in normal view', async () => {
+test('built-in host tools stay hidden', async () => {
   for (const name of [
     'mcp_agyhost_update_plan',
     'mcp_agyhost_wrap_up',
     'mcp_agyhost_ask_choices'
   ]) {
-    const { unmount } = render(<Chat view={toolView(name, {})} mode="normal" api={fakeApi()} />)
+    const { unmount } = render(<Chat view={toolView(name, {})} api={fakeApi()} />)
     expect(document.querySelector('.chat .column')!.textContent).not.toContain(name)
     unmount()
   }

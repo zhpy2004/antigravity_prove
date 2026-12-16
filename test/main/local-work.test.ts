@@ -118,6 +118,110 @@ test('review locations and GitHub author trust are checked', () => {
     ])
   ).toHaveLength(1)
 })
+test('agents can save paused tasks directly and receive the actual local schedule without launching a session', async () => {
+  const confirm = vi.fn(async () => false)
+  const emit = vi.fn()
+  const newSession = vi.fn()
+  const m = {
+    cwdOf: () => dir,
+    newSession,
+    loadedIds: () => ['main'],
+    isRunning: () => false
+  } as unknown as SessionManager
+  const file = join(dir, 'jobs.json')
+  const service = new WorkService(
+    {
+      manager: () => m,
+      git: {} as GitService,
+      emit,
+      confirm,
+      archived: () => false,
+      archive: async () => false,
+      title: () => undefined
+    },
+    file
+  )
+  const proposal = { name: '日报', prompt: '列出待确认的问题', cron: '0 18 * * 1-5' }
+  const create = (args: Record<string, unknown>) =>
+    service.model('main', 'work_schedule', args, () => true)
+  const receipt = await create(proposal)
+  const [row] = new Schedules(file, newSession).rows
+  expect(row).toMatchObject({
+    ...proposal,
+    parent: 'main',
+    mode: 'default',
+    catchUp: false,
+    enabled: false
+  })
+  expect(receipt).toMatchObject({
+    id: row.id,
+    name: row.name,
+    enabled: false,
+    cron: proposal.cron,
+    next: row.next,
+    timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone
+  })
+  expect(emit).toHaveBeenCalledWith({ type: 'work-change', sessionId: 'main' })
+  expect(newSession).not.toHaveBeenCalled()
+  expect(confirm).not.toHaveBeenCalled()
+  await expect(create({ ...proposal, enabled: 'false' })).rejects.toThrow('SCHEDULE_INPUT')
+  await expect(create({ ...proposal, cron: '* * * * * *' })).rejects.toThrow('SCHEDULE_CRON')
+  await expect(create({ ...proposal, cron: undefined, once: 10 })).rejects.toThrow('SCHEDULE_DATE')
+  expect(await create({ ...proposal, enabled: true })).toEqual({ cancelled: true })
+  expect(confirm).toHaveBeenCalledOnce()
+  expect(service.schedules.rows).toHaveLength(1)
+  const enable = (enabled: boolean) => service.act('main', { kind: 'enable', id: row.id, enabled })
+  expect((await enable(true)).schedules[0].enabled).toBe(false)
+  confirm.mockResolvedValueOnce(true)
+  expect((await enable(true)).schedules[0].enabled).toBe(true)
+  await enable(false)
+  expect((await enable(true)).schedules[0].enabled).toBe(true)
+  expect(confirm).toHaveBeenCalledTimes(3)
+  const edited = { ...row, prompt: '新的执行内容', approved: true }
+  await service.act('main', { kind: 'save', id: row.id, value: edited })
+  expect((await enable(true)).schedules[0].enabled).toBe(false)
+  expect(confirm).toHaveBeenCalledTimes(4)
+  expect(newSession).not.toHaveBeenCalled()
+})
+test('immediate completion and RPC failures release a scheduled job for the next run', async () => {
+  let seq = 0
+  const manager = {
+    cwdOf: () => dir,
+    loadedIds: () => ['main'],
+    isRunning: () => false,
+    newSession: async () => ({ sessionId: 'run-' + ++seq, configOptions: [] }),
+    send: (id: string) => {
+      service.event({
+        sessionId: id,
+        type: 'host',
+        event:
+          seq === 1
+            ? { kind: 'turn_error', message: 'quota' }
+            : { kind: 'turn_end', result: { stopReason: 'end_turn' } }
+      })
+    }
+  } as unknown as SessionManager
+  const service = new WorkService(
+    {
+      manager: () => manager,
+      git: {} as GitService,
+      emit: vi.fn(),
+      confirm: async () => true,
+      archived: () => false,
+      archive: async () => false,
+      title: () => undefined
+    },
+    join(dir, 'jobs.json')
+  )
+  const task = service.schedules.save('main', dir, rule)
+  await service.schedules.run(task)
+  expect(task.history[0]).toMatchObject({ session: 'run-1', status: 'failed' })
+  await service.schedules.run(task)
+  expect(task.history[0]).toMatchObject({ session: 'run-2', status: 'done' })
+  await expect(
+    service.model('run-2', 'work_schedule', rule as unknown as Record<string, unknown>, () => true)
+  ).rejects.toThrow('WORK_DEPTH')
+})
 test('project children, targeted messages, approvals and isolated review reports', async () => {
   const send = vi.fn(),
     emit = vi.fn(),
@@ -154,6 +258,7 @@ test('project children, targeted messages, approvals and isolated review reports
   )
   const proposal = {
     name: 'daily',
+    enabled: true,
     prompt: 'Read the report',
     cron: '0 10 * * *',
     mode: 'accept-edits',
@@ -320,7 +425,7 @@ test('organization stays on this desktop, survives restart and checks scope and 
 
 test('permanent cleanup is exact-id, single-match and checks eligibility again after approval', async () => {
   const { cleanArchivedConversation } = await import('../../src/main/conversation-clean')
-  const id = '35606f84-699b-402f-a10e-7e873a632548'
+  const id = '00001111-1234-5678-aaaa-123456789abc'
   const run = vi.fn<(args: string[]) => Promise<string>>(
     async () =>
       'Matched 1 conversation(s) to delete (480 KB on disk):\n  ' +

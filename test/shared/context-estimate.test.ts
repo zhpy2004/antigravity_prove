@@ -50,6 +50,50 @@ test('splits used tokens into user, agent, tools and host; the rest is system', 
   expect(tokensOf(b, 'unused')).toBe(3000)
 })
 
+test('successive writes count the call and result once, regardless of full-file previews', () => {
+  const rawInput = { Append: true, Content: 'next' }
+  const original = 'unchanged text\n'.repeat(5000)
+  const writes = [original, original + 'next'].map((oldText, idx) =>
+    tool('write_file', {
+      id: String(idx),
+      title: 'Write',
+      rawInput,
+      output: 'Done',
+      diffs: [{ path: 'notes.md', oldText, newText: oldText + 'next' }]
+    })
+  )
+  const b = contextBreakdown([text('user', 'abcd'), ...writes], { used: 100, size: 400 })
+  const calls = 2 * (2 + estimateTokens(JSON.stringify(rawInput)) + 1)
+  expect(tokensOf(b, 'tools')).toBe(calls)
+  expect(tokensOf(b, 'user')).toBe(1)
+  expect(tokensOf(b, 'system')).toBe(100 - calls - 1)
+  expect(tokensOf(b, 'unused')).toBe(300)
+})
+
+test('a preview alone does not imply that file contents entered the context', () => {
+  const edit = tool('edit_file', { diffs: [{ path: 'new.txt', newText: 'hello' }] })
+  expect(contextBreakdown([edit], { used: 50, size: 200 }).estimated).toBe(false)
+})
+
+test('wrapped MCP calls use the server identity, including non-card host tools', () => {
+  const host = { ServerName: 'agyhost', ToolName: 'extension_manage' }
+  const plan = { server_name: 'agyhost', tool_name: 'update_plan' }
+  const external = { server_name: 'third-party', tool_name: 'update_plan' }
+  const items = [host, plan, external].map((rawInput, id) =>
+    tool('call_mcp_tool', { id: String(id), rawInput })
+  )
+  const b = contextBreakdown(items, { used: 1000, size: 4000 })
+  expect(tokensOf(b, 'host')).toBe(
+    estimateTokens(JSON.stringify(host)) + estimateTokens(JSON.stringify(plan))
+  )
+  expect(tokensOf(b, 'tools')).toBe(estimateTokens(JSON.stringify(external)))
+})
+
+test('a partial update can retain the host identity without retaining the arguments', () => {
+  const item = tool('call_mcp_tool', { desktopTool: true, output: 'done' })
+  expect(tokensOf(contextBreakdown([item], { used: 10, size: 20 }), 'host')).toBe(1)
+})
+
 test('ask questions, options and answers count as host', () => {
   const ask: TranscriptItem = {
     type: 'ask',

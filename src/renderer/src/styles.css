@@ -310,28 +310,6 @@ body.resizing {
   align-items: center;
   gap: 8px;
 }
-.view-switch {
-  display: inline-flex;
-  padding: 2px;
-  gap: 2px;
-  border-radius: 8px;
-  background: var(--hover);
-}
-.view-switch button {
-  height: 22px;
-  padding: 0 9px;
-  border-radius: 6px;
-  font-size: 12px;
-  color: var(--faint);
-}
-.view-switch button:hover {
-  color: var(--text);
-}
-.view-switch button.on {
-  background: var(--bg);
-  color: var(--text);
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
-}
 .lang-toggle {
   min-width: 28px;
   height: 26px;
@@ -882,6 +860,25 @@ body.resizing .sidebar-resize {
   opacity: 1;
   pointer-events: auto;
 }
+.turn-answer > .turn-changes {
+  margin-top: 14px;
+}
+.turn-answer > .msg-actions {
+  position: static;
+  width: fit-content;
+  max-width: 100%;
+  flex-wrap: wrap;
+  border: none;
+  padding: 0;
+  margin: 8px 0 0 -6px;
+  box-shadow: none;
+  background: transparent;
+  opacity: 1;
+  pointer-events: auto;
+}
+.turn-answer .msg-action {
+  min-height: 28px;
+}
 /* the user's own message: a full-width row (hovering anywhere on it shows Copy below the bubble) */
 .user-row {
   display: flex;
@@ -927,9 +924,114 @@ body.resizing .sidebar-resize {
 .msg.thought {
   color: var(--muted);
   font-size: 13.5px;
-  border-left: 2px solid var(--border-strong);
-  padding-left: 12px;
   white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+/* Work stays on the message baseline. Only open trails add an indent. */
+.turn-activity,
+.activity-step,
+.turn-changes {
+  min-width: 0;
+  font-size: 13.5px;
+}
+.activity-toggle,
+.changes-toggle {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 30px;
+  max-width: 100%;
+  padding: 3px 0;
+  text-align: left;
+  border-radius: 6px;
+  color: var(--muted);
+}
+.activity-toggle svg,
+.changes-toggle svg {
+  flex: none;
+}
+.turn-activity > .activity-toggle {
+  width: 100%;
+}
+.turn-activity:not(.live) > .activity-toggle[aria-expanded='false']::after {
+  content: '';
+  flex: 1;
+  margin-left: 6px;
+  border-top: 1px solid var(--border);
+}
+.activity-toggle:hover,
+.activity-toggle:focus-visible {
+  color: var(--text);
+}
+.activity-trail {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  margin: 8px 0 4px 8px;
+  padding-left: clamp(10px, 2vw, 20px);
+  border-left: 1px solid var(--border);
+}
+.activity-step > .activity-trail {
+  margin-top: 3px;
+}
+.activity-trail .msg.agent {
+  margin: 3px 0;
+  font-size: 14px;
+}
+.activity-trail .tool-row {
+  margin: 0;
+}
+.activity-trail .tool-line {
+  min-height: 30px;
+}
+.activity-trail .tool-summary {
+  flex: 0 1 auto;
+}
+.tool-name,
+.tool-row.open .tool-summary {
+  overflow-wrap: anywhere;
+}
+.turn-changes {
+  border: 1px solid var(--border-strong);
+  border-radius: 12px;
+  background: var(--surface);
+}
+.changes-toggle {
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 14px;
+  border-radius: inherit;
+  color: var(--text);
+}
+.changes-toggle:hover {
+  background: var(--hover);
+}
+.changes-toggle > span:first-of-type {
+  margin-right: auto;
+}
+.changes-counts {
+  display: flex;
+  gap: 10px;
+  font-variant-numeric: tabular-nums;
+  color: var(--ok);
+}
+.changes-counts > :last-child {
+  color: var(--danger);
+}
+.turn-changes > .diff {
+  margin: 0 10px 10px;
+}
+@media (max-width: 560px) {
+  .activity-trail {
+    padding-left: 10px;
+    margin-left: 4px;
+  }
+  .activity-trail .tool-detail {
+    margin-left: 0;
+  }
+  .changes-toggle {
+    padding-inline: 10px;
+  }
 }
 .markdown > :first-child {
   margin-top: 0;
@@ -1071,8 +1173,12 @@ body.resizing .sidebar-resize {
 .status-completed .tool-state {
   color: var(--ok);
 }
+.tool-failure,
 .status-failed .tool-state {
   color: var(--danger);
+}
+.tool-failure {
+  flex: none;
 }
 /* the check / cross pops in when a running tool finishes (the spinner is replaced by it) */
 .status-completed .tool-state,
@@ -1125,12 +1231,6 @@ body.resizing .sidebar-resize {
 @keyframes tool-open {
   from {
     opacity: 0;
-    max-height: 0;
-    padding-block: 0;
-  }
-  to {
-    opacity: 1;
-    max-height: 640px;
   }
 }
 /* new transcript entries (messages, tool lines, cards, "Working…") ease in */
@@ -1590,38 +1690,114 @@ body.resizing .sidebar-resize {
   justify-content: space-between;
   border-color: var(--danger);
 }
+/* One question per page. Size the navigation for the chat column, not the window. */
+.card.ask-card {
+  --ask-accent: var(--violet-light, var(--accent));
+  --ask-focus: var(--starlight, var(--accent));
+  scroll-margin-top: 10px;
+  container-type: inline-size;
+  display: block;
+  padding: 0;
+  border-color: var(--orbit-line, var(--border-strong));
+  border-radius: var(--radius-lg);
+  background: var(--sky-wash, var(--surface));
+  overflow-wrap: anywhere;
+}
+.ask-page {
+  padding: 18px 22px 14px;
+}
+.ask-heading,
+.ask-subject,
+.ask-progress,
+.ask-segments,
+.ask-actions,
+.ask-nav,
+.ask-receipt,
+.card.ask-cancelled {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.ask-heading,
+.ask-actions,
+.ask-nav {
+  flex-wrap: wrap;
+  justify-content: space-between;
+}
+.ask-subject .icon,
+.ask-kind {
+  color: var(--ask-accent);
+}
+.ask-kind {
+  white-space: nowrap;
+  background: var(--accent-soft);
+  border-radius: 7px;
+  padding: 0 8px;
+  font-size: 12px;
+  line-height: 21px;
+}
+.ask-progress {
+  margin-left: auto;
+  font-size: 13px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.ask-progress strong {
+  color: var(--text);
+}
+.ask-segments {
+  max-width: 30cqi;
+  gap: 4px;
+}
+.ask-segments span {
+  width: 20px;
+  height: 4px;
+  border-radius: 9px;
+  background: var(--orbit-line, var(--border-strong));
+}
+.ask-segments .past {
+  background: var(--ask-focus);
+}
+.ask-segments .current {
+  background: var(--ask-accent);
+}
+.ask-title {
+  /* Keep the topic and page number visible when tabbing between questions. */
+  scroll-margin-top: 64px;
+  outline: none;
+  font-size: 18px;
+  line-height: 1.55;
+  font-weight: 600;
+  margin: 14px 0 10px;
+  white-space: pre-wrap;
+}
+.ask-context {
+  display: block;
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--muted);
+  margin-top: 7px;
+}
 .ask-question {
+  min-width: 0;
   border: 0;
   margin: 0;
   padding: 0;
-  display: flex;
-  flex-direction: column;
+}
+.ask-options {
+  display: grid;
   gap: 6px;
-}
-.ask-question legend {
-  padding: 0;
-  margin-bottom: 6px;
-  font-weight: 600;
-}
-.ask-header {
-  display: inline-block;
-  margin-right: 8px;
-  padding: 0 7px;
-  border-radius: 999px;
-  background: var(--accent-soft);
-  color: var(--accent);
-  font-size: 11.5px;
-  font-weight: 600;
+  margin-inline: -3px;
 }
 .ask-option {
   display: grid;
-  grid-template-columns: auto 1fr;
-  column-gap: 10px;
-  align-items: baseline;
-  padding: 8px 10px;
-  border: 1px solid var(--border);
-  border-radius: 9px;
+  grid-template-columns: 17px minmax(0, 1fr);
+  gap: 3px 12px;
+  padding: 10px 14px;
+  border: 1px solid transparent;
+  border-radius: 10px;
   cursor: pointer;
+  white-space: pre-wrap;
 }
 .ask-option:hover {
   background: var(--hover);
@@ -1630,36 +1806,180 @@ body.resizing .sidebar-resize {
   border-color: var(--accent);
   background: var(--accent-soft);
 }
+.ask-option:has(input:focus-visible) {
+  outline: 2px solid var(--ask-focus);
+  outline-offset: 1px;
+}
 .ask-option input {
-  accent-color: var(--accent);
+  width: 17px;
+  height: 17px;
+  margin: 3px 0 0;
+  accent-color: var(--ask-accent);
+  outline: none;
+  cursor: inherit;
 }
-.ask-option span,
-.ask-answer {
-  overflow-wrap: anywhere;
-  white-space: pre-wrap;
+@media (forced-colors: none) {
+  .ask-option input {
+    appearance: none;
+    display: grid;
+    place-content: center;
+    border: 1.5px solid var(--muted);
+    border-radius: 50%;
+  }
+  .ask-option input[type='checkbox'] {
+    border-radius: 5px;
+  }
+  .ask-option input:checked {
+    border-color: var(--ask-accent);
+    background: var(--ask-accent);
+  }
+  .ask-option input:checked::before {
+    content: '';
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--night-panel, var(--bg));
+  }
+  .ask-option input[type='checkbox']:checked::before {
+    width: 4px;
+    height: 8px;
+    border: solid var(--night-panel, var(--bg));
+    border-width: 0 2px 2px 0;
+    background: none;
+    border-radius: 0;
+    transform: translateY(-1px) rotate(45deg);
+  }
 }
-.ask-text {
-  width: 100%;
-  min-height: 54px;
-  max-height: 180px;
-  resize: vertical;
-  border: 1px solid var(--border-strong);
-  border-radius: 8px;
-  background: var(--sidebar);
-  padding: 8px 10px;
-  font: inherit;
-  color: var(--text);
+.ask-choice {
+  font-size: 15px;
+  font-weight: 500;
 }
-.ask-text::placeholder {
-  color: var(--muted);
-}
-.ask-card .card-actions {
-  align-items: center;
+.ask-recommended {
+  font-size: 12px;
+  color: var(--ask-focus);
+  margin-left: 7px;
+  white-space: nowrap;
 }
 .ask-desc {
   grid-column: 2;
   color: var(--muted);
+  font-size: 13px;
+  line-height: 1.55;
+}
+.ask-custom {
+  /* Keep 9px of air above the 2px focus ring and its 3px offset. */
+  padding: 14px 2px 6px 27px;
+}
+.ask-text {
+  display: block;
+  width: 100%;
+  min-height: 65px;
+  max-height: 180px;
+  resize: vertical;
+  border: 1px solid var(--orbit-line, var(--border-strong));
+  border-radius: 10px;
+  background: var(--night, var(--sidebar));
+  padding: 10px 12px;
+  font: inherit;
+  color: var(--text);
+}
+.ask-text:focus {
+  outline: 2px solid var(--ask-focus);
+  outline-offset: 3px;
+}
+.ask-text::placeholder {
+  color: var(--muted);
+}
+.ask-actions {
+  margin-top: 12px;
+  padding-top: 13px;
+  border-top: 1px solid var(--border);
+}
+.ask-hint,
+.ask-deferred {
   font-size: 12.5px;
+  color: var(--muted);
+}
+.ask-hint:empty {
+  display: none;
+}
+.ask-nav {
+  margin-left: auto;
+  justify-content: flex-end;
+}
+.ask-nav .btn {
+  min-height: 36px;
+  height: auto;
+  font-weight: 500;
+  padding: 6px 14px;
+  border-radius: 9px;
+}
+.ask-nav .ask-back {
+  border-color: transparent;
+  padding-inline: 10px;
+}
+.ask-nav .btn.primary {
+  background: light-dark(var(--ask-accent), color-mix(in srgb, var(--ask-accent) 75%, white));
+  color: var(--night, var(--bg));
+  border-color: transparent;
+  box-shadow: none;
+  font-weight: 600;
+  padding-inline: 18px;
+}
+.ask-nav .btn.primary:disabled {
+  background: var(--surface-2);
+  color: var(--muted);
+  opacity: 1;
+}
+.ask-receipt,
+.card.ask-cancelled {
+  width: 100%;
+  flex-direction: row;
+  text-align: left;
+  padding: 13px 17px;
+  border-radius: 14px;
+}
+.ask-receipt:hover {
+  background: var(--hover);
+}
+.ask-receipt span {
+  margin-left: auto;
+  font-size: 13px;
+  color: var(--muted);
+}
+.ask-receipt[aria-expanded='true'] + .ask-page {
+  border-top: 1px solid var(--border);
+}
+.ask-answer {
+  display: flex;
+  align-items: baseline;
+  gap: 9px;
+  white-space: pre-wrap;
+}
+.ask-receipt .icon:first-child,
+.ask-answer .icon {
+  color: var(--ok);
+}
+@container (max-width: 560px) {
+  .ask-page {
+    padding: 14px;
+  }
+  .ask-title {
+    font-size: 16px;
+  }
+  .ask-option {
+    padding-inline: 9px;
+  }
+  .ask-custom {
+    padding-left: 10px;
+  }
+  .ask-segments {
+    display: none;
+  }
+  .ask-nav .btn,
+  .ask-nav .btn.primary {
+    padding-inline: 10px;
+  }
 }
 
 /* ---------- dock: plan box + composer ---------- */
@@ -1817,6 +2137,15 @@ body.resizing .sidebar-resize {
 .composer-bar .spacer {
   flex: 1;
 }
+.dock .composer-bar > [data-control='model'] {
+  min-width: 0;
+}
+.dock .composer-bar > [data-control='model'] > .pill {
+  max-width: min(260px, 100%);
+}
+.dock .composer-bar .send-button {
+  flex: none;
+}
 .composer-error {
   color: var(--danger);
   font-size: 12.5px;
@@ -1910,6 +2239,17 @@ body.resizing .sidebar-resize {
   /* opaque: it floats over text, and the translucent glass surface let that show through */
   background: var(--bg-2);
   box-shadow: var(--shadow);
+}
+/* Keep the glass rim on the stationary frame when the options scroll. */
+.menu-anchor[data-control] > .menu {
+  display: flex;
+  flex-direction: column;
+  overflow: clip;
+  padding: 0;
+}
+.menu-scroll {
+  overflow-y: auto;
+  padding: 5px;
 }
 .menu-anchor[data-control='mode'] .menu:has([data-group='mcp']) {
   width: min(300px, 72vw);
@@ -4457,6 +4797,12 @@ body.resizing .diff-resize {
 @container (max-width: 559px) {
   .composer > .pet {
     display: none;
+  }
+}
+/* With no plan above the composer, leave room for the pet beside a live question. */
+@container (min-width: 560px) {
+  .chat-stage:has(.ask-page) + .dock .composer:first-child:has(> .pet) {
+    margin-top: 44px;
   }
 }
 .pet-bubble {

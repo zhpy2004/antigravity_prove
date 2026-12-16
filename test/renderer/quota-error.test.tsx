@@ -25,7 +25,7 @@ test("the notice adds the local reset time after agy's message", () => {
     ...emptyView('s1'),
     items: [{ type: 'notice' as const, id: 'n', text: `Error: ${QUOTA}`, resetAt }]
   }
-  render(<Chat view={v} mode="normal" api={fakeApi()} />)
+  render(<Chat view={v} api={fakeApi()} />)
   const local = new Date(resetAt).toLocaleString()
   expect(screen.getByText(/Individual quota reached/)).toHaveTextContent(
     `Resets in 147h10m53s. (Quota resets at ${local}, your time.)`
@@ -37,6 +37,6 @@ test('other errors are unchanged', () => {
     ...emptyView('s1'),
     items: [{ type: 'notice' as const, id: 'n', text: 'Error: boom' }]
   }
-  render(<Chat view={v} mode="normal" api={fakeApi()} />)
+  render(<Chat view={v} api={fakeApi()} />)
   expect(screen.getByText('Error: boom')).toBeInTheDocument()
 })

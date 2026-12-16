@@ -28,13 +28,13 @@ afterEach(() => {
 
 test('a streaming reply eases a new batch in instead of pasting it at once', () => {
   const api = fakeApi()
-  const { rerender } = render(<Chat view={viewWith(REPLY, true)} mode="normal" api={api} />)
+  const { rerender } = render(<Chat view={viewWith(REPLY, true)} api={api} />)
   expect(shownReply().length).toBeLessThan(REPLY.length)
   act(() => void vi.advanceTimersByTime(400))
   expect(shownReply()).toBe(REPLY)
 
   const more = `${REPLY} Next I will update the README.`
-  rerender(<Chat view={viewWith(more, true)} mode="normal" api={api} />)
+  rerender(<Chat view={viewWith(more, true)} api={api} />)
   expect(shownReply().length).toBeLessThan(more.length)
   expect(shownReply().startsWith(REPLY)).toBe(true)
   act(() => void vi.advanceTimersByTime(400))
@@ -43,14 +43,14 @@ test('a streaming reply eases a new batch in instead of pasting it at once', () 
 
 test('when the turn ends the whole reply shows at once', () => {
   const api = fakeApi()
-  const { rerender } = render(<Chat view={viewWith(REPLY, true)} mode="normal" api={api} />)
+  const { rerender } = render(<Chat view={viewWith(REPLY, true)} api={api} />)
   expect(shownReply().length).toBeLessThan(REPLY.length)
-  rerender(<Chat view={viewWith(REPLY, false)} mode="normal" api={api} />)
+  rerender(<Chat view={viewWith(REPLY, false)} api={api} />)
   expect(shownReply()).toBe(REPLY)
 })
 
 test('a finished reply (a loaded session) shows in full straight away', () => {
-  render(<Chat view={viewWith(REPLY, false)} mode="normal" api={fakeApi()} />)
+  render(<Chat view={viewWith(REPLY, false)} api={fakeApi()} />)
   expect(shownReply()).toBe(REPLY)
 })
 
@@ -68,16 +68,16 @@ test('new output follows only while the view is at the bottom', () => {
   Element.prototype.scrollIntoView = scroll
   try {
     const api = fakeApi()
-    const { rerender } = render(<Chat view={viewWith('one', false)} mode="normal" api={api} />)
+    const { rerender } = render(<Chat view={viewWith('one', false)} api={api} />)
     const chat = document.querySelector('.chat') as HTMLElement
     // reading history further up: new text must not pull the view down
     geometry(chat, 100)
     scroll.mockClear()
-    rerender(<Chat view={viewWith('one two', false)} mode="normal" api={api} />)
+    rerender(<Chat view={viewWith('one two', false)} api={api} />)
     expect(scroll).not.toHaveBeenCalled()
     // back at the bottom: following resumes
     geometry(chat, 600)
-    rerender(<Chat view={viewWith('one two three', false)} mode="normal" api={api} />)
+    rerender(<Chat view={viewWith('one two three', false)} api={api} />)
     expect(scroll).toHaveBeenCalled()
   } finally {
     Element.prototype.scrollIntoView = original
@@ -91,11 +91,11 @@ test('sending a message jumps to the bottom even when reading history', () => {
   try {
     const api = fakeApi()
     const first = viewWith('one', false)
-    const { rerender } = render(<Chat view={first} mode="normal" api={api} />)
+    const { rerender } = render(<Chat view={first} api={api} />)
     geometry(document.querySelector('.chat') as HTMLElement, 100)
     scroll.mockClear()
     const sent = applyHostEvent(first, { kind: 'turn_start', text: 'and the docs' })
-    rerender(<Chat view={sent} mode="normal" api={api} />)
+    rerender(<Chat view={sent} api={api} />)
     expect(scroll).toHaveBeenCalled()
   } finally {
     Element.prototype.scrollIntoView = original

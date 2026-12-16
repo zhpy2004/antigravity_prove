@@ -11,7 +11,6 @@ test('a missing file gives the defaults', () => {
   expect(DEFAULT_SETTINGS).toEqual({
     lang: 'system',
     theme: 'system',
-    defaultView: 'normal',
     newSession: {},
     notifications: { permission: true, ask: true, turnEnd: true },
     diff: { layout: 'unified', hideWhitespace: false, wordHighlight: true, paneWidth: 560 },
@@ -20,6 +19,11 @@ test('a missing file gives the defaults', () => {
     appearance: { starfield: true, pet: true, petCoat: 'purple' },
     plugins: {}
   })
+})
+
+test('retired transcript preference is ignored without disturbing model preferences', () => {
+  const old = { defaultView: 'verbose', newSession: { thought_level: 'high', model: 'm' } }
+  expect(normalizeSettings(old)).toEqual({ ...DEFAULT_SETTINGS, newSession: old.newSession })
 })
 
 test('plugins default to {}, keep only valid ids with boolean values, and merge per key', () => {

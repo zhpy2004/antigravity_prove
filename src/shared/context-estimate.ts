@@ -1,4 +1,4 @@
-import type { TranscriptItem } from './types'
+import type { ToolItem, TranscriptItem } from './types'
 
 /**
  * Context-window breakdown for the rail card. Exact values: `size` and `used` (agy's
@@ -41,11 +41,25 @@ function apportion(weights: number[], total: number): number[] {
   return out
 }
 
-function toolTokens(item: Extract<TranscriptItem, { type: 'tool' }>): number {
+function isHostTool(item: ToolItem): boolean {
+  if (item.name.startsWith(HOST_PREFIX)) return true
+  if (item.name !== 'call_mcp_tool') return item.desktopTool === true
+  // Wrapped calls also cover host tools without a dedicated desktop card.
+  if (item.rawInput && typeof item.rawInput === 'object') {
+    for (const [key, value] of Object.entries(item.rawInput)) {
+      if (/^(mcp_?)?server(_?(name|id))?$/i.test(key) && typeof value === 'string') {
+        return value.trim() === 'agyhost'
+      }
+    }
+  }
+  return item.desktopTool === true
+}
+
+function toolTokens(item: ToolItem): number {
+  // ACP diffs are UI previews of whole files. Count edits through the call and result only.
   let n = estimateTokens(item.title ?? '')
   if (item.rawInput !== undefined) n += estimateTokens(JSON.stringify(item.rawInput) ?? '')
   if (item.output) n += estimateTokens(item.output)
-  for (const d of item.diffs ?? []) n += estimateTokens(d.oldText ?? '') + estimateTokens(d.newText)
   return n
 }
 
@@ -85,7 +99,7 @@ function itemEstimate(it: TranscriptItem): ItemCost {
     c = { part: 'user', tokens: n }
   } else if (it.type === 'agent') c = { part: 'agent', tokens: estimateTokens(it.text) }
   else if (it.type === 'tool')
-    c = { part: it.name.startsWith(HOST_PREFIX) ? 'host' : 'tools', tokens: toolTokens(it) }
+    c = { part: isHostTool(it) ? 'host' : 'tools', tokens: toolTokens(it) }
   else if (it.type === 'ask') c = { part: 'host', tokens: askTokens(it) }
   itemCache.set(it, c)
   return c

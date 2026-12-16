@@ -1,7 +1,8 @@
+import { ForkActions, Origin } from './SessionForks'
+import { useReturnPoint } from './fork-context'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { AgyApi } from '../../../shared/ipc-contract'
 import type { Attachment, SessionView, ToolItem, TranscriptItem } from '../../../shared/types'
-import type { ViewMode } from '../store'
 import { AskCard } from './AskCard'
 import { McpAppCards } from './SkillWidget'
 import { Markdown } from './Markdown'
@@ -9,6 +10,9 @@ import { PermissionCard } from './PermissionCard'
 import { useElapsed, formatElapsed } from './useElapsed'
 import { mcpError } from '../mcp-error'
 import { ToolRow } from './ToolRow'
+import { TurnActivity } from './TurnActivity'
+import { TurnChanges } from './TurnChanges'
+import { turnRows } from './turn-activity'
 import { AttachmentChips } from './AttachmentTray'
 import { ReviewCommentCards } from './ReviewCommentCards'
 import { ActionChip } from './ActionChip'
@@ -186,13 +190,13 @@ function AgentText({
 
 function Item({
   item,
-  mode,
   sessionId,
   api,
+  finalDiffs,
   live = false
 }: {
   item: TranscriptItem
-  mode: ViewMode
+  finalDiffs?: ToolItem['diffs']
   sessionId: string
   api: AgyApi
   /** The reply that is still streaming. */
@@ -204,15 +208,19 @@ function Item({
       return <UserMessage text={item.text} attachments={item.attachments} />
     case 'agent':
       return (
-        <div className="msg agent">
+        <div className={finalDiffs ? 'msg agent turn-answer' : 'msg agent'}>
           <AgentText text={item.text} sessionId={sessionId} api={api} live={live} />
-          <MessageActions sessionId={sessionId} text={item.text} />
+          {!!finalDiffs?.length && <TurnChanges diffs={finalDiffs} />}
+          <MessageActions sessionId={sessionId} text={item.text}>
+            {finalDiffs && <ForkActions itemId={item.id} />}
+          </MessageActions>
+          {finalDiffs && <Origin itemId={item.id} />}
         </div>
       )
     case 'thought':
-      return mode === 'normal' ? null : <div className="msg thought">{item.text}</div>
+      return <div className="msg thought">{item.text}</div>
     case 'tool':
-      return <ToolItemView item={item} mode={mode} sessionId={sessionId} />
+      return <ToolItemView item={item} sessionId={sessionId} />
     case 'permission':
       return <PermissionCard item={item} sessionId={sessionId} api={api} />
     case 'ask':
@@ -227,6 +235,20 @@ const STICK_PX = 40
 /** Further than this from the end, the "back to bottom" button shows. */
 const AWAY_PX = 200
 
+function latestQuestion(end: HTMLElement | null): Element | null {
+  const last = end?.previousElementSibling
+  return last?.classList.contains('ask-card') && last.querySelector('.ask-question') ? last : null
+}
+
+function followLatest(end: HTMLElement | null): void {
+  // A tall question should open at its heading, even when the resize observer follows
+  // a page change. Keep the bottom in view while typing a custom answer.
+  const latest = latestQuestion(end)
+  if (latest && !latest.querySelector('.ask-text:focus')) {
+    latest.scrollIntoView?.({ block: 'start' })
+  } else end?.scrollIntoView?.({ block: 'end' })
+}
+
 const HOST_PREFIX = 'mcp_agyhost_'
 type ToolCard = NonNullable<RendererPlugin['slots']['toolCards']>[string]
 
@@ -234,17 +256,10 @@ type ToolCard = NonNullable<RendererPlugin['slots']['toolCards']>[string]
  * A plugin tool call (`mcp_agyhost_<id>_<tool>`) is drawn by that plugin's card when the plugin is
  * on and has one, keyed by `toolNameFor(id, tool)` or the bare tool name; else a normal tool row.
  */
-function ToolItemView({
-  item,
-  mode,
-  sessionId
-}: {
-  item: ToolItem
-  mode: ViewMode
-  sessionId: string
-}): React.JSX.Element {
-  const { enabled, hostFor } = usePlugins()
-  let found: { plugin: RendererPlugin; Card: ToolCard } | null = null
+function findToolCard(
+  item: ToolItem,
+  enabled: RendererPlugin[]
+): { plugin: RendererPlugin; Card: ToolCard } | undefined {
   if (item.name.startsWith(HOST_PREFIX)) {
     const short = item.name.slice(HOST_PREFIX.length)
     for (const p of enabled) {
@@ -257,11 +272,23 @@ function ToolItemView({
         : Object.hasOwn(cards, tool)
           ? cards[tool]
           : undefined
-      if (Card) found = { plugin: p, Card }
+      if (Card) return { plugin: p, Card }
       break
     }
   }
-  if (!found) return <ToolRow item={item} mode={mode} />
+  return undefined
+}
+
+function ToolItemView({
+  item,
+  sessionId
+}: {
+  item: ToolItem
+  sessionId: string
+}): React.JSX.Element {
+  const { enabled, hostFor } = usePlugins()
+  const found = findToolCard(item, enabled)
+  if (!found) return <ToolRow item={item} />
   const { plugin, Card } = found
   const raw = item.rawInput
   const args: Record<string, unknown> =
@@ -274,27 +301,14 @@ function ToolItemView({
   )
 }
 
-// The app's own plan / wrap-up / question tools already show as the plan box, recap and
-// question card; listing their calls as tool rows is noise (shown in Verbose only). Plugin tools
-// (same prefix) are not hidden: they show as the plugin's card or as a normal tool row.
-const BUILT_IN_HOST_TOOLS = new Set([
-  'mcp_agyhost_update_plan',
-  'mcp_agyhost_wrap_up',
-  'mcp_agyhost_ask_choices'
-])
-const isHostTool = (item: TranscriptItem): boolean =>
-  item.type === 'tool' && BUILT_IN_HOST_TOOLS.has(item.name)
-
 export function Chat({
   view,
-  mode,
   api,
   onRestart,
   restarting = false,
   worktreeCleaned = false
 }: {
   view: SessionView
-  mode: ViewMode
   api: AgyApi
   onRestart?: () => void
   restarting?: boolean
@@ -309,7 +323,18 @@ export function Chat({
   // Follow new items and text streaming into the last one, but only while the view is at the
   // bottom: scrolling up to read stops following, coming back (or sending) resumes it.
   const stick = useRef(true)
+  const { enabled } = usePlugins()
+  const rows = useMemo(
+    () => turnRows(view.items, view.running, (item) => !!findToolCard(item, enabled)),
+    [view.items, view.running, enabled]
+  )
   const last = view.items.at(-1)
+  const activeStep = rows.at(-1)
+  const showingProgress =
+    activeStep?.kind === 'item' &&
+    ((activeStep.item.type === 'tool' && activeStep.item.status === 'in_progress') ||
+      (activeStep.item.type === 'permission' && !activeStep.item.resolution) ||
+      (activeStep.item.type === 'ask' && !activeStep.item.answers && !activeStep.item.deferred))
   const tail = `${view.items.length}:${last && 'text' in last ? last.text.length : 0}`
   const users = view.items.reduce((n, i) => (i.type === 'user' ? n + 1 : n), 0)
   const seenUsers = useRef(users)
@@ -340,7 +365,11 @@ export function Chat({
       }
       stick.current = reading.current === null && gap <= STICK_PX
       const { sid, tail: seen } = current.current
-      const away = gap > AWAY_PX || reading.current !== null
+      // The current question can be taller than the viewport. Don't cover its choices
+      // with the jump button until the reader scrolls up past the card.
+      const away =
+        reading.current !== null ||
+        (gap > AWAY_PX && gap > (latestQuestion(endRef.current)?.clientHeight ?? 0))
       // A smooth jump can span hundreds of messages. Only redraw the transcript when the
       // bottom button changes, not on every frame of the scroll.
       setPos((prev) =>
@@ -353,9 +382,37 @@ export function Chat({
         onScroll()
       }
     }
+    // Opening details is a reading action. Keep the clicked row in place even if opening
+    // it makes the previously short conversation taller than the viewport.
+    const onExpand = (e: MouseEvent): void => {
+      if (
+        e.target instanceof Element &&
+        e.target.closest(
+          ':is(.turn-activity,.activity-step,.turn-changes,.tool-row,.ask-card) button[aria-expanded="false"]'
+        )
+      ) {
+        stick.current = false
+        jumping.current = false
+      }
+    }
+    const col = columnRef.current
+    const observer =
+      typeof ResizeObserver === 'undefined'
+        ? null
+        : new ResizeObserver(() => {
+            // Smooth text can grow without another agent event.
+            if (stick.current) followLatest(endRef.current)
+            else onScroll()
+          })
+    if (col && observer) {
+      observer.observe(col)
+      el.addEventListener('click', onExpand, true)
+    }
     el.addEventListener('scroll', onScroll)
     el.addEventListener('scrollend', onScrollEnd)
     return () => {
+      observer?.disconnect()
+      el.removeEventListener('click', onExpand, true)
       el.removeEventListener('scroll', onScroll)
       el.removeEventListener('scrollend', onScrollEnd)
     }
@@ -374,8 +431,9 @@ export function Chat({
     }
     seenUsers.current = users
   }, [users])
+  useReturnPoint(stick, users)
   useEffect(() => {
-    if (stick.current) endRef.current?.scrollIntoView?.({ block: 'end' })
+    if (stick.current) followLatest(endRef.current)
   }, [tail, view.sessionId])
   const jumpToTurn = (anchor: HTMLElement): void => {
     const el = chatRef.current
@@ -404,17 +462,6 @@ export function Chat({
     setPos(null)
     el.scrollTo?.({ top: el.scrollHeight, behavior: 'smooth' })
   }
-  // A reply eased in after its batch arrived grows the page without a new tail: follow that too.
-  useEffect(() => {
-    const col = columnRef.current
-    if (!col || typeof ResizeObserver === 'undefined') return
-    const ro = new ResizeObserver(() => {
-      if (stick.current) endRef.current?.scrollIntoView?.({ block: 'end' })
-    })
-    ro.observe(col)
-    return () => ro.disconnect()
-  }, [])
-
   return (
     <div className="chat-stage">
       {paths.popup}
@@ -437,21 +484,23 @@ export function Chat({
               {view.worktreeGone ? t('worktreeCleanedNoLoad') : t('worktreeCleanedBanner')}
             </div>
           )}
-          {view.items
-            .filter((item) => mode === 'verbose' || !isHostTool(item))
-            .map((item) => (
+          <TurnActivity
+            key={view.sessionId}
+            rows={rows}
+            render={(item, finalDiffs) => (
               <Item
                 key={item.id}
                 item={item}
-                mode={mode}
+                finalDiffs={finalDiffs}
                 sessionId={view.sessionId}
                 api={api}
                 live={view.running && item === last && item.type === 'agent'}
               />
-            ))}
+            )}
+          />
           {view.items.some((item) => item.type === 'tool') && (
             <McpAppCards
-              key={view.sessionId}
+              key={`apps:${view.sessionId}`}
               api={api}
               sessionId={view.sessionId}
               revision={view.items.length * 2 + Number(view.running)}
@@ -462,7 +511,7 @@ export function Chat({
               {t('loadingSession')}
             </div>
           )}
-          {view.running && <Working key={view.sessionId} />}
+          {view.running && <Working hidden={showingProgress} key={`working:${view.sessionId}`} />}
           {view.exited && (
             <div className="card exited">
               <span>{t('agentExited')}</span>
@@ -508,10 +557,11 @@ export function Chat({
 }
 
 /** "Working… 12s": the counter starts when the indicator appears (one per turn). */
-function Working(): React.JSX.Element {
+function Working({ hidden }: { hidden: boolean }): React.JSX.Element | null {
   const { t } = useI18n()
   const [start] = useState(Date.now)
   const seconds = useElapsed(start)
+  if (hidden) return null
   return (
     <div className="working" aria-label={t('working')}>
       {seconds > 0 ? t('workingFor', { time: formatElapsed(seconds, t) }) : t('workingDots')}

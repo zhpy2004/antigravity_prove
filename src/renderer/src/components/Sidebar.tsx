@@ -1,3 +1,4 @@
+import { ScheduleEntry } from './ScheduleActions'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { McpAppEntry } from '../../../shared/extensions'
 import type { ConversationLabels } from '../../../shared/types'
@@ -602,6 +603,8 @@ export function Sidebar({
                           />
                         ) : key === ':pinned' ? (
                           <Icon name="pin" size={13} className="item-pin" />
+                        ) : s.fork ? (
+                          <Icon name="branch" size={13} className="item-pin fork-status" />
                         ) : (
                           <span className="item-status" aria-hidden="true" />
                         )}
@@ -669,7 +672,11 @@ export function Sidebar({
                       aria-disabled={unavailable(s) || undefined}
                       title={unavailable(s) ? t('MCP_NO_LOAD') : s.title}
                     >
-                      <span className="item-status" aria-hidden="true" />
+                      {s.fork ? (
+                        <Icon name="branch" size={13} className="item-pin fork-status" />
+                      ) : (
+                        <span className="item-status" aria-hidden="true" />
+                      )}
                       <span className="item-title">{name}</span>
                     </button>
                     <button
@@ -754,6 +761,7 @@ export function Sidebar({
           ))}
         </div>
       )}
+      <ScheduleEntry />
       {onSettings && (
         <div className="sidebar-foot">
           <button

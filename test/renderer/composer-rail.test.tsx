@@ -101,7 +101,7 @@ test('the context card lists each part with tokens and percent, plus unused spac
   expect(rows).toEqual([
     'You100 · 3%',
     'Antigravity200 · 5%',
-    'System prompt, tool definitions and other700 · 17%',
+    'Unattributed (includes system and tool definitions)700 · 17%',
     'Unused3K · 75%'
   ])
   expect(container.querySelector('.context-bar .seg-unused')).toBeInTheDocument()

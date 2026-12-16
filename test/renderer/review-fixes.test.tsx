@@ -77,11 +77,11 @@ test('I2/I3: Chat Restart uses onRestart and is disabled while restarting', asyn
   const api = fakeApi()
   const onRestart = vi.fn()
   const view = applyHostEvent(turn1View(), { kind: 'agent_exit', code: 1 })
-  const { rerender } = render(<Chat view={view} mode="normal" api={api} onRestart={onRestart} />)
+  const { rerender } = render(<Chat view={view} api={api} onRestart={onRestart} />)
   await userEvent.click(screen.getByRole('button', { name: 'Restart' }))
   expect(onRestart).toHaveBeenCalled()
   expect(api.restartAgent).not.toHaveBeenCalled()
-  rerender(<Chat view={view} mode="normal" api={api} onRestart={onRestart} restarting />)
+  rerender(<Chat view={view} api={api} onRestart={onRestart} restarting />)
   expect(screen.getByRole('button', { name: /Restart/ })).toBeDisabled()
 })
 
@@ -118,12 +118,12 @@ test('M10: the chat keeps following a growing agent message', () => {
     sessionUpdate: 'agent_message_chunk',
     content: { type: 'text', text: ' more' }
   })
-  const { rerender } = render(<Chat view={v1} mode="normal" api={api} />)
+  const { rerender } = render(<Chat view={v1} api={api} />)
   const calls = scroll.mock.calls.length
   const v2 = applyUpdate(v1, {
     sessionUpdate: 'agent_message_chunk',
     content: { type: 'text', text: ' and more' }
   })
-  rerender(<Chat view={v2} mode="normal" api={api} />)
+  rerender(<Chat view={v2} api={api} />)
   expect(scroll.mock.calls.length).toBeGreaterThan(calls)
 })

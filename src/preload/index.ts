@@ -10,6 +10,7 @@ const call =
 
 const api: AgyApi = {
   newSession: call('newSession'),
+  forkSession: call('forkSession'),
   loadSession: call('loadSession'),
   changeConversation: call('changeConversation'),
   listSessions: call('listSessions'),

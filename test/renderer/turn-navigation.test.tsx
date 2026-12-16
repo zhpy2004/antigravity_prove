@@ -27,9 +27,9 @@ const ticks = () => within(navigation()).getAllByRole('button', { name: /^Jump t
 test('one tick per prompt, with a clean preview of the answer from that turn only', async () => {
   const user = userEvent.setup()
   const api = fakeApi()
-  const { rerender } = render(<Chat view={emptyView('empty')} mode="normal" api={api} />)
+  const { rerender } = render(<Chat view={emptyView('empty')} api={api} />)
   expect(screen.queryByRole('navigation')).toBeNull()
-  rerender(<Chat view={conversation()} mode="verbose" api={api} />)
+  rerender(<Chat view={conversation()} api={api} />)
   expect(ticks()).toHaveLength(3)
   expect(navigation().textContent).toBe('')
   await user.hover(ticks()[0])
@@ -46,7 +46,7 @@ test('one tick per prompt, with a clean preview of the answer from that turn onl
 test('keyboard preview, Escape and session-scoped bookmarks', async () => {
   const user = userEvent.setup()
   const api = fakeApi()
-  const { rerender } = render(<Chat view={conversation('one')} mode="normal" api={api} />)
+  const { rerender } = render(<Chat view={conversation('one')} api={api} />)
   await user.hover(ticks()[1])
   await user.click(screen.getByRole('button', { name: 'Add bookmark' }))
   expect(screen.getByRole('button', { name: 'Remove bookmark' })).toHaveAttribute(
@@ -59,11 +59,11 @@ test('keyboard preview, Escape and session-scoped bookmarks', async () => {
   await user.keyboard('{ArrowDown}')
   expect(ticks()[2]).toHaveFocus()
   expect(navigation()).toHaveTextContent('Last answer')
-  rerender(<Chat view={conversation('two')} mode="normal" api={api} />)
+  rerender(<Chat view={conversation('two')} api={api} />)
   expect(navigation().textContent).toBe('')
   await user.hover(ticks()[1])
   expect(screen.getByRole('button', { name: 'Add bookmark' })).toBeInTheDocument()
-  rerender(<Chat view={conversation('one')} mode="normal" api={api} />)
+  rerender(<Chat view={conversation('one')} api={api} />)
   await user.hover(ticks()[1])
   await user.click(screen.getByRole('button', { name: 'Remove bookmark' }))
   expect(screen.getByRole('button', { name: 'Add bookmark' })).toBeInTheDocument()
@@ -76,7 +76,7 @@ test('the longest tick follows the pointer, with equal lengths restored on leave
     id: String(i),
     text: 'Prompt ' + i
   }))
-  render(<Chat view={emptyView('lengths', { items })} mode="normal" api={fakeApi()} />)
+  render(<Chat view={emptyView('lengths', { items })} api={fakeApi()} />)
   const widths = () =>
     ticks().map((button) => parseFloat(button.querySelector('span')!.style.width))
   expect(widths()).toEqual(Array(8).fill(9))
@@ -92,7 +92,7 @@ test('jump pauses following even before the first scroll event, and tracks readi
   const user = userEvent.setup()
   const api = fakeApi()
   const view = conversation()
-  const { rerender } = render(<Chat view={view} mode="normal" api={api} />)
+  const { rerender } = render(<Chat view={view} api={api} />)
   const chat = screen.getByRole('log')
   Object.defineProperties(chat, { clientHeight: { value: 400 }, scrollHeight: { value: 1800 } })
   chat.scrollTop = 1400
@@ -114,7 +114,7 @@ test('jump pauses following even before the first scroll event, and tracks readi
     ...view,
     items: [...view.items, { type: 'agent' as const, id: 'more', text: 'New output' }]
   }
-  rerender(<Chat view={next} mode="normal" api={api} />)
+  rerender(<Chat view={next} api={api} />)
   expect(end.scrollIntoView).not.toHaveBeenCalled()
   chat.scrollTop = 600
   fireEvent.scroll(chat)
@@ -126,7 +126,6 @@ test('jump pauses following even before the first scroll event, and tracks readi
   rerender(
     <Chat
       view={{ ...next, items: [...next.items, { type: 'notice', id: 'end', text: 'Done' }] }}
-      mode="normal"
       api={api}
     />
   )

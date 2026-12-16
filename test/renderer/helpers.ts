@@ -24,6 +24,10 @@ export function fakeApi(): AgyApi & { [K in keyof AgyApi]: ReturnType<typeof vi.
   let settings: AppSettings = { ...DEFAULT_SETTINGS }
   return {
     newSession: vi.fn(async () => ({ sessionId: 'new', configOptions: [] })),
+    forkSession: vi.fn(async () => ({
+      init: { sessionId: 'fork', configOptions: [] },
+      cwd: 'C:\\w'
+    })),
     loadSession: vi.fn(async (id: string) => ({ sessionId: id, configOptions: [] })),
     changeConversation: vi.fn(
       async (_id: string, labels: import('../../src/shared/types').ConversationLabels) => labels

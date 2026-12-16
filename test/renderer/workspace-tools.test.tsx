@@ -3,6 +3,8 @@ import userEvent from '@testing-library/user-event'
 import { useDevDock } from '../../src/renderer/src/components/dev-dock'
 import { WorkspaceTools } from '../../src/renderer/src/components/WorkspaceTools'
 import { TextEditor } from '../../src/renderer/src/components/TextEditor'
+import { ScheduleEntry, ScheduleMessage } from '../../src/renderer/src/components/ScheduleActions'
+import { ScheduleContext } from '../../src/renderer/src/components/schedule-context'
 import { closeDraft, drafts } from '../../src/renderer/src/components/editor-drafts'
 import { fakeApi, turn1View } from './helpers'
 import type { DevAction } from '../../src/shared/dev-workspace'
@@ -43,6 +45,59 @@ function setup() {
   }
 }
 const base: WorkState = { runs: [], sessions: [], schedules: [], findings: [] }
+test('scheduling messages protects drafts across tab switches and confirms replacement', async () => {
+  const api = fakeApi()
+  const user = userEvent.setup()
+  function Layout({ id }: { id: string }) {
+    const dock = useDevDock(api, id)
+    return (
+      <ScheduleContext.Provider value={{ dock, rows: [], select: vi.fn() }}>
+        <ScheduleEntry />
+        <ScheduleMessage text="Review the changes" />
+        {dock.active && (
+          <WorkspaceTools
+            key={id}
+            dock={dock}
+            view={turn1View()}
+            onDiff={vi.fn()}
+            onActivate={vi.fn()}
+          >
+            {null}
+          </WorkspaceTools>
+        )}
+      </ScheduleContext.Provider>
+    )
+  }
+  const view = render(<Layout id="s1" />)
+  const action = (name: string) => screen.getByRole('button', { name })
+  await user.click(action('Schedule this'))
+  const prompt = () => screen.getByLabelText('Prompt')
+  expect(prompt()).toHaveValue('Review the changes')
+  await user.type(prompt(), ' tomorrow')
+  await user.click(action('Scheduled tasks'))
+  view.rerender(<Layout id="s2" />)
+  await user.click(action('Scheduled tasks'))
+  expect(screen.getByText('No scheduled tasks')).toBeInTheDocument()
+  view.rerender(<Layout id="s1" />)
+  await user.click(action('Scheduled tasks'))
+  expect(prompt()).toHaveValue('Review the changes tomorrow')
+  await user.click(action('Schedule this'))
+  expect(screen.getByRole('dialog')).toHaveTextContent('Replace the current draft?')
+  await user.keyboard('{Escape}')
+  expect(prompt()).toHaveValue('Review the changes tomorrow')
+  await user.click(action('Schedule this'))
+  await user.click(action('Replace draft'))
+  expect(prompt()).toHaveValue('Review the changes')
+  await user.click(screen.getByRole('radio', { name: 'Weekly' }))
+  fireEvent.change(screen.getByLabelText('Local time'), { target: { value: '10:30' } })
+  await user.click(screen.getByRole('radio', { name: 'Cron' }))
+  const expr = screen.getByPlaceholderText('0 9 * * 1-5')
+  expect(expr).toHaveValue('30 10 * * 1')
+  await user.clear(expr)
+  await user.type(expr, '0 10 * * * *')
+  expect(action('Save')).toBeDisabled()
+  expect(api.work).not.toHaveBeenCalledWith('s1', expect.objectContaining({ kind: 'save' }))
+})
 test('compact task actions appear only on demand, stop targets the child, tabs close independently', async () => {
   const { api, user, open, button, add } = setup()
   api.work.mockResolvedValue({
@@ -86,7 +141,7 @@ test('schedules default to disabled, review locations open changes without start
   })
   await open()
   await add('Scheduled tasks')
-  await user.click(button('+ New'))
+  await user.click(button('New task'))
   await user.type(screen.getByLabelText('Name'), 'Daily')
   await user.type(screen.getByLabelText('Prompt'), 'Review')
   expect(screen.getByLabelText('Enable schedule')).not.toBeChecked()

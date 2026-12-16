@@ -1,3 +1,4 @@
+import { ScheduleMessage } from './ScheduleActions'
 import { useI18n } from '../i18n'
 import { copyText, runPluginItem } from '../menu-actions'
 import { SlotBoundary, usePlugins, useToast } from '../plugins/PluginProvider'
@@ -20,20 +21,22 @@ export function UserMessageActions({ text }: { text: string }): React.JSX.Elemen
         <Icon name="copy" size={14} />
         <span>{t('copy')}</span>
       </button>
+      <ScheduleMessage text={text} />
     </div>
   )
 }
 
 /**
- * The small bar at the top-right of an agent reply: the built-in Copy, then each enabled
- * plugin's message actions. CSS shows it on hover and while any button in it has focus, so it
- * stays reachable with the keyboard.
+ * Completed replies keep Copy and plugin actions below the answer and its changes.
+ * Other messages show them on hover or keyboard focus.
  */
 export function MessageActions({
   sessionId,
+  children,
   text
 }: {
   sessionId: string
+  children?: React.ReactNode
   /** The reply's raw Markdown source. */
   text: string
 }): React.JSX.Element | null {
@@ -72,6 +75,7 @@ export function MessageActions({
           </button>
         ))
       )}
+      {children}
     </div>
   )
 }

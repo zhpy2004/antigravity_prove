@@ -50,7 +50,7 @@ test('native swarm reads bounded plan, narrator and board for just this session'
 test('screenshot timeline reads only a selected raster file under the posting worker directory', async () => {
   const home = mkdtempSync(join(tmpdir(), 'agy-frames-'))
   const id = '00000000-1234-2222-aaaa-123456789abc',
-    worker = 'b1784e49-9758-48cc-8368-679454643a05'
+    worker = 'eeeeeeee-9876-5432-aaaa-123456789abc'
   const brain = join(home, '.gemini', 'antigravity-cli', 'brain'),
     dir = join(brain, id, '.system_generated', 'swarm')
   const file = join(brain, worker, 'frame 1.png')

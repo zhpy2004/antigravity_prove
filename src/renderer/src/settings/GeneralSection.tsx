@@ -82,16 +82,6 @@ export function GeneralSection({
         ]}
         onChange={(theme) => save({ theme })}
       />
-      <Select
-        label={t('defaultView')}
-        value={settings.defaultView}
-        options={[
-          { value: 'normal', label: t('viewNormal') },
-          { value: 'thinking', label: t('viewThinking') },
-          { value: 'verbose', label: t('viewVerbose') }
-        ]}
-        onChange={(defaultView) => save({ defaultView })}
-      />
 
       <h3>{t('newSessionDefaults')}</h3>
       {configOptions.length === 0 ? (

@@ -50,7 +50,7 @@ test("agy's settings are shown read-only, known keys explained", () => {
   expect(row).toHaveTextContent(/asks before running tools/)
   expect(within(table).getByText('altScreenMode')).toBeInTheDocument()
   expect(within(table).getByText('Trusted folders').closest('tr')).toHaveTextContent(
-    'E:\\sample-workflow'
+    'E:\\multi-agent-workflow'
   )
   expect(screen.queryAllByRole('textbox')).toEqual([])
   expect(screen.queryAllByRole('combobox')).toEqual([])

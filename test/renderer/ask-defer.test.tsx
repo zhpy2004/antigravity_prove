@@ -39,7 +39,6 @@ test('custom choices preserve drafts and submit only checked, nonblank answers, 
     ]
   }
   const { rerender } = render(<AskCard item={item} sessionId="s1" api={api} />)
-  const submit = screen.getByRole('button', { name: 'Submit' })
   const other = screen.getByRole('radio', { name: /Other/ })
   await user.click(other)
   const custom = screen.getByRole('textbox', { name: /Red or Blue/ })
@@ -49,6 +48,8 @@ test('custom choices preserve drafts and submit only checked, nonblank answers, 
   expect(custom).not.toBeInTheDocument()
   await user.click(other)
   expect(screen.getByRole('textbox')).toHaveValue('  Green ')
+  await user.click(screen.getByRole('button', { name: 'Next' }))
+  const submit = screen.getByRole('button', { name: 'Submit 2 answers' })
   await user.click(screen.getByLabelText('S'))
   const extra = screen.getByRole('checkbox', { name: /Other/ })
   await user.click(extra)
@@ -60,7 +61,46 @@ test('custom choices preserve drafts and submit only checked, nonblank answers, 
   const answers = { 'Red or Blue?': 'Green', 'Sizes?': ['S', 'XL'] }
   expect(api.answerAsk).toHaveBeenCalledWith('s1', 'a2', answers)
   rerender(<AskCard item={{ ...item, answers }} sessionId="s1" api={api} />)
+  expect(screen.queryByText('Green')).toBeNull()
+  await user.click(screen.getByRole('button', { name: /Answered 2 questions/ }))
   expect(screen.getByText('Green')).toBeInTheDocument()
+  expect(screen.queryByText('S, XL')).toBeNull()
+  await user.click(screen.getByRole('button', { name: 'Next' }))
   expect(screen.getByText('S, XL')).toBeInTheDocument()
   expect(screen.queryByRole('textbox')).toBeNull()
+})
+
+test('Enter advances only from the options, and failed submissions preserve the full draft', async () => {
+  const user = userEvent.setup()
+  const api = fakeApi()
+  api.answerAsk.mockRejectedValueOnce(new Error('Temporary error'))
+  const item = {
+    type: 'ask' as const,
+    id: 'a3',
+    questions: [
+      { question: 'Where? (Choose one)', options: [{ label: 'Home (recommended)' }] },
+      ...questions
+    ]
+  }
+  render(<AskCard item={item} sessionId="s1" api={api} />)
+  await user.click(screen.getByRole('radio', { name: /Home/ }))
+  await user.keyboard('{Enter}')
+  expect(screen.getByRole('heading', { name: 'Red or Blue?' })).toHaveFocus()
+  expect(api.answerAsk).not.toHaveBeenCalled()
+  await user.click(screen.getByRole('radio', { name: /Other/ }))
+  await user.keyboard('Green{Enter}Yellow')
+  const values = { 'Where? (Choose one)': 'Home (recommended)', 'Red or Blue?': 'Green\nYellow' }
+  expect(screen.getByRole('textbox')).toHaveValue(values['Red or Blue?'])
+  expect(api.answerAsk).not.toHaveBeenCalled()
+  const submit = screen.getByRole('button', { name: 'Submit 2 answers' })
+  await user.click(submit)
+  expect(await screen.findByText(/Could not submit/)).toBeVisible()
+  expect(api.answerAsk).toHaveBeenCalledWith('s1', 'a3', values)
+  await user.click(screen.getByRole('button', { name: 'Previous' }))
+  expect(screen.getByRole('radio', { name: /Home/ })).toBeChecked()
+  await user.click(screen.getByRole('button', { name: 'Next' }))
+  expect(screen.getByRole('textbox')).toHaveValue('Green\nYellow')
+  await user.click(screen.getByRole('button', { name: 'Submit 2 answers' }))
+  expect(api.answerAsk).toHaveBeenCalledTimes(2)
+  expect(api.answerAsk).toHaveBeenLastCalledWith('s1', 'a3', values)
 })

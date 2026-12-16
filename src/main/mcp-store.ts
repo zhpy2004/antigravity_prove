@@ -14,9 +14,10 @@ interface Options {
   path: string
   storage: Storage
   globalNames(cwd?: string): Promise<string[]>
-  confirm(server: McpDraft): Promise<boolean>
+  confirm(server: McpDraft, inspect?: boolean): Promise<boolean>
   executable(path: string): boolean
   env: NodeJS.ProcessEnv
+  fallbackEnv?(keys: string[]): Promise<NodeJS.ProcessEnv>
 }
 
 function normalized(id: string): string {
@@ -250,8 +251,34 @@ export class McpStore {
     if (s.transport !== 'http' && !this.opts.executable(s.command)) throw new Error('MCP_EXE')
   }
 
+  private async spec({ id: name, command, args, env }: McpDraft): Promise<McpServerSpec> {
+    const missing = env.filter((key) => !this.opts.env[key])
+    const fallback =
+      missing.length && this.opts.fallbackEnv
+        ? await this.opts.fallbackEnv(missing).catch((): NodeJS.ProcessEnv => ({}))
+        : undefined
+    return {
+      name,
+      command,
+      args: [...args],
+      env: env.map((key) => {
+        const value = this.opts.env[key] || fallback?.[key]
+        if (typeof value !== 'string' || !value) throw new Error('MCP_MISSING_ENV')
+        return { name: key, value }
+      })
+    }
+  }
+
   /** Returns the id to detach, null if no detach is needed, false if cancelled. */
-  async change(action: McpChange): Promise<string | null | false> {
+  async change(
+    action: McpChange,
+    agent?: {
+      cwd: string
+      valid: () => boolean
+      confirm: (operation: string, id: string) => Promise<boolean>
+      probe: (server: ManagedServer, spec: McpServerSpec) => Promise<void>
+    }
+  ): Promise<string | null | false> {
     if (this.changing || this.mounting) throw new Error('MCP_BUSY')
     this.changing = true
     try {
@@ -260,6 +287,7 @@ export class McpStore {
       const id = action.kind === 'save' ? action.draft.id : action.id
       const index = servers.findIndex((s) => s.id === id)
       const old = servers[index]
+      if (agent && !agent.valid()) return false
       if (draft && action.kind === 'save') {
         if (
           action.editing !== !!old ||
@@ -267,17 +295,38 @@ export class McpStore {
         )
           throw new Error('MCP_CONFLICT')
         if (!old && servers.length >= 32) throw new Error('MCP_LIMIT')
-        servers[index < 0 ? servers.length : index] = { ...draft, enabled: false }
+        // The assistant configures and enables in one commit. Declining the launch
+        // must not overwrite an existing configuration or detach any sessions.
+        if (agent) {
+          this.check(draft, await this.names(agent.cwd))
+          if (old && !(await agent.confirm('replaceMcp', id))) return false
+          if (!agent.valid() || !(await this.opts.confirm(draft, true)) || !agent.valid())
+            return false
+          if (draft.auth !== 'oauth') {
+            const spec = await this.spec(draft)
+            if (!agent.valid()) return false
+            await agent.probe({ ...draft, enabled: true }, spec)
+          }
+        }
+        servers[index < 0 ? servers.length : index] = { ...draft, enabled: !!agent }
       } else if (old && action.kind === 'remove') {
+        if (agent && !(await agent.confirm('removeMcp', id))) return false
         servers.splice(index, 1)
       } else if (old && action.kind === 'enable' && typeof action.on === 'boolean') {
         if (old.enabled === action.on) return null
         if (action.on) {
-          this.check(old, await this.names())
-          if (!(await this.opts.confirm(old))) return false
-        }
+          this.check(old, await this.names(agent?.cwd))
+          if (agent && !agent.valid()) return false
+          if (!(await this.opts.confirm(old, !!agent))) return false
+          if (agent && agent.valid() && old.auth !== 'oauth') {
+            const spec = await this.spec(old)
+            if (!agent.valid()) return false
+            await agent.probe({ ...old, enabled: true }, spec)
+          }
+        } else if (agent && !(await agent.confirm('disableMcp', id))) return false
         servers[index] = { ...old, enabled: action.on }
       } else throw new Error('MCP_ID')
+      if (agent && !agent.valid()) return false
       if (this.mounting) throw new Error('MCP_BUSY')
       const sessions = new Map(this.sessions)
       if (old?.enabled) {
@@ -324,20 +373,11 @@ export class McpStore {
       const names = await this.names(options.cwd).catch(() => null)
       const specs: McpServerSpec[] = []
       for (const server of servers) {
-        const { id: name, command, args, env } = server
+        const { id: name } = server
         try {
           if (!names) throw new Error('MCP_LIST')
           this.check(server, names)
-          specs.push({
-            name,
-            command,
-            args: [...args],
-            env: env.map((key) => {
-              const value = this.opts.env[key]
-              if (typeof value !== 'string' || !value) throw new Error('MCP_MISSING_ENV')
-              return { name: key, value }
-            })
-          })
+          specs.push(await this.spec(server))
         } catch (e) {
           const code =
             e instanceof Error &&

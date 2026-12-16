@@ -3,7 +3,8 @@ import type { McpAppAction } from '../shared/extensions'
 import { readFileSync as readWidgetScript } from 'node:fs'
 import { WidgetPreview } from './widget-preview'
 import { WorkService, WORK_TOOLS } from './work-service'
-import type { WorkAction } from '../shared/work'
+import type { ScheduleInput, WorkAction } from '../shared/work'
+import { describeSchedule, nextTime, scheduleTime } from '../shared/schedule-rules'
 import { DevWorkspace, DEV_TOOLS } from './dev-workspace'
 import type { DevAction } from '../shared/dev-workspace'
 import {
@@ -16,6 +17,7 @@ import {
   Menu,
   nativeImage,
   nativeTheme,
+  net,
   safeStorage,
   Notification,
   Tray
@@ -28,6 +30,7 @@ import { AcpClient } from './agy/acp-client'
 import { HostBridgeServer } from './bridge/bridge-server'
 import { PromptQueue } from './queue'
 import { SessionManager } from './session-manager'
+import { SessionForks } from './session-forks'
 import { explorePath, previewFile, previewPathInfo } from './file-preview'
 import {
   ArchivedSessions,
@@ -57,7 +60,10 @@ import { FeatureService, sanitizeFeatures } from './plugins/feature-service'
 const heldNotifications = new Set<object>()
 import { mkdirSync, statSync } from 'fs'
 import { McpStore } from './mcp-store'
+import { windowsUserEnv } from './mcp-env'
 import { Extensions, BUILTIN_SKILL_TOOL } from './extensions'
+import { EXTENSION_TOOL, manageExtension } from './extension-agent'
+import type { AgyPluginInfo } from '../shared/agy-cli-data'
 import { McpRuntime } from './mcp-runtime'
 import type { ExtensionAction, InspectAction } from '../shared/extensions'
 import type { McpChange } from '../shared/managed-mcp'
@@ -76,6 +82,7 @@ let acp: AcpClient | null = null
 let manager: SessionManager | null = null
 let mcpRuntime: McpRuntime | null = null
 let extensions: Extensions | null = null
+let extensionCli: AgyCli | null = null
 const widgets = new WidgetPreview(Date.now, () =>
   readWidgetScript(
     join(app.getAppPath(), 'node_modules', '@tailwindcss', 'browser', 'dist', 'index.global.js'),
@@ -95,7 +102,11 @@ const devWorkspace = new DevWorkspace(
   },
   confirmWork
 )
-async function confirmWork(operation: string, detail: string): Promise<boolean> {
+async function confirmWork(
+  operation: string,
+  detail: string,
+  rule?: ScheduleInput
+): Promise<boolean> {
   const win = mainWindow
   if (!win || win.isDestroyed()) return false
   const zh = uiLang() === 'zh'
@@ -108,7 +119,10 @@ async function confirmWork(operation: string, detail: string): Promise<boolean> 
       '永久删除这条已归档的会话及内容？删除后无法撤销。',
       'Permanently delete this archived conversation and its contents? This cannot be undone.'
     ],
-    delete: ['删除此定时任务和历史记录？', 'Delete task and run history?'],
+    delete: [
+      '删除此任务和执行记录？已生成的会话会保留。',
+      'Delete this task and its run history? Existing conversations will remain.'
+    ],
     prMerge: [
       '更改 GitHub 自动合并设置？启用后满足条件时可能立即合并。',
       'Change GitHub auto-merge? This can merge immediately.'
@@ -129,11 +143,55 @@ async function confirmWork(operation: string, detail: string): Promise<boolean> 
     close: ['关闭并结束进程？', 'Close and terminate process?'],
     stop: ['停止运行中的服务？', 'Stop running server?']
   }
+  // Keep activation in the trusted main process, including requests originating from MCP.
+  if (operation === 'schedule' && rule) {
+    const next = nextTime(rule, Date.now())
+    if (!next) return false
+    const mode = zh
+      ? { default: '默认权限', plan: '计划模式', 'accept-edits': '自动接受编辑' }[rule.mode]
+      : rule.mode
+    // A model may supply multiline text. Keep titles on one line and make embedded NULs
+    // visible instead of letting a native dialog truncate the fields that follow them.
+    const oneLine = (text: string): string => text.replace(/[\r\n\u2028\u2029]+/g, ' ')
+    detail = [
+      (zh ? '任务  ' : 'Task  ') + oneLine(rule.name),
+      (zh ? '目录  ' : 'Folder  ') + detail,
+      describeSchedule(rule, zh) + ' · ' + Intl.DateTimeFormat().resolvedOptions().timeZone,
+      (zh ? '首次运行  ' : 'First run  ') + scheduleTime(next, zh),
+      [
+        oneLine(rule.model || (zh ? '默认模型' : 'Default model')),
+        mode,
+        ...(rule.skills?.length ? ['Skills  ' + rule.skills.join(', ')] : []),
+        ...(rule.mcp?.length ? ['MCP  ' + rule.mcp.join(', ')] : [])
+      ].join(' · '),
+      rule.catchUp
+        ? zh
+          ? '错过时补跑一次（最近 7 天）'
+          : 'Catch up once for the last 7 days'
+        : '',
+      (zh ? '\n任务内容\n' : '\nPrompt\n') + rule.prompt
+    ]
+      .filter(Boolean)
+      .join('\n')
+      .replaceAll('\0', '\\0')
+  }
+  const confirm =
+    operation === 'schedule'
+      ? zh
+        ? '确认启用'
+        : 'Enable'
+      : operation === 'delete'
+        ? zh
+          ? '删除'
+          : 'Delete'
+        : zh
+          ? '允许'
+          : 'Allow'
   const result = await dialog.showMessageBox(win, {
     type: 'warning',
     message: titles[operation][zh ? 0 : 1],
     detail,
-    buttons: zh ? ['取消', '允许'] : ['Cancel', 'Allow'],
+    buttons: [zh ? '取消' : 'Cancel', confirm],
     defaultId: 0,
     cancelId: 0
   })
@@ -143,6 +201,7 @@ let managedMcp: McpStore | null = null
 let bridge: HostBridgeServer | null = null
 let queue: PromptQueue | null = null
 let ownSessions: OwnSessions | null = null
+let sessionForks: SessionForks | null = null
 let sessionConfig: SessionConfigStore | null = null
 /** Preferences, agy's read-only commands, agent info (see host-services.ts). */
 let host: HostServices | null = null
@@ -266,6 +325,11 @@ async function startAgent(): Promise<void> {
   }
   host?.setAgentInfo(info)
   const m = new SessionManager({
+    forks: sessionForks ?? undefined,
+    forkFolder: async (parent, cwd, title) => {
+      if (!worktrees || archived?.get(parent)) throw Error('FORK_SESSION')
+      return worktrees.forkFolder(parent, cwd, title)
+    },
     acp: client,
     bridge,
     queue,
@@ -274,13 +338,44 @@ async function startAgent(): Promise<void> {
     configStore: sessionConfig ?? undefined,
     plugins: featureService ?? undefined,
     dev: {
-      tools: [...DEV_TOOLS, ...WORK_TOOLS, BUILTIN_SKILL_TOOL],
-      model: (id, name, args, full, valid) =>
-        name === 'skill_builtin' && extensions && valid()
+      tools: [...DEV_TOOLS, ...WORK_TOOLS, BUILTIN_SKILL_TOOL, EXTENSION_TOOL],
+      model: async (id, name, args, full, valid) => {
+        if (name === EXTENSION_TOOL.name) {
+          const cli = extensionCli
+          if (!cli || !extensions || !managedMcp || !mcpRuntime || !manager || !valid())
+            throw Error('EXT_BUSY')
+          return manageExtension(
+            {
+              extensions,
+              store: managedMcp,
+              runtime: mcpRuntime,
+              sessions: manager,
+              confirm: confirmExtension,
+              request: (url, options) => net.fetch(url, options),
+              change: changeManagedMcp,
+              changed: () => {
+                cli.clearCache()
+                if (mainWindow && !mainWindow.isDestroyed())
+                  mainWindow.webContents.send(IPC.host, { type: 'extensions-changed' })
+              },
+              nativeNames: (cwd) => cli.workspaceMcpNames(cwd),
+              plugins: async () => {
+                const result = await cli.run('plugins', { force: true })
+                if (!result.ok || !Array.isArray(result.data)) throw Error('EXT_PLUGIN')
+                return result.data as AgyPluginInfo[]
+              }
+            },
+            id,
+            args,
+            valid
+          )
+        }
+        return name === 'skill_builtin' && extensions && valid()
           ? extensions.builtin(args)
           : name.startsWith('work_') && work
             ? work.model(id, name, args, valid)
             : devWorkspace.model(id, name, args, full, valid)
+      }
     },
     mcp: managedMcp ?? undefined,
     bindMcp: (key, cwd, spec) => {
@@ -345,17 +440,19 @@ async function boot(): Promise<void> {
   agyHome = join(app.getPath('userData'), 'agy-home')
   mkdirSync(agyHome, { recursive: true })
   ownSessions = new OwnSessions(join(app.getPath('userData'), 'own-sessions.json'))
+  sessionForks = new SessionForks(join(app.getPath('userData'), 'session-forks'))
   sessionConfig = new SessionConfigStore(join(app.getPath('userData'), 'session-config.json'))
   const settings = new AppSettingsStore(join(app.getPath('userData'), 'app-settings.json'))
   usageLog = new UsageLog(join(app.getPath('userData'), 'usage-log.jsonl'))
   try {
-    ownSessions.adopt([...usageLog.sessionIds(), ...sessionConfig.ids()])
+    ownSessions.adopt([...usageLog.sessionIds(), ...sessionConfig.ids(), ...sessionForks.ids()])
   } catch {
     /* only affects which older sessions the sidebar lists */
   }
   const usageSnapshots = new UsageSnapshots(join(app.getPath('userData'), 'usage-snapshots.jsonl'))
   nativeTheme.themeSource = settings.get().theme
   const cli = new AgyCli({ agyPath: found.path, cwd: agyHome })
+  extensionCli = cli
   host = new HostServices({
     settings,
     cli,
@@ -397,6 +494,7 @@ async function boot(): Promise<void> {
     path: join(app.getPath('userData'), 'mcp-servers.json'),
     storage: safeStorage,
     env: process.env,
+    fallbackEnv: process.platform === 'win32' ? windowsUserEnv : undefined,
     executable: (path) => {
       try {
         return statSync(path).isFile()
@@ -412,7 +510,7 @@ async function boot(): Promise<void> {
       if (!list.ok || !Array.isArray(list.data)) throw new Error('MCP_LIST')
       return [...list.data.map((s) => s.name), ...local]
     },
-    confirm: async (server) => {
+    confirm: async (server, inspect) => {
       if (!mainWindow || mainWindow.isDestroyed()) return false
       const zh = uiLang() === 'zh'
       const detail = [
@@ -428,12 +526,19 @@ async function boot(): Promise<void> {
         server.auth ?? 'stdio',
         (server.disabledTools ?? []).join(', '),
         (zh ? '环境变量名　' : 'Environment names · ') + (server.env.join(', ') || '—'),
+        ...(inspect
+          ? [
+              zh
+                ? '确认后将连接检测服务，并在本轮结束后挂载到当前会话。'
+                : 'Connect to inspect this server and mount in this session after the turn.'
+            ]
+          : []),
         server.defaultOn
           ? zh
             ? '新会话默认挂载。'
             : 'Mount by default in new sessions.'
           : zh
-            ? '仅在手动选中的会话挂载。'
+            ? '仅在选中的会话挂载。'
             : 'Mount only in selected sessions.'
       ].join('\n\n')
       const { response } = await dialog.showMessageBox(mainWindow, {
@@ -546,6 +651,7 @@ async function boot(): Promise<void> {
         canDelete: (id) =>
           !!archived?.get(id) && !!ownSessions?.ids().has(id) && !devWorkspace.running(id),
         deleted: (id) => {
+          sessionForks?.remove(id)
           archived?.delete(id)
           titles.delete(id)
           if (mainWindow && !mainWindow.isDestroyed())
@@ -619,6 +725,24 @@ async function setPluginEnabled(id: unknown, on: unknown): Promise<void> {
     .catch(() => {})
 }
 
+async function changeManagedMcp(
+  action: McpChange,
+  agent?: Parameters<McpStore['change']>[1]
+): Promise<import('../shared/managed-mcp').McpChangeResult> {
+  if (!managedMcp) throw Error('MCP_STORAGE')
+  if (!action || typeof action !== 'object') throw new Error('MCP_ID')
+  const previous = managedMcp
+    .list()
+    .find((x) => x.id === (action.kind === 'save' ? action.draft?.id : action.id))
+  const detach = await managedMcp.change(action, agent)
+  if (detach === false) return 'cancelled'
+  const result = detach && manager ? await manager.detachMcp(detach) : 'saved'
+  if (previous && action.kind !== 'enable') mcpRuntime?.forget(previous)
+  if (mainWindow && !mainWindow.isDestroyed())
+    mainWindow.webContents.send(IPC.host, { type: 'mcp' })
+  return result
+}
+
 async function confirmExtension(action: string, target: string): Promise<boolean> {
   if (!mainWindow || mainWindow.isDestroyed()) return false
   const zh = uiLang() === 'zh'
@@ -628,6 +752,14 @@ async function confirmExtension(action: string, target: string): Promise<boolean
     remove: '移到回收站',
     toggle: '切换技能状态',
     importSkill: '导入技能',
+    downloadSkill: '从 GitHub 下载技能以检查内容？',
+    readSkill: '允许将技能说明发给当前会话的模型？',
+    replaceMcp: '替换已有 MCP 配置并从已挂载会话断开？',
+    disableMcp: '在所有会话停用 MCP？',
+    removeMcp: '删除 MCP 配置并断开所有会话？',
+    mcp_mount: '在当前会话挂载 MCP？',
+    mcp_unmount: '从当前会话卸载 MCP？',
+    reloadExtensions: '重新加载当前会话的扩展？',
     'plugin.install': '安装插件',
     'plugin.import': '导入插件',
     'plugin.enable': '启用插件',
@@ -711,17 +843,7 @@ async function dispatch(method: string, args: unknown[]): Promise<unknown> {
     if (!managedMcp) throw new Error('MCP_STORAGE')
     if (method === 'managedMcp') return managedMcp.list()
     const action = args[0] as McpChange
-    if (!action || typeof action !== 'object') throw new Error('MCP_ID')
-    const previous = managedMcp
-      .list()
-      .find((x) => x.id === (action.kind === 'save' ? action.draft?.id : action.id))
-    const detach = await managedMcp.change(action)
-    if (detach === false) return 'cancelled'
-    const result = detach && manager ? await manager.detachMcp(detach) : 'saved'
-    if (previous && action.kind !== 'enable') mcpRuntime?.forget(previous)
-    if (mainWindow && !mainWindow.isDestroyed())
-      mainWindow.webContents.send(IPC.host, { type: 'mcp' })
-    return result
+    return changeManagedMcp(action)
   }
   if (
     method === 'widgetPreview' ||
@@ -847,6 +969,23 @@ async function dispatch(method: string, args: unknown[]): Promise<unknown> {
   if (method === 'listSessions') {
     const sessions = await manager.listSessions()
     return sessions.map((s) => ({ ...s, labels: work?.labels.get(s.sessionId) }))
+  }
+  if (method === 'forkSession') {
+    const [parent, turn, name] = args
+    if (typeof parent !== 'string' || typeof turn !== 'number' || typeof name !== 'string')
+      throw Error('FORK_INPUT')
+    const branch = await manager.forkSession(parent, turn, name)
+    const id = branch.init.sessionId
+    git?.noteSession(id, branch.cwd)
+    titles.set(id, name.trim())
+    try {
+      worktrees?.touch(branch.cwd, undefined, id)
+    } catch {
+      /* the branch was saved even if lastOpenedAt could not be updated */
+    }
+    if (mainWindow && !mainWindow.isDestroyed())
+      mainWindow.webContents.send(IPC.host, { type: 'sessions' })
+    return branch
   }
   if (method === 'newSession') args = [args[0], sanitizeFeatures(args[1])]
   const m = manager as unknown as Record<string, (...a: unknown[]) => unknown>

@@ -1,5 +1,5 @@
 import { act, renderHook } from '@testing-library/react'
-import { nextViewMode, useSessions } from '../../src/renderer/src/store'
+import { useSessions } from '../../src/renderer/src/store'
 import type { ManagerEvent } from '../../src/shared/types'
 import { fakeApi } from './helpers'
 
@@ -39,10 +39,4 @@ test('events build views per session; queue events replace the queue; open sets 
   expect(result.current.open).toEqual(['s1', 's2'])
   act(() => result.current.setActive('s1'))
   expect(result.current.activeId).toBe('s1')
-})
-
-test('view mode cycles normal → thinking → verbose → normal', () => {
-  expect(nextViewMode('normal')).toBe('thinking')
-  expect(nextViewMode('thinking')).toBe('verbose')
-  expect(nextViewMode('verbose')).toBe('normal')
 })

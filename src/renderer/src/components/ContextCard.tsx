@@ -21,8 +21,8 @@ const PART_LABEL: Record<ContextPart, MessageKey> = {
 /**
  * Exact values: agy's usage_update `used` / `size` (so the used share and the unused space).
  * Estimated values: how `used` splits across you / agent / tools / host tools, computed from
- * the transcript in memory (~4 ASCII chars or ~1.5 other chars per token); the remainder is
- * the system prompt and tool definitions. There is no auto-compact threshold in the data.
+ * the transcript in memory (~4 ASCII chars or ~1.5 other chars per token). The remainder
+ * includes system instructions, tool definitions, unobserved content and estimation error.
  */
 export function ContextCard({
   usage,

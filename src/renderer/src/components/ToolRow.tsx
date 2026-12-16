@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { folderName } from '../../../shared/paths'
 import type { ToolItem, ToolKind } from '../../../shared/types'
-import type { ViewMode } from '../store'
+import { toolFailed } from './turn-activity'
 import { ToolResults } from './ToolResults'
 import { useElapsed, formatElapsed } from './useElapsed'
 import { Diff } from './Diff'
@@ -29,11 +29,16 @@ const FILE_VERB: Partial<Record<ToolKind, MessageKey>> = {
   move: 'moveFile'
 }
 
-/** One line per tool call; click to expand. Verbose view starts expanded. */
-export function ToolRow({ item, mode }: { item: ToolItem; mode: ViewMode }): React.JSX.Element {
+/** One line per tool call; click to expand. */
+export function ToolRow({ item }: { item: ToolItem }): React.JSX.Element {
   const { t, lang } = useI18n()
-  const [expanded, setExpanded] = useState<boolean | null>(null)
-  const open = expanded ?? mode === 'verbose'
+  const [open, setOpen] = useState(false)
+  const failed = toolFailed(item)
+  const failure = failed
+    ? item.exitCode
+      ? t('activityExit', { code: item.exitCode })
+      : t('activityFailed')
+    : ''
   const seconds = useElapsed(item.startedAt)
   const verb = FILE_VERB[item.kind]
   const path = item.paths[0]
@@ -43,27 +48,31 @@ export function ToolRow({ item, mode }: { item: ToolItem; mode: ViewMode }): Rea
     ? (lang === 'zh' ? '读取技能 · ' : 'Read skill · ') + skill
     : item.summary || fileLine || item.title || item.name
   return (
-    <div className={`tool-row status-${item.status}${open ? ' open' : ''}`} data-testid="tool-row">
+    <div
+      className={`tool-row status-${failed ? 'failed' : item.status}${open ? ' open' : ''}`}
+      data-testid="tool-row"
+    >
       <button
         type="button"
         className="tool-line"
         aria-expanded={open}
-        onClick={() => setExpanded(!open)}
+        aria-label={failure ? [failure, line].join(' ') : undefined}
+        onClick={() => setOpen(!open)}
       >
         <Icon name={KIND_ICON[item.kind] ?? 'tool'} />
+        {failure && <span className="tool-failure">{failure}</span>}
         <span className="tool-summary" title={path ?? item.title}>
           {line}
         </span>
-        {mode === 'verbose' && <span className="tool-name">{item.name}</span>}
         {!!item.images?.length && (
           <span className="tool-meta">{t('toolImages', { count: item.images.length })}</span>
         )}
         {item.startedAt !== undefined && (
           <span className="tool-meta">{formatElapsed(seconds, t)}</span>
         )}
-        {item.status === 'completed' ? (
+        {!failed && item.status === 'completed' ? (
           <Icon name="check" size={14} className="tool-state" />
-        ) : item.status === 'failed' ? (
+        ) : failed ? (
           <Icon name="x" size={14} className="tool-state" />
         ) : (
           <span className="tool-state" aria-label={item.status} />
@@ -76,6 +85,7 @@ export function ToolRow({ item, mode }: { item: ToolItem; mode: ViewMode }): Rea
       )}
       {open && (
         <div className="tool-detail">
+          <div className="tool-name">{item.name}</div>
           {item.paths.length > 0 && (
             <ul className="tool-paths">
               {item.paths.map((p) => (

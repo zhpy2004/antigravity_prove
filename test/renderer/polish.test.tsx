@@ -79,7 +79,7 @@ test('working indicator counts elapsed seconds', () => {
   vi.useFakeTimers()
   try {
     const v = applyHostEvent(emptyView('s1'), { kind: 'turn_start', text: 'go' })
-    render(<Chat view={v} mode="normal" api={fakeApi()} />)
+    render(<Chat view={v} api={fakeApi()} />)
     expect(screen.getByLabelText('Working')).toHaveTextContent(/^Working…$/)
     act(() => {
       vi.advanceTimersByTime(12_000)
@@ -107,16 +107,8 @@ test('welcome offers recent project folders from the session list', async () => 
   expect(chips[1]).toHaveAttribute('aria-pressed', 'true')
 })
 
-test('title bar shows the three transcript views side by side, each explained', async () => {
-  const onMode = vi.fn()
-  render(
-    <TitleBar sidebarOpen onToggleSidebar={vi.fn()} mode="normal" onModeChange={onMode} title="t" />
-  )
-  const group = screen.getByRole('radiogroup', { name: 'Transcript view' })
-  const radios = within(group).getAllByRole('radio')
-  expect(radios.map((r) => r.textContent)).toEqual(['Normal', 'Thinking', 'Verbose'])
-  expect(radios[0]).toHaveAttribute('aria-checked', 'true')
-  expect(radios[2]).toHaveAttribute('title', expect.stringMatching(/tool call/i))
-  await userEvent.click(radios[2])
-  expect(onMode).toHaveBeenCalledWith('verbose')
+test('title bar leaves room for the title and has no transcript selector', () => {
+  render(<TitleBar sidebarOpen onToggleSidebar={vi.fn()} title="A conversation" />)
+  expect(screen.getByText('A conversation')).toBeInTheDocument()
+  expect(screen.queryByRole('radiogroup')).toBeNull()
 })

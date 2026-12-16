@@ -112,40 +112,48 @@ export function PillMenu({
         <Icon name="chevronDown" size={12} />
       </button>
       {open && (
-        <div className="menu" role="menu" aria-label={label} ref={menuRef} onKeyDown={onMenuKey}>
-          {groups.map((g, gi) => (
-            <div key={g.id} role="group" aria-label={g.label ?? label}>
-              {gi > 0 && <div className="menu-sep" role="separator" />}
-              {g.label && <div className="menu-label">{g.label}</div>}
-              {g.options.map((o) => {
-                const checked = g.toggles ? !!o.checked : o.value === g.current
-                return (
-                  <Fragment key={o.value}>
-                    {o.danger && <div className="menu-sep" role="separator" />}
-                    <button
-                      type="button"
-                      className={o.danger ? 'menu-item danger' : 'menu-item'}
-                      role={g.toggles ? 'menuitemcheckbox' : 'menuitemradio'}
-                      aria-checked={checked}
-                      aria-disabled={o.disabled || undefined}
-                      data-group={g.id}
-                      tabIndex={-1}
-                      onClick={() => {
-                        if (o.disabled) return
-                        g.onPick(o.value)
-                        onOpenChange(false)
-                        buttonRef.current?.focus()
-                      }}
-                    >
-                      {checked ? <Icon name="check" size={14} /> : <span />}
-                      <span>{o.name}</span>
-                      {o.description && <span className="desc">{o.description}</span>}
-                    </button>
-                  </Fragment>
-                )
-              })}
-            </div>
-          ))}
+        <div className="menu">
+          <div
+            className="menu-scroll"
+            role="menu"
+            aria-label={label}
+            ref={menuRef}
+            onKeyDown={onMenuKey}
+          >
+            {groups.map((g, gi) => (
+              <div key={g.id} role="group" aria-label={g.label ?? label}>
+                {gi > 0 && <div className="menu-sep" role="separator" />}
+                {g.label && <div className="menu-label">{g.label}</div>}
+                {g.options.map((o) => {
+                  const checked = g.toggles ? !!o.checked : o.value === g.current
+                  return (
+                    <Fragment key={o.value}>
+                      {o.danger && <div className="menu-sep" role="separator" />}
+                      <button
+                        type="button"
+                        className={o.danger ? 'menu-item danger' : 'menu-item'}
+                        role={g.toggles ? 'menuitemcheckbox' : 'menuitemradio'}
+                        aria-checked={checked}
+                        aria-disabled={o.disabled || undefined}
+                        data-group={g.id}
+                        tabIndex={-1}
+                        onClick={() => {
+                          if (o.disabled) return
+                          g.onPick(o.value)
+                          onOpenChange(false)
+                          buttonRef.current?.focus()
+                        }}
+                      >
+                        {checked ? <Icon name="check" size={14} /> : <span />}
+                        <span>{o.name}</span>
+                        {o.description && <span className="desc">{o.description}</span>}
+                      </button>
+                    </Fragment>
+                  )
+                })}
+              </div>
+            ))}
+          </div>
         </div>
       )}
     </span>

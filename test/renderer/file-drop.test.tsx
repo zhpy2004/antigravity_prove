@@ -13,7 +13,7 @@ function session() {
   const view = turn1View()
   render(
     <main className="main">
-      <Chat view={view} mode="normal" api={api} />
+      <Chat view={view} api={api} />
       <Composer view={view} sessionId="s1" api={api} queue={[]} />
     </main>
   )

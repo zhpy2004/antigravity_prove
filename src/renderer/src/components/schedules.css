@@ -1,0 +1,696 @@
+.schedule-entry {
+  padding: 0 10px 6px;
+}
+.schedule-entry [aria-expanded='true'] {
+  background: var(--accent-soft);
+  color: var(--text);
+}
+/* Only the schedule pane owns this canvas. Other workspace tabs keep their own styles. */
+.work-panel:has(> .sc-page) {
+  --sc-ground: color-mix(in srgb, var(--night) 68%, var(--bg));
+  --sc-surface: color-mix(in srgb, var(--night-panel) 88%, var(--night-header));
+  --sc-edge: color-mix(in srgb, var(--orbit-line) 63%, transparent);
+  --sc-line: color-mix(in srgb, var(--orbit-line) 43%, transparent);
+  --sc-muted: color-mix(in srgb, var(--muted) 75%, var(--text));
+  --sc-label: color-mix(in srgb, var(--muted) 33%, var(--text));
+  --sc-positive: color-mix(in srgb, var(--ok) 70%, var(--text));
+  --sc-negative: color-mix(in srgb, var(--danger) 84%, var(--text));
+  flex: 1;
+  container: schedules / inline-size;
+  padding: 0;
+  background: var(--sc-ground);
+  scroll-padding-block: 18px 86px;
+}
+.work-panel .sc-page {
+  --gutter: clamp(16px, 4cqi, 30px);
+  width: min(100%, 800px);
+  margin-inline: auto;
+  padding: clamp(18px, 3.6cqi, 28px) var(--gutter) 30px;
+  font: 13px/1.55 var(--font);
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+.work-panel .sc-page :is(h3, h4, p, label, summary, details) {
+  margin: 0;
+}
+.work-panel .sc-page p {
+  color: var(--sc-muted);
+}
+.work-panel .sc-page button {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  justify-content: center;
+  min-height: 32px;
+  padding: 5px 10px;
+  margin: 0;
+  white-space: nowrap;
+  background: transparent;
+  border-radius: 8px;
+  color: var(--sc-label);
+  font: 500 13px/1.4 var(--font);
+}
+.work-panel .sc-page button:hover:not(:disabled) {
+  background: var(--hover);
+  color: var(--text);
+}
+.work-panel .sc-page .btn {
+  min-height: 34px;
+  padding-inline: 15px;
+  border-color: var(--sc-edge);
+}
+.work-panel .sc-page .btn.primary {
+  background: var(--accent-strong);
+  color: var(--accent-text);
+  border: 1px solid transparent;
+  font-weight: 600;
+  box-shadow:
+    inset 0 1px var(--study-hairline),
+    0 2px 8px -3px var(--glow);
+}
+.work-panel .sc-page :is(button, input, select, textarea, summary):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+.work-panel .sc-page :is(summary, label:has(input[type='checkbox'])) {
+  cursor: pointer;
+}
+.work-panel .sc-page .switch {
+  background-color: color-mix(in srgb, var(--muted) 52%, var(--night-header));
+  height: 20px;
+  width: 36px;
+  margin: 0;
+}
+.work-panel .sc-page .switch::after {
+  width: 16px;
+  height: 16px;
+}
+.work-panel .sc-page .switch:checked {
+  background: var(--accent-strong);
+}
+.work-panel .sc-page .switch:checked::after {
+  transform: translateX(16px);
+}
+.work-panel .sc-head {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.work-panel .sc-page .sc-head h3 {
+  font-size: 18px;
+  font-weight: var(--type-heading-weight, 650);
+  line-height: 1.4;
+}
+.work-panel .sc-page button.sc-create {
+  margin-left: auto;
+  padding-inline: 12px 14px;
+}
+.work-panel .sc-page p.sc-subtitle {
+  margin-block: 5px 22px;
+  line-height: 1.65;
+}
+
+/* One project task per row. Next run and history appear only when available. */
+.work-panel .sc-page.sc-list .sc-task,
+.work-panel .sc-list .sc-empty {
+  --inset: clamp(14px, 3.3cqi, 21px);
+  margin-top: 14px;
+  padding: var(--inset) var(--inset) 0;
+  border: 1px solid var(--sc-edge);
+  background: var(--sc-surface);
+  border-radius: 14px;
+}
+.sc-task .sc-task-head {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 4px 12px;
+}
+.sc-avatar {
+  grid-row: span 2;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  flex: none;
+  border-radius: 11px;
+  background: var(--accent-soft);
+  color: var(--violet-light);
+}
+.sc-title {
+  display: contents;
+}
+.sc-name {
+  display: flex;
+  align-items: center;
+  gap: 6px 10px;
+  flex-wrap: wrap;
+}
+.sc-name h4 {
+  font-size: 15px;
+  font-weight: var(--type-label-weight, 600);
+  line-height: 1.5;
+}
+.sc-name .sc-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--sc-muted);
+  line-height: 20px;
+  font-size: 12px;
+  border-radius: 6px;
+  background: var(--surface-2);
+  padding-inline: 7px;
+}
+.sc-status::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.sc-name .sc-status[data-on='true'] {
+  color: var(--sc-positive);
+  background: color-mix(in srgb, var(--ok) 11%, transparent);
+}
+.work-panel .sc-page .sc-power {
+  grid-area: 1 / 3;
+  display: flex;
+  align-items: center;
+  min-height: 28px;
+  margin-top: -2px;
+  padding-inline: 0;
+}
+.work-panel .sc-page p.sc-prompt {
+  grid-column: 2 / -1;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  text-wrap: pretty;
+  line-height: 1.6;
+}
+.sc-time-row {
+  margin-block: 20px 17px;
+  display: flex;
+  gap: 12px 16px;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.sc-pattern {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--text);
+}
+.sc-pattern svg {
+  color: var(--starlight);
+}
+.work-panel .sc-page .sc-next {
+  margin-top: 4px;
+  font-size: 12px;
+}
+.sc-week {
+  display: flex;
+  gap: 4px;
+  font-size: 12px;
+  line-height: 1.3;
+  color: var(--sc-muted);
+}
+.sc-week > span {
+  text-align: center;
+  width: 21px;
+}
+.sc-week > span::after {
+  content: '';
+  display: block;
+  height: 3px;
+  margin-top: 6px;
+  border-radius: 2px;
+  background: var(--sc-line);
+}
+.sc-week > span.sc-day {
+  color: var(--text);
+}
+.sc-week > span.sc-day::after {
+  background: var(--accent);
+}
+.sc-actions {
+  display: flex;
+  align-items: center;
+  border-top: 1px solid var(--sc-line);
+  gap: 7px;
+  padding-block: 12px;
+}
+.work-panel .sc-actions .sc-run {
+  background: var(--accent-soft);
+  color: color-mix(in srgb, var(--violet-light) 72%, var(--text));
+  padding-inline: 12px;
+}
+.work-panel .sc-actions .sc-run:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent) 23%, transparent);
+}
+.work-panel .sc-actions .sc-delete {
+  margin-inline: auto 0;
+  padding-inline: 8px;
+  color: var(--sc-muted);
+}
+.work-panel .sc-actions .sc-delete:hover:not(:disabled) {
+  color: var(--danger);
+  background: var(--diff-del);
+}
+.work-panel .sc-page .sc-hint {
+  display: flex;
+  gap: 7px;
+  align-items: flex-start;
+  margin-top: 16px;
+  font-size: 12px;
+  line-height: 1.6;
+}
+.sc-hint svg {
+  margin-top: 2px;
+}
+.work-panel .sc-list .sc-empty {
+  display: grid;
+  text-align: center;
+  place-items: center;
+  gap: 9px;
+  padding-block: 38px;
+  color: var(--violet-light);
+}
+.sc-empty strong {
+  color: var(--text);
+  font-size: 14px;
+}
+.sc-history {
+  border-top: 1px solid var(--sc-line);
+}
+.work-panel .sc-page summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  list-style: none;
+  color: var(--sc-label);
+  border-radius: 7px;
+}
+.work-panel .sc-page summary::-webkit-details-marker {
+  display: none;
+}
+.sc-page summary:hover {
+  color: var(--text);
+}
+.sc-page summary > span {
+  color: var(--sc-muted);
+  font-size: 12px;
+}
+.sc-page summary .sc-caret {
+  margin-left: auto;
+  color: var(--sc-muted);
+}
+.sc-page details[open] > summary .sc-caret {
+  transform: rotate(180deg);
+}
+.sc-event {
+  display: flex;
+  gap: 4px 14px;
+  align-items: center;
+  flex-wrap: wrap;
+  color: var(--sc-muted);
+  padding-block: 6px;
+}
+.sc-event:last-child {
+  padding-bottom: 14px;
+}
+.sc-event .sc-result[data-state='done'] {
+  color: var(--sc-positive);
+}
+.sc-event .sc-result[data-state='failed'] {
+  color: var(--sc-negative);
+}
+.work-panel .sc-page .sc-link {
+  color: var(--starlight);
+  margin-left: auto;
+  padding: 3px;
+}
+
+/* The schedule and advanced fields fit side by side in a wide tool pane. */
+.work-panel .sc-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  padding-bottom: 0;
+}
+.work-panel .sc-editor .sc-head {
+  padding-bottom: 1px;
+}
+.work-panel .sc-page .sc-back {
+  width: 32px;
+  padding: 0;
+  color: var(--sc-label);
+  border: 1px solid var(--sc-edge);
+  background: var(--sc-surface);
+}
+.sc-editor :is(.sc-field, fieldset, legend) {
+  display: block;
+  min-width: 0;
+  color: var(--sc-label);
+  line-height: 20px;
+  padding: 0;
+  border: none;
+  font-size: 13px;
+  font-weight: 500;
+}
+.sc-editor fieldset {
+  margin: 0;
+}
+.work-panel .sc-editor .sc-field :is(input, textarea, select) {
+  appearance: none;
+  width: 100%;
+  min-width: 0;
+  min-height: 38px;
+  padding: 7px 11px;
+  margin: 7px 0 0;
+  border-radius: 9px;
+  background: var(--sc-surface);
+  color: var(--text);
+  border: 1px solid var(--sc-edge);
+  font: 400 14px/1.6 var(--font);
+  box-shadow: none;
+  font-variant-numeric: tabular-nums;
+}
+.work-panel .sc-editor .sc-field textarea {
+  min-height: 86px;
+  padding-block: 10px;
+}
+.work-panel .sc-editor .sc-field :is(input, textarea, select):hover {
+  border-color: var(--orbit-line);
+}
+.work-panel .sc-editor .sc-field :is(input, textarea, select):focus {
+  outline: 2px solid var(--accent-soft);
+  outline-offset: 0;
+  border-color: var(--accent);
+}
+.work-panel .sc-editor .sc-field input[aria-invalid='true'] {
+  border-color: var(--danger);
+}
+.work-panel .sc-editor :is(input, textarea)::placeholder {
+  color: var(--muted);
+}
+.sc-editor .sc-select {
+  display: block;
+  position: relative;
+  margin-top: 7px;
+}
+.work-panel .sc-editor .sc-field select {
+  cursor: pointer;
+  margin-top: 0;
+  padding-right: 32px;
+  text-overflow: ellipsis;
+}
+.sc-select svg {
+  color: var(--sc-muted);
+  position: absolute;
+  pointer-events: none;
+  top: 50%;
+  transform: translateY(-50%);
+  right: 11px;
+}
+.sc-timing {
+  padding-block: 18px 0;
+  border-top: 1px solid var(--sc-line);
+}
+.sc-rule,
+.sc-fields,
+.sc-options-body {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+.sc-fields > :only-child {
+  grid-column: span 2;
+}
+.sc-fields {
+  gap: 10px;
+}
+.sc-frequency {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 2px;
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--sc-surface);
+  border: 1px solid var(--sc-edge);
+  margin-top: 7px;
+  height: 39px;
+}
+.work-panel .sc-editor .sc-frequency label {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 6px;
+  white-space: nowrap;
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--sc-muted);
+  position: relative;
+}
+.work-panel .sc-editor .sc-frequency input {
+  appearance: none;
+  position: absolute;
+  inset: 0;
+  height: 100%;
+  width: 100%;
+  border-radius: inherit;
+  border: 0;
+  background: none;
+  padding: 0;
+  resize: none;
+  cursor: pointer;
+  margin: 0;
+}
+.work-panel .sc-editor .sc-frequency label:has(input:hover) {
+  color: var(--text);
+  background: var(--hover);
+}
+.work-panel .sc-editor .sc-frequency label:has(input:checked) {
+  color: var(--text);
+  background: color-mix(in srgb, var(--accent) 22%, var(--sc-surface));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 48%, transparent);
+  font-weight: 600;
+}
+.work-panel .sc-editor .sc-field input.sc-cron {
+  font-family: var(--mono);
+  letter-spacing: 0.045em;
+}
+.sc-preview {
+  display: flex;
+  align-items: center;
+  gap: 6px 14px;
+  flex-wrap: wrap;
+  margin-top: 12px;
+  font-size: 12.5px;
+  color: var(--sc-muted);
+}
+.sc-when {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.sc-when :is(svg, time) {
+  color: var(--starlight);
+}
+.sc-when time {
+  margin-left: 3px;
+}
+.sc-translation {
+  color: var(--sc-label);
+  padding-right: 14px;
+  border-right: 1px solid var(--sc-edge);
+}
+.sc-editor .sc-error,
+.sc-editor .sc-error svg {
+  color: var(--sc-negative);
+}
+.work-panel .sc-editor .sc-catchup {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  color: var(--sc-label);
+  min-height: 32px;
+  margin-top: 14px;
+}
+.sc-catchup small {
+  margin-inline-start: 8px;
+  color: var(--sc-muted);
+  display: inline-block;
+  font-size: 12px;
+}
+.work-panel .sc-editor .sc-options {
+  border-radius: 12px;
+  background: var(--sc-surface);
+  border: 1px solid var(--sc-edge);
+}
+.work-panel .sc-editor .sc-options > summary {
+  font-weight: 600;
+  padding: 0 15px;
+  border-radius: 11px;
+  min-height: 48px;
+  color: var(--text);
+}
+.sc-editor .sc-options > summary > svg:first-child {
+  color: var(--violet-light);
+}
+.work-panel .sc-editor summary:hover {
+  background: var(--hover);
+}
+.sc-options-body {
+  padding: 15px 0 10px;
+  border-top: 1px solid var(--sc-line);
+  margin-inline: 16px;
+  align-items: start;
+  row-gap: 10px;
+}
+.work-panel .sc-editor .sc-options .sc-field select {
+  background: color-mix(in srgb, var(--sc-ground) 60%, var(--sc-surface));
+  min-height: 36px;
+  font-size: 13px;
+}
+.work-panel .sc-page .sc-resources summary {
+  min-height: 34px;
+  padding-inline: 6px;
+  margin-inline: -6px;
+}
+.work-panel .sc-page .sc-resources p {
+  padding: 5px 0;
+  font-size: 12px;
+}
+.work-panel .sc-page .sc-resources label {
+  gap: 9px;
+  padding-block: 6px;
+}
+.sc-resources input {
+  accent-color: var(--accent-strong);
+  width: 15px;
+  height: 15px;
+  margin: 0;
+  flex: none;
+}
+.work-panel .sc-editor .sc-footer {
+  background: var(--sc-ground);
+  border-top: 1px solid var(--sc-line);
+  padding: 16px 0 20px;
+  margin-top: 4px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+}
+.work-panel .sc-editor .sc-footer > :is(label, div) {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 30px;
+}
+.work-panel .sc-editor .sc-footer > div {
+  margin-left: auto;
+}
+.sc-footer .btn {
+  min-width: 72px;
+}
+@container schedules (max-width: 600px) {
+  .sc-editor .sc-rule:is([data-freq='weekly'], [data-freq='once']) {
+    grid-template-columns: 1fr;
+    gap: 12px;
+  }
+}
+@container schedules (max-width: 530px) {
+  .sc-editor .sc-rule {
+    grid-template-columns: 1fr;
+    gap: 12px;
+  }
+  .sc-translation {
+    border: none;
+    padding: 0;
+  }
+  .sc-week {
+    gap: 3px;
+  }
+  .sc-week > span {
+    width: 17px;
+  }
+}
+@container schedules (max-width: 432px) {
+  .sc-editor .sc-options-body {
+    grid-template-columns: 1fr;
+  }
+  .work-panel .sc-editor {
+    gap: 14px;
+  }
+  .sc-task .sc-task-head {
+    gap: 4px 9px;
+  }
+  .sc-task .sc-avatar {
+    height: 32px;
+    width: 32px;
+    border-radius: 9px;
+  }
+  .sc-avatar svg {
+    width: 20px;
+    height: 20px;
+  }
+  .sc-task .sc-name {
+    padding-top: 2px;
+  }
+  .sc-name h4 {
+    font-size: 14px;
+  }
+  .sc-time-row {
+    margin-block: 14px;
+  }
+  .sc-week {
+    gap: 2px;
+  }
+  .sc-week > span {
+    width: 14px;
+  }
+  .work-panel .sc-page .sc-footer .btn {
+    min-width: 56px;
+    padding-inline: 10px;
+  }
+  .work-panel .sc-page .sc-footer > :is(div, label) {
+    gap: 7px;
+  }
+  .work-panel .sc-page .sc-head h3 {
+    font-size: 17px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sc-page .switch,
+  .sc-page .switch::after {
+    transition: none;
+  }
+}
+@media (forced-colors: active) {
+  .sc-page .sc-week > .sc-day {
+    border-bottom: 3px solid Highlight;
+  }
+  .sc-page .sc-frequency label:has(input:checked) {
+    outline: 1px solid Highlight;
+  }
+  .work-panel .sc-page .switch {
+    appearance: auto;
+    width: 22px;
+  }
+  .work-panel .sc-page .switch::after {
+    display: none;
+  }
+}

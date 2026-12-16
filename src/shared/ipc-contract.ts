@@ -33,6 +33,7 @@ import type {
   QueueOp,
   QueuedPrompt,
   SessionInit,
+  ForkResult,
   SessionSummary
 } from './types'
 
@@ -60,6 +61,7 @@ export type HostBroadcast =
   | { type: 'work-change'; sessionId: string }
   | { type: 'work-title'; sessionId: string; title: string }
   | { type: 'mcp' }
+  | { type: 'extensions-changed' }
   /** Progress of a worktree being created for a new session. */
   | {
       type: 'worktree'
@@ -94,6 +96,7 @@ export type FilePreview =
 
 export type AgyMethod =
   | 'newSession'
+  | 'forkSession'
   | 'loadSession'
   | 'changeConversation'
   | 'listSessions'
@@ -158,6 +161,7 @@ export type AgyMethod =
 
 const METHODS: ReadonlySet<string> = new Set<AgyMethod>([
   'newSession',
+  'forkSession',
   'loadSession',
   'changeConversation',
   'listSessions',
@@ -229,6 +233,7 @@ export function isAgyMethod(x: unknown): x is AgyMethod {
 export interface AgyApi {
   /** `features`: the welcome page's plugin toggles for the new session (feature key → on). */
   newSession(cwd: string, features?: Record<string, boolean>): Promise<SessionInit>
+  forkSession(parent: string, turn: number, name: string): Promise<ForkResult>
   loadSession(id: string, cwd: string): Promise<SessionInit>
   changeConversation(
     sessionId: string,
