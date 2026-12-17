@@ -15,6 +15,8 @@ export default defineConfig({
   },
   preload: {},
   renderer: {
+    // IPv4 loopback: "localhost" binds ::1, which some VPN/firewall software blocks (blank window).
+    server: { host: '127.0.0.1' },
     resolve: {
       alias: {
         '@renderer': resolve('src/renderer/src'),
