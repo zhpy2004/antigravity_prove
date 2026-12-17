@@ -4,6 +4,7 @@
   "description": "Desktop client for the official agy (Google Antigravity CLI)",
   "main": "./out/main/index.js",
   "author": "zhpy2004",
+  "license": "MIT",
   "homepage": "https://github.com/zhpy2004/antigravity_prove",
   "scripts": {
     "format": "prettier --write .",

@@ -91,3 +91,7 @@ If `npm install` fails at the end while compiling `node-pty` (for example, becau
 Built with Electron, React and TypeScript. The app drives `agy` over standard input and output with ACP (Agent Client Protocol).
 
 For more about extensions, see [docs/plugins.md](docs/plugins.md) (in Chinese).
+
+## License
+
+This project is released under the [MIT License](LICENSE).
