@@ -1,0 +1,91 @@
+# Antigravity Desktop
+
+[简体中文](README.md) | **English**
+
+A Windows desktop client for the official `agy` command-line tool (Google Antigravity CLI). Chat, approve actions, review code changes and use a terminal in one window.
+
+> This is an unofficial project and is not affiliated with Google. You need to install the official `agy` yourself and sign in with your own account.
+
+![The workspace: sessions on the left, chat and approvals in the middle, code changes on the right](docs/images/workspace.webp)
+
+## Features
+
+- **Chat**: streaming replies with three views: normal, thinking and verbose. You can keep sending messages while a turn is running; they are queued.
+- **Approvals**: when agy wants to write a file or run a command, you see what it will do first, then allow or reject it.
+- **Code changes**: view diffs, choose the branch to compare with, and isolate a session in a Git worktree.
+- **Workspace tools**: terminal, web preview, file and document preview, plan, background tasks, parallel agents and scheduled tasks, in tabs on the right.
+- **Extensions**: manage skills, MCP servers and agy plugins in Settings.
+- **Usage**: see your quota, the share of each model and daily usage.
+- **Four themes**: Starry night, Dawn, Minimal dark and Minimal light. They can follow the system's light or dark mode.
+- The interface is available in Chinese and English, and the app can keep running in the system tray.
+
+![The four themes](docs/images/themes.webp)
+
+## Requirements
+
+- Windows x64 (macOS and Linux are untested)
+- The official `agy` 1.5.9 or later, located at `%USERPROFILE%\.gemini\bin\agy.exe`
+
+Optional:
+
+- Git: to review code changes and use worktrees
+- [GitHub CLI](https://cli.github.com/): to see pull requests and CI status
+- LibreOffice: to preview Word, Excel and PowerPoint files
+
+## Install
+
+1. Install `agy` by following the [official instructions](https://antigravity.google/docs/cli/install).
+2. In PowerShell, check the copy that the app uses:
+
+   ```powershell
+   & "$env:USERPROFILE\.gemini\bin\agy.exe" --version
+   ```
+
+   If the file is not found, the official script has installed it in another folder. Copy it over:
+
+   ```powershell
+   New-Item -ItemType Directory -Force "$env:USERPROFILE\.gemini\bin" | Out-Null
+   Copy-Item "$env:LOCALAPPDATA\agy\bin\agy.exe" "$env:USERPROFILE\.gemini\bin\agy.exe"
+   ```
+
+3. Download `antigravity-desktop-x.y.z-setup.exe` from [Releases](https://github.com/zhpy2004/antigravity_prove/releases) and run it. The installer is not code-signed, so Windows may say "Windows protected your PC". Compare the SHA-256 with the one on the release page first. If they match, choose **More info → Run anyway**.
+4. Open the app, sign in when asked, choose a project folder and start chatting.
+
+Sending messages uses your account's agy quota. The app does not update itself: download and install new versions from Releases. Your settings are kept.
+
+## Keyboard shortcuts
+
+| Shortcut | Action |
+|---|---|
+| `Ctrl+N` | New session |
+| `Ctrl+K` | Command palette |
+| `Ctrl+B` | Show or hide the sidebar |
+| `Ctrl+O` | Switch the chat view |
+| `Ctrl+,` | Settings |
+| `Esc` | Stop the current turn |
+
+## Privacy
+
+- The app starts the official `agy` on your computer and talks to it. `agy` handles sign-in, and the app does not read its credential files.
+- `agy` sends what you write to Google's services, under their terms.
+- Session labels, settings and usage records are stored on your computer.
+
+## Development
+
+You need Node.js 22.13 or later in the 22.x line, or 24.x.
+
+```powershell
+npm install
+npm run dev
+```
+
+| Command | What it does |
+|---|---|
+| `npm run typecheck` | Check types |
+| `npm run lint` | Lint the code |
+| `npm test` | Run the tests |
+| `npm run build:win` | Build the Windows installer into `dist/` |
+
+Built with Electron, React and TypeScript. The app drives `agy` over standard input and output with ACP (Agent Client Protocol).
+
+For more about extensions, see [docs/plugins.md](docs/plugins.md) (in Chinese).
