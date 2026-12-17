@@ -1,3 +1,4 @@
+import { useLayoutEffect, useRef } from 'react'
 import type { AppSettings, SettingsPatch } from '../../../shared/app-settings'
 import { useI18n } from '../i18n'
 import { switchTheme } from '../theme-switch'
@@ -16,8 +17,13 @@ export function ThemePicker({
   const follow = settings.theme === 'system'
   const { look } = settings.appearance
   const mode = settings.theme === 'system' ? drawn : settings.theme
+  // A choice can be saved a moment after the click, once an earlier one has landed.
+  const now = useRef({ settings, drawn })
+  useLayoutEffect(() => {
+    now.current = { settings, drawn }
+  }, [settings, drawn])
   const pick = (theme: Theme): void =>
-    void switchTheme(theme, () => save(choose(theme, settings, drawn)))
+    void switchTheme(theme, () => save(choose(theme, now.current.settings, now.current.drawn)))
   const setFollow = (on: boolean): void =>
     void (on ? switchTheme({ look }, () => save({ theme: 'system' })) : save({ theme: mode }))
 

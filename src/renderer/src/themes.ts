@@ -37,29 +37,18 @@ export function choose(theme: Theme, settings: AppSettings, drawn: ThemeMode): S
   return { appearance: { look: theme.look }, ...(keep ? {} : { theme: theme.mode }) }
 }
 
-const KEY = 'ui.look'
-
 /**
- * Marks the page with the style in use. The settings file is read after the first paint, so the
- * last style is remembered here to keep a Minimal user from seeing the sky flash at startup.
+ * Marks the page with the style in use. The settings arrive after the first paint, so the main
+ * process names the saved style in the address, to keep a Minimal user from seeing the sky flash.
  */
 export function useLook(saved: Look | undefined): Look {
-  const [remembered] = useState<Look>(() => {
-    try {
-      return LOOKS.find((l) => l === localStorage.getItem(KEY)) ?? 'sky'
-    } catch {
-      return 'sky'
-    }
+  const [opened] = useState<Look>(() => {
+    const named = new URLSearchParams(location.search).get('look')
+    return LOOKS.find((l) => l === named) ?? 'sky'
   })
-  const look = saved ?? remembered
+  const look = saved ?? opened
   useLayoutEffect(() => {
     document.documentElement.dataset.look = look
-    if (!saved) return
-    try {
-      localStorage.setItem(KEY, saved)
-    } catch {
-      /* only the first paint of the next start depends on it */
-    }
-  }, [look, saved])
+  }, [look])
   return look
 }

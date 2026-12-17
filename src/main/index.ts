@@ -149,6 +149,7 @@ let ownSessions: OwnSessions | null = null
 let sessionConfig: SessionConfigStore | null = null
 /** Preferences, agy's read-only commands, agent info (see host-services.ts). */
 let host: HostServices | null = null
+let appSettings: AppSettingsStore | null = null
 let usageLog: UsageLog | null = null
 let git: GitService | null = null
 let worktrees: WorktreeService | null = null
@@ -342,14 +343,13 @@ async function doRestart(): Promise<void> {
   await startAgent()
 }
 
-async function boot(): Promise<void> {
+async function boot(settings: AppSettingsStore): Promise<void> {
   const found = await locateAgy() // never PATH; throws with path + versions
   agyPath = found.path
   agyHome = join(app.getPath('userData'), 'agy-home')
   mkdirSync(agyHome, { recursive: true })
   ownSessions = new OwnSessions(join(app.getPath('userData'), 'own-sessions.json'))
   sessionConfig = new SessionConfigStore(join(app.getPath('userData'), 'session-config.json'))
-  const settings = new AppSettingsStore(join(app.getPath('userData'), 'app-settings.json'))
   usageLog = new UsageLog(join(app.getPath('userData'), 'usage-log.jsonl'))
   try {
     ownSessions.adopt([...usageLog.sessionIds(), ...sessionConfig.ids()])
@@ -357,7 +357,6 @@ async function boot(): Promise<void> {
     /* only affects which older sessions the sidebar lists */
   }
   const usageSnapshots = new UsageSnapshots(join(app.getPath('userData'), 'usage-snapshots.jsonl'))
-  nativeTheme.themeSource = settings.get().theme
   const cli = new AgyCli({ agyPath: found.path, cwd: agyHome })
   host = new HostServices({
     settings,
@@ -386,7 +385,6 @@ async function boot(): Promise<void> {
       mainWindow.focus()
     }
   })
-  syncWindowColors() // the window opened before the settings were read
   extensions = new Extensions({
     agy: found.path,
     home: app.getPath('home'),
@@ -882,8 +880,10 @@ async function dispatch(method: string, args: unknown[]): Promise<unknown> {
   return result
 }
 
+const savedLook = (): Look => appSettings?.get().appearance.look ?? 'sky'
+
 function currentColors(): WindowColors {
-  return windowColors(host?.getSettings().appearance.look ?? 'sky', nativeTheme.shouldUseDarkColors)
+  return windowColors(savedLook(), nativeTheme.shouldUseDarkColors)
 }
 
 /** Caption-button colours that match the renderer's title bar. */
@@ -900,14 +900,14 @@ function titleBarColors(): { color: string; symbolColor: string; height: number 
 const SYMBOLS_FLIP_MS = 850
 /** Long enough for a change that is turned back near its end. */
 const CHANGE_OVER_MS = 3400
-let change: { flipAt: number; endAt: number } | undefined
+let change: { flipAt: number; endAt: number; back: boolean } | undefined
 let captionTimer: ReturnType<typeof setTimeout> | undefined
 let painted: { look: Look; symbol: string } | undefined
 
 function paintCaption(): void {
   clearTimeout(captionTimer)
   if (!mainWindow || mainWindow.isDestroyed()) return
-  const look = host?.getSettings().appearance.look ?? 'sky'
+  const look = savedLook()
   const solid = titleBarColors()
   const now = Date.now()
   if (look !== 'sky' || painted?.look !== 'sky' || (change && now >= change.endAt))
@@ -935,13 +935,16 @@ function syncWindowColors(): void {
 function applyTheme(theme: AppSettings['theme']): void {
   const now = Date.now()
   // A second choice this soon is most likely a change turned back, which is saved at its end.
-  const flip = change && now < change.endAt ? 0 : SYMBOLS_FLIP_MS
+  const back = !!change && now < change.endAt && !change.back
   const still = systemPreferences.getAnimationSettings().prefersReducedMotion
-  change = still ? undefined : { flipAt: now + flip, endAt: now + CHANGE_OVER_MS }
+  change = still
+    ? undefined
+    : { flipAt: now + (back ? 0 : SYMBOLS_FLIP_MS), endAt: now + CHANGE_OVER_MS, back }
   nativeTheme.themeSource = theme
 }
 
 function createWindow(): void {
+  painted = { look: savedLook(), symbol: currentColors().symbol }
   mainWindow = new BrowserWindow({
     // Custom title bar (rendered by the app); Windows still draws min/max/close on the right.
     titleBarStyle: 'hidden',
@@ -1026,10 +1029,13 @@ function createWindow(): void {
     return { action: 'deny' }
   })
 
+  const look = savedLook() // for the first paint, before the page has the settings
   if (is.dev && process.env['ELECTRON_RENDERER_URL']) {
-    mainWindow.loadURL(process.env['ELECTRON_RENDERER_URL'])
+    const url = new URL(process.env['ELECTRON_RENDERER_URL'])
+    url.searchParams.set('look', look)
+    mainWindow.loadURL(url.href)
   } else {
-    mainWindow.loadFile(join(__dirname, '../renderer/index.html'))
+    mainWindow.loadFile(join(__dirname, '../renderer/index.html'), { query: { look } })
   }
 }
 
@@ -1079,8 +1085,12 @@ app.whenReady().then(async () => {
     return dispatch(method, args)
   })
 
+  // Before the window, so that its first frame already has the saved theme.
+  const settings = new AppSettingsStore(join(app.getPath('userData'), 'app-settings.json'))
+  appSettings = settings
+  nativeTheme.themeSource = settings.get().theme
   createWindow()
-  agentReady = boot()
+  agentReady = boot(settings)
   try {
     await agentReady
     syncTray()
