@@ -6,12 +6,12 @@ A Windows desktop client for the official `agy` command-line tool (Google Antigr
 
 > This is an unofficial project and is not affiliated with Google. You need to install the official `agy` yourself and sign in with your own account.
 
-![The workspace: sessions on the left, chat and approvals in the middle, code changes on the right](docs/images/workspace.webp)
+![The workspace: sessions on the left, chat and approvals in the middle, code changes on the right](docs/images/workspace.en.webp)
 
 ## Features
 
 - **Chat**: streaming replies with three views: normal, thinking and verbose. You can keep sending messages while a turn is running; they are queued.
-- **Approvals**: when agy wants to write a file or run a command, you see what it will do first, then allow or reject it.
+- **Approvals**: when agy asks for permission, you see what it wants to do, then allow or reject it. What it asks about depends on the [permission mode](#permission-modes).
 - **Code changes**: view diffs, choose the branch to compare with, and isolate a session in a Git worktree.
 - **Workspace tools**: terminal, web preview, file and document preview, plan, background tasks, parallel agents and scheduled tasks, in tabs on the right.
 - **Extensions**: manage skills, MCP servers and agy plugins in Settings.
@@ -19,7 +19,7 @@ A Windows desktop client for the official `agy` command-line tool (Google Antigr
 - **Four themes**: Starry night, Dawn, Minimal dark and Minimal light. They can follow the system's light or dark mode.
 - The interface is available in Chinese and English, and the app can keep running in the system tray.
 
-![The four themes](docs/images/themes.webp)
+![The four themes](docs/images/themes.en.webp)
 
 ## Requirements
 
@@ -34,24 +34,41 @@ Optional:
 
 ## Install
 
-1. Install `agy` by following the [official instructions](https://antigravity.google/docs/cli/install).
+1. Install `agy` by following the [official instructions](https://antigravity.google/docs/getting-started/?tab=cli).
 2. In PowerShell, check the copy that the app uses:
 
    ```powershell
    & "$env:USERPROFILE\.gemini\bin\agy.exe" --version
    ```
 
-   If the file is not found, the official script has installed it in another folder. Copy it over:
+   If the file is missing, copy it from the official script's default installation folder and check that the version is 1.5.9 or later:
 
    ```powershell
    New-Item -ItemType Directory -Force "$env:USERPROFILE\.gemini\bin" | Out-Null
    Copy-Item "$env:LOCALAPPDATA\agy\bin\agy.exe" "$env:USERPROFILE\.gemini\bin\agy.exe"
+   & "$env:USERPROFILE\.gemini\bin\agy.exe" --version
    ```
 
 3. Download `antigravity-desktop-x.y.z-setup.exe` from [Releases](https://github.com/zhpy2004/antigravity_prove/releases) and run it. The installer is not code-signed, so Windows may say "Windows protected your PC". Compare the SHA-256 with the one on the release page first. If they match, choose **More info → Run anyway**.
 4. Open the app, sign in when asked, choose a project folder and start chatting.
 
 Sending messages uses your account's agy quota. The app does not update itself: download and install new versions from Releases. Your settings are kept.
+
+## Permission modes
+
+Switch modes below the message box. Each session has its own setting.
+
+| Mode | When you are asked |
+|---|---|
+| Default | Before file edits and commands, following your `agy` permission settings |
+| Accept edits | Edits inside the project folder usually proceed automatically. Sensitive paths may still require approval |
+| Auto | `agy` decides which edits and commands can proceed automatically. Existing permissions can let even risky actions proceed without another prompt |
+| Plan | `agy` plans carefully before it carries out a task |
+| Full access | Permission requests from `agy` are allowed automatically, including deleting files and running any command. Use it only in folders you trust that are under Git |
+
+Some of the app's own tools, such as updating the plan or asking you a question, never need approval.
+
+**Allow for this session** remembers your approval by tool name. For commands, the app also matches the first word and ignores the remaining arguments. For example, approving `git fetch` may also allow `git push` in the same session. Choose **Allow once** to approve only the current request. The app does not reuse session approvals for external MCP tools or requests it identifies as touching sensitive paths such as `.env`.
 
 ## Keyboard shortcuts
 
@@ -69,17 +86,16 @@ Sending messages uses your account's agy quota. The app does not update itself: 
 - The app starts the official `agy` on your computer and talks to it. `agy` handles sign-in, and the app does not read its credential files.
 - `agy` sends what you write to Google's services, under their terms.
 - Session labels, settings and usage records are stored on your computer.
+- Connecting to or testing a local MCP server can start the configured program before any tool approval. When you call a remote MCP tool, the server receives the tool arguments. Enable only servers you trust. See [MCP setup](docs/plugins.md).
 
 ## Development
 
 You need Node.js 22.13 or later in the 22.x line, or 24.x.
 
 ```powershell
-npm install
+npm ci
 npm run dev
 ```
-
-If `npm install` fails at the end while compiling `node-pty` (for example, because the Spectre libraries are missing), you can ignore it: the dependencies are already installed, and `node-pty` comes with prebuilt files.
 
 | Command | What it does |
 |---|---|
