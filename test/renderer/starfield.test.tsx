@@ -31,13 +31,13 @@ test('the starfield is static and hidden from assistive tech', () => {
   expect(container.querySelectorAll('animate, animateTransform')).toHaveLength(0)
 })
 
-test('the starfield switch hides it', async () => {
+test('the starfield belongs to the sky themes', async () => {
   const api = fakeApi()
   const { container } = render(<App api={api} />)
-  expect(await screen.findByRole('button', { name: 'Settings' })).toBeInTheDocument()
+  await userEvent.click(await screen.findByRole('button', { name: 'Settings' }))
   expect(container.querySelector('svg.starfield')).not.toBeNull()
-  await userEvent.click(screen.getByRole('button', { name: 'Settings' }))
-  await userEvent.click(screen.getByRole('switch', { name: /Starfield background/ }))
-  expect(api.updateSettings).toHaveBeenCalledWith({ appearance: { starfield: false } })
+  await userEvent.click(screen.getByRole('radio', { name: 'Minimal light' }))
   expect(container.querySelector('svg.starfield')).toBeNull()
+  await userEvent.click(screen.getByRole('radio', { name: 'Dawn' }))
+  expect(container.querySelector('svg.starfield')).not.toBeNull()
 })

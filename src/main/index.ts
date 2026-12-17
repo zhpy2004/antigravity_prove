@@ -17,6 +17,7 @@ import {
   nativeImage,
   nativeTheme,
   safeStorage,
+  systemPreferences,
   Notification,
   Tray
 } from 'electron'
@@ -24,6 +25,7 @@ import { join } from 'path'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import icon from '../../resources/icon.png?asset'
 import { locateAgy, MIN_AGY_VERSION, defaultAgyPath } from './agy/locate'
+import { windowColors, type WindowColors } from './window-colors'
 import { AcpClient } from './agy/acp-client'
 import { HostBridgeServer } from './bridge/bridge-server'
 import { PromptQueue } from './queue'
@@ -40,6 +42,7 @@ import { SessionArchive, isArchiveMethod } from './session-archive'
 import { SessionConfigStore } from './session-config'
 import { AgyCli } from './agy/agy-cli'
 import { AppSettingsStore } from './app-settings'
+import type { AppSettings, Look } from '../shared/app-settings'
 import { HostServices, isHostMethod } from './host-services'
 import { GitService, isGitMethod } from './git/git-service'
 import { WorktreeStore } from './git/worktree'
@@ -361,9 +364,12 @@ async function boot(): Promise<void> {
     cli,
     broadcast: (e) => {
       if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(IPC.host, e)
-      if (e.type === 'settings') syncTray()
+      if (e.type === 'settings') {
+        syncTray()
+        syncWindowColors()
+      }
     },
-    applyTheme: (theme) => (nativeTheme.themeSource = theme),
+    applyTheme,
     usageLog,
     usageSnapshots,
     acp: () => acp,
@@ -380,6 +386,7 @@ async function boot(): Promise<void> {
       mainWindow.focus()
     }
   })
+  syncWindowColors() // the window opened before the settings were read
   extensions = new Extensions({
     agy: found.path,
     home: app.getPath('home'),
@@ -875,14 +882,63 @@ async function dispatch(method: string, args: unknown[]): Promise<unknown> {
   return result
 }
 
-/** Caption-button colours that match the renderer's title bar (see styles.css --sidebar). */
+function currentColors(): WindowColors {
+  return windowColors(host?.getSettings().appearance.look ?? 'sky', nativeTheme.shouldUseDarkColors)
+}
+
+/** Caption-button colours that match the renderer's title bar. */
 function titleBarColors(): { color: string; symbolColor: string; height: number } {
-  const dark = nativeTheme.shouldUseDarkColors
-  return {
-    color: dark ? '#1f1e1d' : '#f0eee6',
-    symbolColor: dark ? '#a3a19a' : '#6b6a65',
-    height: 40
+  const { titleBar, symbol } = currentColors()
+  return { color: titleBar, symbolColor: symbol, height: 40 }
+}
+
+/**
+ * The page's 1.6 s change between Starry night and Dawn (theme-switch.ts). Meanwhile the bar
+ * behind the caption buttons is see-through, so it changes with the page, and the symbols flip
+ * half-way. It is solid otherwise: a see-through bar now and then draws a frame without symbols.
+ */
+const SYMBOLS_FLIP_MS = 850
+/** Long enough for a change that is turned back near its end. */
+const CHANGE_OVER_MS = 3400
+let change: { flipAt: number; endAt: number } | undefined
+let captionTimer: ReturnType<typeof setTimeout> | undefined
+let painted: { look: Look; symbol: string } | undefined
+
+function paintCaption(): void {
+  clearTimeout(captionTimer)
+  if (!mainWindow || mainWindow.isDestroyed()) return
+  const look = host?.getSettings().appearance.look ?? 'sky'
+  const solid = titleBarColors()
+  const now = Date.now()
+  if (look !== 'sky' || painted?.look !== 'sky' || (change && now >= change.endAt))
+    change = undefined
+  if (!change) {
+    mainWindow.setTitleBarOverlay(solid)
+    painted = { look, symbol: solid.symbolColor }
+    return
   }
+  const flipped = now >= change.flipAt
+  if (flipped) painted = { look, symbol: solid.symbolColor }
+  const symbolColor = painted?.symbol ?? solid.symbolColor
+  mainWindow.setTitleBarOverlay({ ...solid, color: '#00000000', symbolColor })
+  captionTimer = setTimeout(paintCaption, (flipped ? change.endAt : change.flipAt) - now)
+}
+
+/** Repaint what Windows draws itself after a theme or style change. */
+function syncWindowColors(): void {
+  if (!mainWindow || mainWindow.isDestroyed()) return
+  mainWindow.setBackgroundColor(currentColors().background)
+  paintCaption()
+}
+
+/** A light/dark choice made in the app, which the page plays as a slow change. */
+function applyTheme(theme: AppSettings['theme']): void {
+  const now = Date.now()
+  // A second choice this soon is most likely a change turned back, which is saved at its end.
+  const flip = change && now < change.endAt ? 0 : SYMBOLS_FLIP_MS
+  const still = systemPreferences.getAnimationSettings().prefersReducedMotion
+  change = still ? undefined : { flipAt: now + flip, endAt: now + CHANGE_OVER_MS }
+  nativeTheme.themeSource = theme
 }
 
 function createWindow(): void {
@@ -890,7 +946,7 @@ function createWindow(): void {
     // Custom title bar (rendered by the app); Windows still draws min/max/close on the right.
     titleBarStyle: 'hidden',
     titleBarOverlay: titleBarColors(),
-    backgroundColor: nativeTheme.shouldUseDarkColors ? '#262624' : '#faf9f5',
+    backgroundColor: currentColors().background,
     width: 1280,
     height: 820,
     minWidth: 900,
@@ -932,11 +988,10 @@ function createWindow(): void {
   })
   // Windows logoff / shutdown: a window that refuses to close would block it.
   mainWindow.on('session-end', () => (quitting = true))
-  const onTheme = (): void => mainWindow?.setTitleBarOverlay(titleBarColors())
-  nativeTheme.on('updated', onTheme)
+  nativeTheme.on('updated', syncWindowColors)
   mainWindow.on('closed', () => {
     devWorkspace.dispose()
-    nativeTheme.off('updated', onTheme)
+    nativeTheme.off('updated', syncWindowColors)
   })
   if (is.dev) {
     // Dev diagnostic: confirms the sandboxed preload exposed the API to the page.

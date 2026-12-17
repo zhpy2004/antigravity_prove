@@ -59,7 +59,7 @@ test('general preferences save through updateSettings', async () => {
   const api = fakeApi()
   render(<App api={api} />)
   await userEvent.click(screen.getByRole('button', { name: 'Settings' }))
-  await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Theme' }), 'dark')
+  await userEvent.click(screen.getByRole('switch', { name: 'Match system light and dark' }))
   expect(api.updateSettings).toHaveBeenCalledWith({ theme: 'dark' })
   await userEvent.selectOptions(
     screen.getByRole('combobox', { name: 'Default transcript view' }),

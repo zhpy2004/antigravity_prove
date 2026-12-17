@@ -5,6 +5,13 @@ import type { Tier } from './types'
 export type PetCoat = 'purple' | 'black'
 export const PET_COATS: readonly PetCoat[] = ['purple', 'black']
 
+/**
+ * The style half of a theme; `theme` is the light/dark half. 'sky' is Starry night (dark) and
+ * Dawn (light), 'plain' is Minimal dark and Minimal light.
+ */
+export type Look = 'sky' | 'plain'
+export const LOOKS: readonly Look[] = ['sky', 'plain']
+
 /** The app's own preferences (userData/app-settings.json). Not agy's settings. */
 export interface AppSettings {
   lang: 'system' | 'zh' | 'en'
@@ -30,8 +37,8 @@ export interface AppSettings {
   }
   /** Closing the window keeps the app (and its sessions) running in the system tray. */
   closeToTray: boolean
-  /** Looks: the static starfield behind the stage, and the desk pet. */
-  appearance: { starfield: boolean; pet: boolean; petCoat: PetCoat }
+  /** Looks: the theme's style, and the desk pet. */
+  appearance: { look: Look; pet: boolean; petCoat: PetCoat }
   /** Plugin master switches; a plugin that is not listed is on. */
   plugins: Record<string, { enabled: boolean }>
   /** Last tier agy reported, for the account page before any session is open. */
@@ -49,7 +56,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   diff: { layout: 'unified', hideWhitespace: false, wordHighlight: true, paneWidth: 560 },
   git: { branchPrefix: 'agy', worktreeRoot: null, worktreeByRepo: {} },
   closeToTray: true,
-  appearance: { starfield: true, pet: true, petCoat: 'purple' },
+  appearance: { look: 'sky', pet: true, petCoat: 'purple' },
   plugins: {}
 }
 
@@ -128,7 +135,8 @@ export function normalizeSettings(raw: unknown): AppSettings {
     },
     closeToTray: bool(r.closeToTray, d.closeToTray),
     appearance: {
-      starfield: bool(ap.starfield, d.appearance.starfield),
+      // Before there were styles, switching the starfield off was how to get a plain background.
+      look: oneOf(ap.look, LOOKS, ap.starfield === false ? 'plain' : d.appearance.look),
       pet: bool(ap.pet, d.appearance.pet),
       petCoat: oneOf(ap.petCoat, PET_COATS, d.appearance.petCoat)
     },

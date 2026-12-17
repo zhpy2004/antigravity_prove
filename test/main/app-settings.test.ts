@@ -17,7 +17,7 @@ test('a missing file gives the defaults', () => {
     diff: { layout: 'unified', hideWhitespace: false, wordHighlight: true, paneWidth: 560 },
     git: { branchPrefix: 'agy', worktreeRoot: null, worktreeByRepo: {} },
     closeToTray: true,
-    appearance: { starfield: true, pet: true, petCoat: 'purple' },
+    appearance: { look: 'sky', pet: true, petCoat: 'purple' },
     plugins: {}
   })
 })
@@ -59,19 +59,27 @@ test('closeToTray defaults on, falls back when not a boolean, and can be switche
 
 test('appearance defaults, falls back per field and merges shallowly', () => {
   expect(normalizeSettings({}).appearance).toEqual({
-    starfield: true,
+    look: 'sky',
     pet: true,
     petCoat: 'purple'
   })
   expect(normalizeSettings({ appearance: { petCoat: 'black' } }).appearance.petCoat).toBe('black')
   expect(normalizeSettings({ appearance: { petCoat: 'orange' } }).appearance.petCoat).toBe('purple')
-  expect(normalizeSettings({ appearance: { starfield: 'x' } }).appearance).toEqual({
-    starfield: true,
+  expect(normalizeSettings({ appearance: { look: 'x' } }).appearance).toEqual({
+    look: 'sky',
     pet: true,
     petCoat: 'purple'
   })
-  const merged = mergeSettings(DEFAULT_SETTINGS, { appearance: { starfield: false } })
-  expect(merged.appearance).toEqual({ starfield: false, pet: true, petCoat: 'purple' })
+  const merged = mergeSettings(DEFAULT_SETTINGS, { appearance: { look: 'plain' } })
+  expect(merged.appearance).toEqual({ look: 'plain', pet: true, petCoat: 'purple' })
+})
+
+test('a starfield switched off before styles existed becomes the plain style', () => {
+  expect(normalizeSettings({ appearance: { starfield: false } }).appearance.look).toBe('plain')
+  expect(normalizeSettings({ appearance: { starfield: true } }).appearance.look).toBe('sky')
+  expect(normalizeSettings({ appearance: { starfield: false, look: 'sky' } }).appearance.look).toBe(
+    'sky'
+  )
 })
 
 test('patch merges nested groups field by field and survives a reopen', () => {

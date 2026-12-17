@@ -5,6 +5,7 @@ import type { AgyApi } from '../../../shared/ipc-contract'
 import { useI18n, type MessageKey } from '../i18n'
 import { PET_COATS, petPixels } from '../pet'
 import { GitSection } from './GitSection'
+import { ThemePicker } from './ThemePicker'
 
 function Select<T extends string>({
   label,
@@ -72,16 +73,7 @@ export function GeneralSection({
         ]}
         onChange={(lang) => save({ lang })}
       />
-      <Select
-        label={t('theme')}
-        value={settings.theme}
-        options={[
-          { value: 'system', label: t('followSystem') },
-          { value: 'light', label: t('themeLight') },
-          { value: 'dark', label: t('themeDark') }
-        ]}
-        onChange={(theme) => save({ theme })}
-      />
+      <ThemePicker settings={settings} save={updateSettings} />
       <Select
         label={t('defaultView')}
         value={settings.defaultView}
@@ -141,17 +133,6 @@ export function GeneralSection({
       </label>
 
       <h3>{t('appearance')}</h3>
-      <label className="settings-row toggle-row">
-        <span>{t('starfield')}</span>
-        <input
-          type="checkbox"
-          role="switch"
-          className="switch"
-          checked={settings.appearance.starfield}
-          onChange={(e) => save({ appearance: { starfield: e.target.checked } })}
-        />
-      </label>
-      <p className="settings-note">{t('starfieldLightNote')}</p>
       <label className="settings-row toggle-row">
         <span>{t('pet')}</span>
         <input

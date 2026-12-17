@@ -1,0 +1,402 @@
+/* The four themes. Light/dark comes from prefers-color-scheme (Electron nativeTheme), the style
+   from data-look on <html>: sky = Starry night / Dawn, plain = Minimal dark / Minimal light.
+   Starry night is the base palette in styles.css and visual.css; this file holds the others.
+   Contrast is checked by test/renderer/theme-contrast.test.ts. */
+
+/* ---------- Dawn: the same sky as the light comes up ---------- */
+@media (prefers-color-scheme: light) {
+  html[data-visual='on'][data-look='sky'] {
+    --bg: #f3effa;
+    --bg-2: #e9e3f6;
+    --sidebar: rgba(255, 255, 255, 0.34);
+    --surface: rgba(255, 255, 255, 0.55);
+    --surface-2: rgba(86, 62, 160, 0.07);
+    --hover: rgba(86, 62, 160, 0.08);
+    --border: rgba(96, 72, 150, 0.16);
+    --border-strong: rgba(96, 72, 150, 0.3);
+    --text: #231d45;
+    --muted: #4a436d;
+    --faint: #554e76;
+    --accent: #5b45c9;
+    --accent-strong: #5b45c9;
+    --accent-soft: rgba(91, 69, 201, 0.13);
+    --danger: #b8323f;
+    --ok: #17734b;
+    --warn: #8a5a0c;
+    --plan: #335fa8;
+    --glow: rgba(214, 104, 130, 0.28);
+    --night: #dfe0f8;
+    --night-panel: #fffdfd;
+    --night-header: #eceeff;
+    --starlight: #3f63cf;
+    --violet-light: #c9506f;
+    --orbit-line: #cbc3e2;
+    --bloom: rgba(112, 84, 206, 0.17);
+    --sky-glass: rgba(255, 253, 253, 0.93);
+    --sky-wash: linear-gradient(112deg, #eff1ff, #fffaf8 62%, #fff3ee);
+    --ion-band: linear-gradient(105deg, #3f63cf, #8a4fc0 55%, #c9506f);
+    --study-card: #fffdfd;
+    --study-popup: rgba(255, 252, 253, 0.97);
+    --study-input: #fffdfd;
+    --study-input-base: #fbf3f6;
+    --study-hairline: rgba(255, 255, 255, 0.95);
+    --study-shadow: rgba(106, 62, 110, 0.22);
+    --study-cool: rgba(104, 142, 220, 0.28);
+    --study-warm: rgba(236, 140, 130, 0.3);
+  }
+  html[data-visual='on'][data-look='sky'] .app {
+    background: linear-gradient(
+      176deg,
+      #c6d5fb 0%,
+      #d8d9fa 22%,
+      #ebdff5 45%,
+      #fbe3e6 68%,
+      #ffe4d0 88%,
+      #ffddb8 100%
+    );
+  }
+  html[data-visual='on'][data-look='sky'] .app:has(> .starfield)::before {
+    background:
+      radial-gradient(ellipse 46% 40% at 79% 106%, #ffb067c9, #ffb98552 48%, transparent 74%),
+      radial-gradient(ellipse 60% 34% at 22% 104%, #ffa9b88a, transparent 72%),
+      radial-gradient(ellipse 52% 46% at 8% 0%, #a9c3ff8f, transparent 72%);
+  }
+  /* cirrus: one still image, never animated */
+  html[data-visual='on'][data-look='sky'] .app:has(> .starfield)::after {
+    content: '';
+    position: fixed;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    background: url('./cirrus.svg') center / 100% 100% no-repeat;
+    mask-image: linear-gradient(180deg, transparent 2%, #000 22%, #000 62%, #0006 100%);
+  }
+  /* the stars of Starry night, in the same places, going out */
+  html[data-visual='on'][data-look='sky'] .starfield {
+    display: block;
+    mask-image: linear-gradient(180deg, #000 0%, #0008 18%, transparent 38%);
+  }
+  html[data-visual='on'][data-look='sky'] .starfield :is(path, circle),
+  html[data-visual='on'][data-look='sky'] .starfield > circle:nth-child(n) {
+    fill: #fff;
+  }
+  html[data-visual='on'][data-look='sky'] .titlebar {
+    background: rgba(255, 255, 255, 0.28);
+    border-bottom-color: rgba(96, 72, 150, 0.1);
+  }
+  html[data-visual='on'][data-look='sky'] .usage-overview {
+    box-shadow:
+      inset 0 1px #fff,
+      0 18px 44px -26px rgba(150, 80, 110, 0.5);
+  }
+  html[data-visual='on'][data-look='sky'] .usage-overview::before {
+    background: radial-gradient(ellipse at 96% 100%, #ffc9a442, transparent 52%);
+  }
+  html[data-visual='on'][data-look='sky'] .composer:not(:focus-within) {
+    box-shadow:
+      inset 0 1px #fff,
+      0 12px 32px -16px rgba(160, 80, 100, 0.45);
+  }
+  html[data-visual='on'][data-look='sky'] :is(.sidebar-item.active, .sidebar-settings.on) {
+    background: rgba(255, 255, 255, 0.66);
+    box-shadow: inset 2px 0 var(--accent);
+  }
+  /* a solid bar would cut across the sky */
+  html[data-visual='on'][data-look='sky'] .settings-panel .settings-section > h3 {
+    background: none;
+    backdrop-filter: blur(14px);
+  }
+}
+
+/* ---------- Minimal: no sky, glow or gradient; order comes from tone and hairlines ---------- */
+html[data-visual='on'][data-look='plain'] {
+  --bg: #1c1c1e;
+  --bg-2: #242427;
+  --sidebar: #171719;
+  --surface: #232326;
+  --surface-2: #2b2b2f;
+  --hover: #2a2a2e;
+  --border: #313136;
+  --border-strong: #45454c;
+  --text: #ededf0;
+  --muted: #a9a9b1;
+  --faint: #96969f;
+  --accent: #a99df2;
+  --accent-strong: #6a5acb;
+  --accent-soft: rgba(169, 157, 242, 0.15);
+  --pet-rim: #96969f;
+  --danger: #f47c7c;
+  --ok: #56c596;
+  --warn: #e3b45c;
+  --plan: #8ab0e0;
+  --panel-solid: #242427;
+
+  --night: var(--bg);
+  --night-panel: var(--panel-solid);
+  --night-header: var(--panel-solid);
+  --starlight: var(--accent);
+  --violet-light: var(--accent);
+  --orbit-line: var(--border);
+  --sky-glass: var(--panel-solid);
+  --sky-wash: var(--panel-solid);
+  --ion-band: linear-gradient(var(--accent), var(--accent));
+  --bloom: var(--accent-soft);
+  --glow: transparent;
+  --nebula: none;
+  --edge-glow: none;
+  --shadow: 0 8px 24px rgba(0, 0, 0, 0.16);
+  --sidebar-grad: var(--sidebar);
+  --rail-grad: var(--bg);
+  --study-card: var(--panel-solid);
+  --study-popup: var(--panel-solid);
+  --study-input: var(--panel-solid);
+  --study-input-base: var(--panel-solid);
+  --study-hairline: transparent;
+  --study-shadow: rgba(0, 0, 0, 0.14);
+  --study-rim: var(--accent);
+  --study-cool: transparent;
+  --study-warm: transparent;
+  --study-ledge: var(--panel-solid);
+  --study-selection: var(--surface-2);
+  --study-recess: 0 0 transparent;
+  --study-edge: none;
+}
+@media (prefers-color-scheme: light) {
+  html[data-visual='on'][data-look='plain'] {
+    --bg: #ffffff;
+    --bg-2: #f6f6f7;
+    --sidebar: #f5f5f6;
+    --surface: #ffffff;
+    --surface-2: #efeff1;
+    --hover: #ececef;
+    --border: #e3e3e7;
+    --border-strong: #c9c9d0;
+    --text: #1d1d20;
+    --muted: #585860;
+    --faint: #696972;
+    --accent: #5546c2;
+    --accent-strong: #5546c2;
+    --accent-soft: rgba(85, 70, 194, 0.1);
+    --pet-rim: transparent;
+    --danger: #b8323f;
+    --ok: #17734b;
+    --warn: #8a5a0c;
+    --plan: #335fa8;
+    --panel-solid: #ffffff;
+  }
+}
+html[data-visual='on'][data-look='plain'] :is(.app, .settings, .tools-content) {
+  background: var(--bg);
+}
+html[data-visual='on'][data-look='plain'] :is(.usage-overview, .composer:focus-within)::before {
+  content: none;
+}
+html[data-visual='on'][data-look='plain'] .workspace > .sidebar {
+  background: var(--sidebar);
+  border-inline-end-color: var(--border);
+}
+html[data-visual='on'][data-look='plain'] .ov-big {
+  background: none;
+  -webkit-text-fill-color: var(--text);
+}
+html[data-visual='on'][data-look='plain'] :is(.usage-overview, .usage-overview:hover) {
+  background: var(--panel-solid);
+  box-shadow: none;
+  border-radius: 14px;
+}
+html[data-visual='on'][data-look='plain'] .msg.user {
+  background: var(--surface-2);
+  border-color: transparent;
+}
+html[data-visual='on'][data-look='plain'] .composer {
+  background: var(--panel-solid);
+  border-color: var(--border-strong);
+  box-shadow: none;
+}
+html[data-visual='on'][data-look='plain'] .composer:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+  animation: none;
+}
+html[data-visual='on'][data-look='plain']
+  :is(.rail-card, .plan-box, .btn.primary, .send-button, .current .step-mark::after) {
+  box-shadow: none;
+}
+html[data-visual='on'][data-look='plain']
+  :is(.sidebar-item.active, .sidebar-settings.on, .settings-nav button.on) {
+  background: var(--surface-2);
+  box-shadow: none;
+}
+html[data-visual='on'][data-look='plain'] .settings-panel .settings-section > h3 {
+  background: var(--bg);
+}
+html[data-visual='on'][data-look='plain'] .pet-purple svg {
+  filter: none;
+}
+
+/* ---------- Changing theme (theme-switch.ts) ---------- */
+::view-transition {
+  pointer-events: none;
+}
+html[data-theme-switch='fade']::view-transition-old(root),
+html[data-theme-switch='fade']::view-transition-new(root) {
+  animation-duration: 220ms;
+}
+/* Night and day: sky, panels and text change together, with no direction. Half-way the dark
+   picture glows blue-violet and the light one deepens, so they meet in colour, not in grey. */
+html:is([data-theme-switch='day'], [data-theme-switch='night']) {
+  --night-glow: brightness(3.4) saturate(1.5);
+  --day-deep: brightness(0.62) saturate(3.2) hue-rotate(-8deg);
+}
+html[data-theme-switch='day'] {
+  --theme-out: var(--night-glow);
+  --theme-in: var(--day-deep);
+}
+html[data-theme-switch='night'] {
+  --theme-out: var(--day-deep);
+  --theme-in: var(--night-glow);
+}
+html:is([data-theme-switch='day'], [data-theme-switch='night'])::view-transition-old(root) {
+  animation: theme-out 1600ms cubic-bezier(0.45, 0, 0.55, 1) both;
+}
+html:is([data-theme-switch='day'], [data-theme-switch='night'])::view-transition-new(root) {
+  animation: theme-in 1600ms cubic-bezier(0.45, 0, 0.55, 1) both;
+}
+@keyframes theme-out {
+  to {
+    opacity: 0;
+    filter: var(--theme-out);
+  }
+}
+@keyframes theme-in {
+  from {
+    opacity: 0;
+    filter: var(--theme-in);
+  }
+}
+
+/* ---------- Theme pictures in Settings ---------- */
+.theme-pick {
+  container-type: inline-size;
+  padding-block: 10px 4px;
+}
+.theme-cards {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  margin-block: 10px;
+}
+@container (max-width: 560px) {
+  .theme-cards {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+.theme-card {
+  position: relative;
+  cursor: pointer;
+}
+.theme-card input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+.theme-shot {
+  display: block;
+  position: relative;
+  aspect-ratio: 16 / 10;
+  overflow: hidden;
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+}
+.theme-card input:checked + .theme-shot {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.theme-card input:focus-visible + .theme-shot {
+  box-shadow: 0 0 0 2px var(--text);
+}
+.theme-name {
+  display: block;
+  margin-top: 8px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.theme-card input:checked ~ .theme-name {
+  color: var(--text);
+  font-weight: 600;
+}
+/* sidebar (with two lines of text), card, composer, send button */
+.theme-shot i {
+  position: absolute;
+}
+.theme-shot i:nth-child(1) {
+  inset: 0 74% 0 0;
+  background:
+    linear-gradient(var(--shot-line) 0 0) 20% 17% / 58% 4% no-repeat,
+    linear-gradient(var(--shot-line) 0 0) 16% 28% / 42% 4% no-repeat,
+    var(--shot-side);
+}
+.theme-shot i:nth-child(2),
+.theme-shot i:nth-child(3) {
+  inset: 18% 8% 48% 34%;
+  border: 1px solid var(--shot-edge);
+  border-radius: 5px;
+  background: var(--shot-panel);
+}
+.theme-shot i:nth-child(3) {
+  inset: 70% 8% 10% 34%;
+}
+.theme-shot i:nth-child(4) {
+  right: 11%;
+  bottom: 14%;
+  width: 7%;
+  aspect-ratio: 1;
+  border-radius: 3px;
+  background: var(--shot-accent);
+}
+.shot-starry {
+  --shot-side: transparent;
+  --shot-line: #8f9ccc;
+  --shot-panel: #141c3a;
+  --shot-edge: #43527d;
+  --shot-accent: #7357ff;
+  background:
+    radial-gradient(circle at 78% 12%, #fff 1px, transparent 2px),
+    radial-gradient(circle at 52% 10%, #cfe0ff 1px, transparent 2px),
+    radial-gradient(circle at 96% 62%, #d8c9ff 1px, transparent 2px),
+    radial-gradient(circle at 14% 70%, #fff 1px, transparent 2px),
+    radial-gradient(circle at 60% 61%, #fff 1px, transparent 2px),
+    radial-gradient(ellipse at 84% 16%, #6748d680, transparent 55%),
+    radial-gradient(ellipse at 20% 100%, #414cc470, transparent 55%), #070b1c;
+}
+.shot-dawn {
+  --shot-side: #ffffff40;
+  --shot-line: #7d74a8;
+  --shot-panel: #fffdfd;
+  --shot-edge: #cbc3e2;
+  --shot-accent: #5b45c9;
+  background:
+    radial-gradient(ellipse 60% 55% at 78% 108%, #ffb067, transparent 75%),
+    linear-gradient(176deg, #bccffb, #dfdaf9 30%, #f8dfe8 62%, #ffdcbc);
+}
+.shot-plain-dark {
+  --shot-side: #171719;
+  --shot-line: #7c7c86;
+  --shot-panel: #242427;
+  --shot-edge: #3a3a40;
+  --shot-accent: #6a5acb;
+  background: #1c1c1e;
+}
+.shot-plain-light {
+  --shot-side: #f1f1f3;
+  --shot-line: #a3a3ad;
+  --shot-panel: #fff;
+  --shot-edge: #d6d6dc;
+  --shot-accent: #5546c2;
+  background: #fff;
+}
+@media (forced-colors: active) {
+  .theme-card input:checked + .theme-shot {
+    outline-color: Highlight;
+  }
+}
