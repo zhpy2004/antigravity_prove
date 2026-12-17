@@ -26,6 +26,7 @@ import { useGitChanges, usePr } from './git-store'
 import { useHost, type HostState } from './host-store'
 import { NARROW_RAIL_MAX, useNarrow } from './use-narrow'
 import { Starfield } from './components/Starfield'
+import { useLook } from './themes'
 import { SettingsPage, type SettingsSection } from './settings/SettingsPage'
 import { PluginProvider } from './plugins/PluginProvider'
 import { rendererPlugins } from '@plugins/renderer'
@@ -86,6 +87,7 @@ function Shell({ api, host }: { api: AgyApi; host: HostState }): React.JSX.Eleme
   const inSettings = page === 'settings'
   // Start in the preferred transcript view once the settings file has been read.
   const { loaded, settings } = host
+  const look = useLook(loaded ? settings.appearance.look : undefined)
   const [viewApplied, setViewApplied] = useState(false)
   if (loaded && !viewApplied) {
     setViewApplied(true)
@@ -284,7 +286,7 @@ function Shell({ api, host }: { api: AgyApi; host: HostState }): React.JSX.Eleme
         className={`app${sidebarOpen ? '' : ' no-sidebar'}`}
         style={{ '--sidebar-w': `${sidebarWidth}px` } as React.CSSProperties}
       >
-        {settings.appearance.starfield && <Starfield />}
+        {look === 'sky' && <Starfield />}
         <TitleBar
           dev={
             <>

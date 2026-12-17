@@ -17,6 +17,7 @@ import {
   nativeImage,
   nativeTheme,
   safeStorage,
+  systemPreferences,
   Notification,
   Tray
 } from 'electron'
@@ -24,6 +25,7 @@ import { join } from 'path'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import icon from '../../resources/icon.png?asset'
 import { locateAgy, MIN_AGY_VERSION, defaultAgyPath } from './agy/locate'
+import { windowColors, type WindowColors } from './window-colors'
 import { AcpClient } from './agy/acp-client'
 import { HostBridgeServer } from './bridge/bridge-server'
 import { PromptQueue } from './queue'
@@ -40,6 +42,7 @@ import { SessionArchive, isArchiveMethod } from './session-archive'
 import { SessionConfigStore } from './session-config'
 import { AgyCli } from './agy/agy-cli'
 import { AppSettingsStore } from './app-settings'
+import type { AppSettings, Look } from '../shared/app-settings'
 import { HostServices, isHostMethod } from './host-services'
 import { GitService, isGitMethod } from './git/git-service'
 import { WorktreeStore } from './git/worktree'
@@ -146,6 +149,7 @@ let ownSessions: OwnSessions | null = null
 let sessionConfig: SessionConfigStore | null = null
 /** Preferences, agy's read-only commands, agent info (see host-services.ts). */
 let host: HostServices | null = null
+let appSettings: AppSettingsStore | null = null
 let usageLog: UsageLog | null = null
 let git: GitService | null = null
 let worktrees: WorktreeService | null = null
@@ -339,14 +343,13 @@ async function doRestart(): Promise<void> {
   await startAgent()
 }
 
-async function boot(): Promise<void> {
+async function boot(settings: AppSettingsStore): Promise<void> {
   const found = await locateAgy() // never PATH; throws with path + versions
   agyPath = found.path
   agyHome = join(app.getPath('userData'), 'agy-home')
   mkdirSync(agyHome, { recursive: true })
   ownSessions = new OwnSessions(join(app.getPath('userData'), 'own-sessions.json'))
   sessionConfig = new SessionConfigStore(join(app.getPath('userData'), 'session-config.json'))
-  const settings = new AppSettingsStore(join(app.getPath('userData'), 'app-settings.json'))
   usageLog = new UsageLog(join(app.getPath('userData'), 'usage-log.jsonl'))
   try {
     ownSessions.adopt([...usageLog.sessionIds(), ...sessionConfig.ids()])
@@ -354,16 +357,18 @@ async function boot(): Promise<void> {
     /* only affects which older sessions the sidebar lists */
   }
   const usageSnapshots = new UsageSnapshots(join(app.getPath('userData'), 'usage-snapshots.jsonl'))
-  nativeTheme.themeSource = settings.get().theme
   const cli = new AgyCli({ agyPath: found.path, cwd: agyHome })
   host = new HostServices({
     settings,
     cli,
     broadcast: (e) => {
       if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(IPC.host, e)
-      if (e.type === 'settings') syncTray()
+      if (e.type === 'settings') {
+        syncTray()
+        syncWindowColors()
+      }
     },
-    applyTheme: (theme) => (nativeTheme.themeSource = theme),
+    applyTheme,
     usageLog,
     usageSnapshots,
     acp: () => acp,
@@ -875,22 +880,76 @@ async function dispatch(method: string, args: unknown[]): Promise<unknown> {
   return result
 }
 
-/** Caption-button colours that match the renderer's title bar (see styles.css --sidebar). */
+const savedLook = (): Look => appSettings?.get().appearance.look ?? 'sky'
+
+function currentColors(): WindowColors {
+  return windowColors(savedLook(), nativeTheme.shouldUseDarkColors)
+}
+
+/** Caption-button colours that match the renderer's title bar. */
 function titleBarColors(): { color: string; symbolColor: string; height: number } {
-  const dark = nativeTheme.shouldUseDarkColors
-  return {
-    color: dark ? '#1f1e1d' : '#f0eee6',
-    symbolColor: dark ? '#a3a19a' : '#6b6a65',
-    height: 40
+  const { titleBar, symbol } = currentColors()
+  return { color: titleBar, symbolColor: symbol, height: 40 }
+}
+
+/**
+ * The page's 1.6 s change between Starry night and Dawn (theme-switch.ts). Meanwhile the bar
+ * behind the caption buttons is see-through, so it changes with the page, and the symbols flip
+ * half-way. It is solid otherwise: a see-through bar now and then draws a frame without symbols.
+ */
+const SYMBOLS_FLIP_MS = 850
+/** Long enough for a change that is turned back near its end. */
+const CHANGE_OVER_MS = 3400
+let change: { flipAt: number; endAt: number; back: boolean } | undefined
+let captionTimer: ReturnType<typeof setTimeout> | undefined
+let painted: { look: Look; symbol: string } | undefined
+
+function paintCaption(): void {
+  clearTimeout(captionTimer)
+  if (!mainWindow || mainWindow.isDestroyed()) return
+  const look = savedLook()
+  const solid = titleBarColors()
+  const now = Date.now()
+  if (look !== 'sky' || painted?.look !== 'sky' || (change && now >= change.endAt))
+    change = undefined
+  if (!change) {
+    mainWindow.setTitleBarOverlay(solid)
+    painted = { look, symbol: solid.symbolColor }
+    return
   }
+  const flipped = now >= change.flipAt
+  if (flipped) painted = { look, symbol: solid.symbolColor }
+  const symbolColor = painted?.symbol ?? solid.symbolColor
+  mainWindow.setTitleBarOverlay({ ...solid, color: '#00000000', symbolColor })
+  captionTimer = setTimeout(paintCaption, (flipped ? change.endAt : change.flipAt) - now)
+}
+
+/** Repaint what Windows draws itself after a theme or style change. */
+function syncWindowColors(): void {
+  if (!mainWindow || mainWindow.isDestroyed()) return
+  mainWindow.setBackgroundColor(currentColors().background)
+  paintCaption()
+}
+
+/** A light/dark choice made in the app, which the page plays as a slow change. */
+function applyTheme(theme: AppSettings['theme']): void {
+  const now = Date.now()
+  // A second choice this soon is most likely a change turned back, which is saved at its end.
+  const back = !!change && now < change.endAt && !change.back
+  const still = systemPreferences.getAnimationSettings().prefersReducedMotion
+  change = still
+    ? undefined
+    : { flipAt: now + (back ? 0 : SYMBOLS_FLIP_MS), endAt: now + CHANGE_OVER_MS, back }
+  nativeTheme.themeSource = theme
 }
 
 function createWindow(): void {
+  painted = { look: savedLook(), symbol: currentColors().symbol }
   mainWindow = new BrowserWindow({
     // Custom title bar (rendered by the app); Windows still draws min/max/close on the right.
     titleBarStyle: 'hidden',
     titleBarOverlay: titleBarColors(),
-    backgroundColor: nativeTheme.shouldUseDarkColors ? '#262624' : '#faf9f5',
+    backgroundColor: currentColors().background,
     width: 1280,
     height: 820,
     minWidth: 900,
@@ -932,11 +991,10 @@ function createWindow(): void {
   })
   // Windows logoff / shutdown: a window that refuses to close would block it.
   mainWindow.on('session-end', () => (quitting = true))
-  const onTheme = (): void => mainWindow?.setTitleBarOverlay(titleBarColors())
-  nativeTheme.on('updated', onTheme)
+  nativeTheme.on('updated', syncWindowColors)
   mainWindow.on('closed', () => {
     devWorkspace.dispose()
-    nativeTheme.off('updated', onTheme)
+    nativeTheme.off('updated', syncWindowColors)
   })
   if (is.dev) {
     // Dev diagnostic: confirms the sandboxed preload exposed the API to the page.
@@ -971,10 +1029,13 @@ function createWindow(): void {
     return { action: 'deny' }
   })
 
+  const look = savedLook() // for the first paint, before the page has the settings
   if (is.dev && process.env['ELECTRON_RENDERER_URL']) {
-    mainWindow.loadURL(process.env['ELECTRON_RENDERER_URL'])
+    const url = new URL(process.env['ELECTRON_RENDERER_URL'])
+    url.searchParams.set('look', look)
+    mainWindow.loadURL(url.href)
   } else {
-    mainWindow.loadFile(join(__dirname, '../renderer/index.html'))
+    mainWindow.loadFile(join(__dirname, '../renderer/index.html'), { query: { look } })
   }
 }
 
@@ -1024,8 +1085,12 @@ app.whenReady().then(async () => {
     return dispatch(method, args)
   })
 
+  // Before the window, so that its first frame already has the saved theme.
+  const settings = new AppSettingsStore(join(app.getPath('userData'), 'app-settings.json'))
+  appSettings = settings
+  nativeTheme.themeSource = settings.get().theme
   createWindow()
-  agentReady = boot()
+  agentReady = boot(settings)
   try {
     await agentReady
     syncTray()
