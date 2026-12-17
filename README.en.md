@@ -79,6 +79,8 @@ npm install
 npm run dev
 ```
 
+If `npm install` fails at the end while compiling `node-pty` (for example, because the Spectre libraries are missing), you can ignore it: the dependencies are already installed, and `node-pty` comes with prebuilt files.
+
 | Command | What it does |
 |---|---|
 | `npm run typecheck` | Check types |

@@ -79,6 +79,8 @@ npm install
 npm run dev
 ```
 
+如果 `npm install` 在最后编译 `node-pty` 时报错（例如提示缺少 Spectre 库），可以忽略：依赖已经装好，`node-pty` 自带编译好的文件。
+
 | 命令 | 作用 |
 |---|---|
 | `npm run typecheck` | 类型检查 |
