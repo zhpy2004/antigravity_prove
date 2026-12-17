@@ -1,0 +1,97 @@
+# Antigravity Desktop
+
+**简体中文** | [English](README.en.md)
+
+给官方命令行工具 `agy`（Google Antigravity CLI）用的 Windows 桌面客户端。对话、审批、看代码改动、开终端，都在一个窗口里完成。
+
+> 非官方项目，与 Google 没有关联。使用时需要你自己安装官方 `agy`，并用自己的账号登录。
+
+![工作区：左边是会话，中间是对话和审批，右边是代码差异](docs/images/workspace.webp)
+
+## 功能
+
+- **对话**：流式回复，可以切换普通、思考、详细三种显示方式。回合进行中也能继续发消息，会自动排队。
+- **审批**：agy 要写文件、跑命令时，先显示要做什么，再由你允许或拒绝。
+- **代码改动**：查看差异、切换对比分支，支持用 Git worktree 隔离会话。
+- **工作区工具**：终端、网页预览、文件和文档预览、计划、后台任务、并行协作、定时任务，以标签页放在右侧。
+- **扩展**：在设置里管理技能、MCP 服务和 agy 插件。
+- **用量**：查看额度、模型占比和每日用量。
+- **四个主题**：星空、晨曦、简约-深色、简约-浅色，可以跟随系统深浅切换。
+- 支持中文和英文界面，可以缩到系统托盘继续运行。
+
+![四个主题](docs/images/themes.webp)
+
+## 使用要求
+
+- Windows x64（macOS 和 Linux 没有测试过）
+- 官方 `agy` 1.5.9 或更高版本，位置必须是 `%USERPROFILE%\.gemini\bin\agy.exe`
+
+可选：
+
+- Git：查看代码改动和使用 worktree
+- [GitHub CLI](https://cli.github.com/)：查看 PR 和 CI 状态
+- LibreOffice：预览 Word、Excel、PowerPoint 文件
+
+## 安装
+
+1. 按[官方说明](https://antigravity.google/docs/cli/install)安装 `agy`。
+2. 在 PowerShell 里检查应用要用的那一份：
+
+   ```powershell
+   & "$env:USERPROFILE\.gemini\bin\agy.exe" --version
+   ```
+
+   如果提示找不到文件，是因为官方脚本默认装在另一个文件夹。复制一份过去就行：
+
+   ```powershell
+   New-Item -ItemType Directory -Force "$env:USERPROFILE\.gemini\bin" | Out-Null
+   Copy-Item "$env:LOCALAPPDATA\agy\bin\agy.exe" "$env:USERPROFILE\.gemini\bin\agy.exe"
+   ```
+
+3. 从 [Releases](https://github.com/zhpy2004/antigravity_prove/releases) 下载 `antigravity-desktop-x.y.z-setup.exe` 并运行。安装包没有代码签名，Windows 可能提示"已保护你的电脑"。先核对发布页上的 SHA-256，一致再点"更多信息 → 仍要运行"。
+4. 打开应用，按提示登录，选一个项目文件夹，开始对话。
+
+发消息会消耗你账号的 agy 额度。应用没有自动更新，新版本需要重新下载安装，设置会保留。
+
+## 常用快捷键
+
+| 快捷键 | 作用 |
+|---|---|
+| `Ctrl+N` | 新建会话 |
+| `Ctrl+K` | 命令面板 |
+| `Ctrl+B` | 显示或隐藏侧栏 |
+| `Ctrl+O` | 切换对话显示方式 |
+| `Ctrl+,` | 设置 |
+| `Esc` | 停止当前回合 |
+
+## 隐私
+
+- 应用在本机启动官方 `agy` 并与它通信，登录由 `agy` 完成。应用不读取它的登录凭据文件。
+- 你发送的内容由 `agy` 交给 Google 的服务处理，适用它们的条款。
+- 会话标签、设置和用量记录保存在本机。
+
+## 开发
+
+需要 Node.js 22.13 以上的 22.x 版本，或 24.x。
+
+```powershell
+npm install
+npm run dev
+```
+
+如果 `npm install` 在最后编译 `node-pty` 时报错（例如提示缺少 Spectre 库），可以忽略：依赖已经装好，`node-pty` 自带编译好的文件。
+
+| 命令 | 作用 |
+|---|---|
+| `npm run typecheck` | 类型检查 |
+| `npm run lint` | 代码检查 |
+| `npm test` | 运行测试 |
+| `npm run build:win` | 打包 Windows 安装包，输出到 `dist/` |
+
+技术栈：Electron、React、TypeScript。应用通过标准输入输出，用 ACP（Agent Client Protocol）驱动 `agy`。
+
+扩展的详细说明见 [docs/plugins.md](docs/plugins.md)。
+
+## 许可证
+
+本项目使用 [MIT 许可证](LICENSE)。
