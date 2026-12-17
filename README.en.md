@@ -41,11 +41,12 @@ Optional:
    & "$env:USERPROFILE\.gemini\bin\agy.exe" --version
    ```
 
-   If the file is not found, the official script has installed it in another folder. Copy it over:
+   If the file is missing, copy it from the official script's default installation folder and check that the version is 1.5.9 or later:
 
    ```powershell
    New-Item -ItemType Directory -Force "$env:USERPROFILE\.gemini\bin" | Out-Null
    Copy-Item "$env:LOCALAPPDATA\agy\bin\agy.exe" "$env:USERPROFILE\.gemini\bin\agy.exe"
+   & "$env:USERPROFILE\.gemini\bin\agy.exe" --version
    ```
 
 3. Download `antigravity-desktop-x.y.z-setup.exe` from [Releases](https://github.com/zhpy2004/antigravity_prove/releases) and run it. The installer is not code-signed, so Windows may say "Windows protected your PC". Compare the SHA-256 with the one on the release page first. If they match, choose **More info → Run anyway**.
@@ -60,12 +61,14 @@ Switch modes below the message box. Each session has its own setting.
 | Mode | When you are asked |
 |---|---|
 | Default | Before file edits and commands, following your `agy` permission settings |
-| Accept edits | Not for file edits inside the project folder |
-| Auto | Not for edits or for commands that `agy` considers safe. You are still asked before irreversible actions |
+| Accept edits | Edits inside the project folder usually proceed automatically. Sensitive paths may still require approval |
+| Auto | `agy` decides which edits and commands can proceed automatically. Existing permissions can let even risky actions proceed without another prompt |
 | Plan | `agy` plans carefully before it carries out a task |
 | Full access | Permission requests from `agy` are allowed automatically, including deleting files and running any command. Use it only in folders you trust that are under Git |
 
-Some of the app's own tools, such as updating the plan or asking you a question, never need approval. If you choose **Allow for this session**, you are not asked about that action again in the same session.
+Some of the app's own tools, such as updating the plan or asking you a question, never need approval.
+
+**Allow for this session** remembers your approval by tool name. For commands, the app also matches the first word and ignores the remaining arguments. For example, approving `git fetch` may also allow `git push` in the same session. Choose **Allow once** to approve only the current request. The app does not reuse session approvals for external MCP tools or requests it identifies as touching sensitive paths such as `.env`.
 
 ## Keyboard shortcuts
 
@@ -83,13 +86,14 @@ Some of the app's own tools, such as updating the plan or asking you a question,
 - The app starts the official `agy` on your computer and talks to it. `agy` handles sign-in, and the app does not read its credential files.
 - `agy` sends what you write to Google's services, under their terms.
 - Session labels, settings and usage records are stored on your computer.
+- Connecting to or testing a local MCP server can start the configured program before any tool approval. When you call a remote MCP tool, the server receives the tool arguments. Enable only servers you trust. See [MCP setup](docs/plugins.md).
 
 ## Development
 
 You need Node.js 22.13 or later in the 22.x line, or 24.x.
 
 ```powershell
-npm install
+npm ci
 npm run dev
 ```
 
