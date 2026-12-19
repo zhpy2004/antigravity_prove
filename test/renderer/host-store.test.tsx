@@ -12,6 +12,9 @@ function Probe({ api }: { api: ReturnType<typeof fakeApi> }): React.JSX.Element 
       <span data-testid="loaded">{String(h.loaded)}</span>
       <span data-testid="logged">{String(h.agent.loggedOut)}</span>
       <span data-testid="usage">{h.cli.usage?.ok ? 'usage-ok' : 'none'}</span>
+      <span data-testid="catalog">
+        {h.catalog?.configOptions.map((o) => o.id).join(',') ?? 'empty'}
+      </span>
     </div>
   )
 }
@@ -38,6 +41,27 @@ test('loads settings and agent state, then follows host broadcasts', async () =>
     })
   )
   expect(screen.getByTestId('usage')).toHaveTextContent('usage-ok')
+  act(() =>
+    push({
+      type: 'catalog',
+      catalog: {
+        configOptions: [{ id: 'model', name: 'Model', currentValue: 'm1', options: [] }],
+        fetchedAt: 2
+      }
+    })
+  )
+  expect(screen.getByTestId('catalog')).toHaveTextContent('model')
+})
+
+test('hydrates runtime catalog on load via runtimeCatalog()', async () => {
+  const api = fakeApi()
+  api.runtimeCatalog.mockResolvedValue({
+    configOptions: [{ id: 'mode', name: 'Mode', currentValue: 'default', options: [] }],
+    fetchedAt: 10
+  })
+  render(<Probe api={api} />)
+  await waitFor(() => expect(screen.getByTestId('catalog')).toHaveTextContent('mode'))
+  expect(api.runtimeCatalog).toHaveBeenCalledTimes(1)
 })
 
 test('old localStorage choices move into the settings file once', async () => {

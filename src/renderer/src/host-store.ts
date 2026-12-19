@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import type { AgyCliCommand, AgyCliResult } from '../../shared/agy-cli-data'
 import { DEFAULT_SETTINGS, type AppSettings, type SettingsPatch } from '../../shared/app-settings'
 import type { AgyApi } from '../../shared/ipc-contract'
-import type { AgentInfo } from '../../shared/types'
+import type { AgentInfo, RuntimeCatalog } from '../../shared/types'
 
 export interface HostState {
   settings: AppSettings
@@ -10,6 +10,8 @@ export interface HostState {
   loaded: boolean
   updateSettings(patch: SettingsPatch): Promise<void>
   agent: { info: AgentInfo | null; loggedOut: boolean }
+  /** Shared live Runtime Catalog (options, tier, commands, fetchedAt). */
+  catalog: RuntimeCatalog | null
   /** Latest result per read-only agy command. */
   cli: Partial<Record<AgyCliCommand, AgyCliResult>>
   refreshCli(cmd: AgyCliCommand, force?: boolean): Promise<void>
@@ -50,6 +52,7 @@ export function useHost(api: AgyApi): HostState {
   const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS)
   const [loaded, setLoaded] = useState(false)
   const [agent, setAgent] = useState<HostState['agent']>({ info: null, loggedOut: false })
+  const [catalog, setCatalog] = useState<RuntimeCatalog | null>(null)
   const [cli, setCli] = useState<HostState['cli']>({})
   const [login, setLogin] = useState<HostState['login']>(null)
 
@@ -58,6 +61,7 @@ export function useHost(api: AgyApi): HostState {
     const off = api.onHost((e) => {
       if (e.type === 'settings') setSettings(e.settings)
       else if (e.type === 'agent') setAgent({ info: e.info, loggedOut: e.loggedOut })
+      else if (e.type === 'catalog') setCatalog(e.catalog)
       else if (e.type === 'cli') setCli((prev) => ({ ...prev, [e.result.command]: e.result }))
       else if (e.type === 'login') setLogin(e.state)
     })
@@ -78,6 +82,12 @@ export function useHost(api: AgyApi): HostState {
         if (live) setAgent(a)
       } catch {
         /* agent state arrives by broadcast */
+      }
+      try {
+        const c = await api.runtimeCatalog()
+        if (live && c) setCatalog((prev) => prev ?? c)
+      } catch {
+        /* catalog updates arrive by broadcast */
       }
       // The startup /usage broadcast may have gone out before this window listened (or it
       // reloaded): ask once; the main process answers from its cache when it can.
@@ -105,5 +115,5 @@ export function useHost(api: AgyApi): HostState {
     },
     [api]
   )
-  return { settings, loaded, updateSettings, agent, cli, refreshCli, login }
+  return { settings, loaded, updateSettings, agent, catalog, cli, refreshCli, login }
 }

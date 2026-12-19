@@ -127,18 +127,8 @@ function Shell({ api, host }: { api: AgyApi; host: HostState }): React.JSX.Eleme
   const [listVersion, setListVersion] = useState(0)
   // The sidebar's session list: the rail reads the active session's worktree annotation from it.
   const [rows, setRows] = useState<SessionSummary[]>([])
-  // Mode/model option lists for the welcome screen: from any open session, else the last cached.
-  const [cachedOptions] = useState<ConfigOption[]>(() => {
-    try {
-      const v = JSON.parse(localStorage.getItem('agy.configOptions') ?? '[]')
-      return Array.isArray(v) ? (asNewSessionDefaults(v) ?? []) : []
-    } catch {
-      return []
-    }
-  })
-  const liveOptions = asNewSessionDefaults(
-    Object.values(s.views).find((v) => v.configOptions.length)?.configOptions
-  )
+  // Mode/model option lists come from the host-managed Runtime Catalog (never stale localStorage).
+  const catalogOptions = asNewSessionDefaults(host.catalog?.configOptions) ?? []
   // The newest slash-command list any open session received, kept for the welcome screen.
   const liveCommands = Object.values(s.views).find((v) => v.commands.length)?.commands
   const { updateSettings: saveSettings, settings: hostSettings } = host
@@ -147,15 +137,15 @@ function Shell({ api, host }: { api: AgyApi; host: HostState }): React.JSX.Eleme
     if (JSON.stringify(liveCommands) === JSON.stringify(hostSettings.lastCommands ?? [])) return
     void saveSettings({ lastCommands: liveCommands })
   }, [liveCommands, hostSettings.lastCommands, saveSettings])
-  useEffect(() => {
-    if (!liveOptions) return
-    try {
-      localStorage.setItem('agy.configOptions', JSON.stringify(liveOptions))
-    } catch {
-      /* ignore */
-    }
-  }, [liveOptions])
   const view = s.activeId ? s.views[s.activeId] : undefined
+  const surface: 'welcome' | 'settings' | 'session' = inSettings
+    ? 'settings'
+    : view
+      ? 'session'
+      : 'welcome'
+  useEffect(() => {
+    void api.setCatalogSurface(surface).catch(() => {})
+  }, [api, surface])
   const activeRow = view ? rows.find((r) => r.sessionId === view.sessionId) : undefined
   const worktreeCleaned =
     !!view && (view.worktreeGone === true || activeRow?.worktree === 'removed')
@@ -425,7 +415,7 @@ function Shell({ api, host }: { api: AgyApi; host: HostState }): React.JSX.Eleme
                 section={section}
                 onSection={setSection}
                 onClose={() => setPage('chat')}
-                configOptions={liveOptions ?? cachedOptions}
+                configOptions={catalogOptions}
                 loginRequest={loginAsk.asked}
                 startLogin={loginAsk.asked > loginAsk.shown}
                 onLoginShown={() =>
@@ -471,12 +461,12 @@ function Shell({ api, host }: { api: AgyApi; host: HostState }): React.JSX.Eleme
               <Welcome
                 key={welcome.key}
                 initialFolder={welcome.folder}
-                configOptions={liveOptions ?? cachedOptions}
+                configOptions={catalogOptions}
                 defaults={host.settings.newSession}
                 worktreePrefs={host.settings.git.worktreeByRepo}
                 usage={host.cli.usage}
                 onOpenUsage={onOpenUsage}
-                commands={host.settings.lastCommands}
+                commands={host.catalog?.commands ?? host.settings.lastCommands}
                 imagesAllowed={host.agent.info?.promptCapabilities.image ?? true}
                 pet={{
                   enabled: host.settings.appearance.pet,

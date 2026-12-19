@@ -16,6 +16,7 @@ import {
   Menu,
   nativeImage,
   nativeTheme,
+  powerMonitor,
   safeStorage,
   systemPreferences,
   Notification,
@@ -293,6 +294,7 @@ async function startAgent(): Promise<void> {
     },
     usageLog: usageLog ?? undefined,
     onTier: (tier) => host?.recordTier(tier),
+    onCatalog: (update) => host?.recordCatalog(update),
     catalog: {
       // Directory listing only (ids from file names); conversation contents are never read.
       list: (raw) =>
@@ -341,6 +343,7 @@ async function doRestart(): Promise<void> {
   oldManager?.dispose() // unregisters its agyhost sessions from the bridge
   old?.dispose()
   await startAgent()
+  void host?.probeCatalog()
 }
 
 async function boot(settings: AppSettingsStore): Promise<void> {
@@ -372,6 +375,7 @@ async function boot(settings: AppSettingsStore): Promise<void> {
     usageLog,
     usageSnapshots,
     acp: () => acp,
+    probeCwd: agyHome,
     openExternal: (url) => shell.openExternal(url),
     authSettingsFile: join(app.getPath('home'), '.gemini', 'settings.json'),
     appInfo: { appVersion: app.getVersion(), agyPath: found.path },
@@ -587,9 +591,10 @@ async function boot(settings: AppSettingsStore): Promise<void> {
     console.warn('Could not load local schedules')
   }
   worktrees.start()
-  // Quota and credits for the composer and the usage page; ~8 s each, never blocks startup.
+  // Quota, credits and initial Runtime Catalog probe; never blocks startup.
   void host.agyCli('usage')
   void host.agyCli('credits')
+  void host.probeCatalog()
 }
 
 function errorPage(message: string): string {
@@ -969,7 +974,10 @@ function createWindow(): void {
   })
 
   mainWindow.on('ready-to-show', () => mainWindow?.show())
-  mainWindow.on('focus', () => pluginHost?.windowFocus(true))
+  mainWindow.on('focus', () => {
+    pluginHost?.windowFocus(true)
+    void host?.onForeground()
+  })
   mainWindow.on('blur', () => pluginHost?.windowFocus(false))
   // Closing hides the window to the tray (sessions keep running); quitting really closes it.
   mainWindow.on('close', (e) => {
@@ -1089,6 +1097,7 @@ app.whenReady().then(async () => {
   const settings = new AppSettingsStore(join(app.getPath('userData'), 'app-settings.json'))
   appSettings = settings
   nativeTheme.themeSource = settings.get().theme
+  powerMonitor.on('resume', () => void host?.onForeground())
   createWindow()
   agentReady = boot(settings)
   try {

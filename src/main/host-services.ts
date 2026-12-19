@@ -5,13 +5,38 @@ import type { AgyCli } from './agy/agy-cli'
 import type { AppSettingsStore } from './app-settings'
 import type { AgyCliCommand, AgyCliResult } from '../shared/agy-cli-data'
 import type { AppSettings, SettingsPatch } from '../shared/app-settings'
-import type { HostBroadcast } from '../shared/ipc-contract'
-import type { AgentInfo, Attachment, ManagerEvent, Tier } from '../shared/types'
+import { FULL_ACCESS, withFullAccess } from './full-access'
+import type { HostBroadcast, CatalogSurface } from '../shared/ipc-contract'
+import type {
+  AgentInfo,
+  Attachment,
+  ConfigOption,
+  ManagerEvent,
+  McpServerSpec,
+  RuntimeCatalog,
+  SessionInit,
+  SlashCommand,
+  Tier
+} from '../shared/types'
 import { snapshotFromUsage, type UsageSnapshot } from '../shared/usage-snapshot'
 import type { UsageEntry } from '../shared/usage-summary'
 
 const LOGIN_POLL_MS = 15_000
 const LOGIN_LIMIT_MS = 10 * 60_000
+export const CATALOG_REFRESH_INTERVAL_MS = 12 * 60 * 60_000
+const DEFAULT_PROBE_TIMEOUT_MS = 30_000
+
+/** Never default new sessions to host-side full access; ensure full-access is listed when auto is present. */
+export function normalizeCatalogOptions(options: ConfigOption[]): ConfigOption[] {
+  const stripped = options.map((o) => {
+    if (o.id !== 'mode' || o.currentValue !== FULL_ACCESS) return o
+    const fallback = o.options.some((x) => x.value === 'default')
+      ? 'default'
+      : (o.options.find((x) => x.value !== FULL_ACCESS)?.value ?? 'default')
+    return { ...o, currentValue: fallback }
+  })
+  return withFullAccess(stripped, false)
+}
 
 /** IPC methods served here rather than by the SessionManager (see index.ts dispatch). */
 export const HOST_METHODS = [
@@ -27,6 +52,8 @@ export const HOST_METHODS = [
   'openExternal',
   'authSelected',
   'appInfo',
+  'runtimeCatalog',
+  'setCatalogSurface',
   'saveAttachment',
   'searchFiles',
   'loginWithGoogle'
@@ -42,6 +69,7 @@ export const isHostMethod = (m: string): m is HostMethod =>
 export class HostServices {
   private info: AgentInfo | null = null
   private loggedOut = false
+  private catalog: RuntimeCatalog | null
 
   constructor(
     private readonly d: {
@@ -55,7 +83,23 @@ export class HostServices {
         read(sinceMs: number): UsageSnapshot[]
       }
       /** The live ACP client (null while agy is restarting). */
-      acp?: () => { logout(): Promise<void>; authenticate(methodId: string): Promise<void> } | null
+      acp?: () => {
+        logout(): Promise<void>
+        authenticate(methodId: string): Promise<void>
+        newSession?: (
+          cwd: string,
+          mcpServers: McpServerSpec[],
+          systemPromptAppend: string
+        ) => Promise<SessionInit>
+        closeSession?: (sessionId: string) => Promise<void>
+        canCloseSession?: boolean
+      } | null
+      /** Neutral directory used for zero-quota ACP Runtime Catalog probes (agyHome). */
+      probeCwd?: string
+      /** Timeout for a single ACP Runtime Catalog probe (default 15 s). */
+      probeTimeoutMs?: number
+      /** Injectable clock for catalog refresh timing. */
+      now?: () => number
       /** Opens a URL in the system browser (Electron shell.openExternal). */
       openExternal?: (url: string) => Promise<void>
       /** agy's own ~/.gemini/settings.json; only security.auth.selectedType is read. */
@@ -70,7 +114,9 @@ export class HostServices {
       /** Brings the app window to the front (the user is usually still in the browser). */
       focusApp?: () => void
     }
-  ) {}
+  ) {
+    this.catalog = d.settings.get().lastCatalog ?? null
+  }
 
   /** When agy was last seen logged out; older cached answers can't clear that. */
   private loggedOutAt = 0
@@ -261,6 +307,119 @@ export class HostServices {
   /** For the About page. */
   appInfo(): { appVersion: string; agyPath: string } {
     return this.d.appInfo ?? { appVersion: '', agyPath: '' }
+  }
+
+  /** Shared live Runtime Catalog (falls back to persisted lastCatalog on startup). */
+  runtimeCatalog(): RuntimeCatalog | null {
+    return this.catalog
+  }
+
+  /** Track whether the renderer is on an idle surface (welcome/settings) or an active session. */
+  setCatalogSurface(surface: CatalogSurface): void {
+    if (surface !== 'welcome' && surface !== 'settings' && surface !== 'session')
+      throw new Error(`Invalid catalog surface: ${String(surface)}`)
+    this.surface = surface
+  }
+
+  private surface: CatalogSurface = 'welcome'
+  private inFlightProbe: { acp: object; promise: Promise<RuntimeCatalog | null> } | null = null
+  private probeGen = 0
+
+  /** Write back live options/tier/commands into the shared Runtime Catalog. */
+  recordCatalog(update: {
+    configOptions?: ConfigOption[]
+    tier?: Tier
+    commands?: SlashCommand[]
+  }): RuntimeCatalog | null {
+    const now = (this.d.now ?? Date.now)()
+    if (Array.isArray(update.configOptions) && update.configOptions.length > 0) {
+      const configOptions = normalizeCatalogOptions(update.configOptions)
+      const tier = update.tier ?? this.catalog?.tier
+      const commands =
+        update.commands ?? this.catalog?.commands ?? this.d.settings.get().lastCommands
+      const next: RuntimeCatalog = {
+        configOptions,
+        ...(tier ? { tier } : {}),
+        ...(commands?.length ? { commands } : {}),
+        fetchedAt: now
+      }
+      this.catalog = next
+      const settings = this.d.settings.patch({
+        lastCatalog: next,
+        ...(update.tier ? { lastTier: { ...update.tier, seenAt: now } } : {}),
+        ...(update.commands?.length ? { lastCommands: update.commands } : {})
+      })
+      if (update.tier || update.commands?.length) this.d.broadcast({ type: 'settings', settings })
+      this.d.broadcast({ type: 'catalog', catalog: next })
+      return next
+    }
+    if (Array.isArray(update.commands) && update.commands.length > 0) {
+      const settings = this.d.settings.patch({
+        lastCommands: update.commands,
+        ...(this.catalog ? { lastCatalog: { ...this.catalog, commands: update.commands } } : {})
+      })
+      this.d.broadcast({ type: 'settings', settings })
+      if (this.catalog) {
+        this.catalog = { ...this.catalog, commands: update.commands }
+        this.d.broadcast({ type: 'catalog', catalog: this.catalog })
+      }
+    }
+    return this.catalog
+  }
+
+  /** Lazily refresh the Runtime Catalog on window focus/wake after 12 hours on idle surfaces. */
+  async onForeground(): Promise<RuntimeCatalog | null> {
+    if (this.surface !== 'welcome' && this.surface !== 'settings') return this.catalog
+    const now = (this.d.now ?? Date.now)()
+    if (this.catalog && now - this.catalog.fetchedAt < CATALOG_REFRESH_INTERVAL_MS)
+      return this.catalog
+    return this.probeCatalog()
+  }
+
+  /** Single-shot zero-quota ACP probe: session/new with empty MCP list, then session/close. */
+  probeCatalog(): Promise<RuntimeCatalog | null> {
+    const acp = this.d.acp?.()
+    if (!acp || typeof acp.newSession !== 'function') return Promise.resolve(this.catalog)
+    if (this.inFlightProbe && this.inFlightProbe.acp === acp) return this.inFlightProbe.promise
+    const gen = ++this.probeGen
+    const timeoutMs = this.d.probeTimeoutMs ?? DEFAULT_PROBE_TIMEOUT_MS
+    const promise = (async (): Promise<RuntimeCatalog | null> => {
+      let timedOut = false
+      let timer: ReturnType<typeof setTimeout> | undefined
+      const timeout = new Promise<never>((_, reject) => {
+        timer = setTimeout(() => {
+          timedOut = true
+          reject(new Error('Runtime catalog probe timed out'))
+        }, timeoutMs)
+        timer.unref?.()
+      })
+      const run = acp.newSession!(this.d.probeCwd ?? process.cwd(), [], '').then(async (init) => {
+        try {
+          return init
+        } finally {
+          if (acp.canCloseSession && typeof acp.closeSession === 'function') {
+            await acp.closeSession(init.sessionId).catch(() => {})
+          }
+        }
+      })
+      run.catch(() => {})
+      try {
+        const init = await Promise.race([run, timeout])
+        if (timedOut || gen !== this.probeGen || !init.configOptions?.length) return this.catalog
+        return this.recordCatalog({
+          configOptions: init.configOptions,
+          ...(init.tier ? { tier: init.tier } : {})
+        })
+      } catch {
+        return this.catalog
+      } finally {
+        clearTimeout(timer)
+      }
+    })().finally(() => {
+      if (this.inFlightProbe?.promise === promise) this.inFlightProbe = null
+    })
+    this.inFlightProbe = { acp, promise }
+    return promise
   }
 
   /** Session events the host reacts to: a finished turn changes the quota, so refresh it. */
