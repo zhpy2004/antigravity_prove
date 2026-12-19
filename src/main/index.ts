@@ -24,7 +24,7 @@ import {
 import { join } from 'path'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import icon from '../../resources/icon.png?asset'
-import { locateAgy, MIN_AGY_VERSION, defaultAgyPath } from './agy/locate'
+import { locateAgy, MIN_AGY_VERSION, candidateAgyPaths } from './agy/locate'
 import { windowColors, type WindowColors } from './window-colors'
 import { AcpClient } from './agy/acp-client'
 import { HostBridgeServer } from './bridge/bridge-server'
@@ -344,7 +344,7 @@ async function doRestart(): Promise<void> {
 }
 
 async function boot(settings: AppSettingsStore): Promise<void> {
-  const found = await locateAgy() // never PATH; throws with path + versions
+  const found = await locateAgy() // AGY_PATH override or semver-gated scan; throws with paths + versions
   agyPath = found.path
   agyHome = join(app.getPath('userData'), 'agy-home')
   mkdirSync(agyHome, { recursive: true })
@@ -597,11 +597,18 @@ function errorPage(message: string): string {
     s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!)
   // Shown before the renderer (and its language switch) exists: follow the system language.
   const zh = app.getLocale().toLowerCase().startsWith('zh')
-  const path = `<code>${esc(defaultAgyPath())}</code>`
+  const override = process.env.AGY_PATH?.trim()
+  const checked = candidateAgyPaths()
+    .map((p) => `<code>${esc(p)}</code>`)
+    .join(zh ? '、' : ', ')
   const heading = zh ? '无法启动 agy' : 'Cannot start agy'
-  const expected = zh
-    ? `需要：${path}，版本 &ge; ${MIN_AGY_VERSION}。不会在 PATH 里查找。`
-    : `Expected: ${path}, version &ge; ${MIN_AGY_VERSION}. PATH is not searched.`
+  const expected = override
+    ? zh
+      ? `已设置 AGY_PATH：<code>${esc(override)}</code>，需要版本 &ge; ${MIN_AGY_VERSION}（未回退到其他路径）。`
+      : `AGY_PATH is set to <code>${esc(override)}</code>, requiring version &ge; ${MIN_AGY_VERSION} (no fallback to other paths).`
+    : zh
+      ? `已检查位置：${checked || '（无）'}，需要版本 &ge; ${MIN_AGY_VERSION}（可设置环境变量 AGY_PATH 指定其他路径）。`
+      : `Checked: ${checked || '(none)'}, requiring version &ge; ${MIN_AGY_VERSION} (or set AGY_PATH to override).`
   return `<!doctype html><meta charset="utf-8"><title>Antigravity Desktop</title>
 <body style="font:14px system-ui,'Microsoft YaHei UI';padding:32px;background:#1e1e1e;color:#ddd">
 <h2>${heading}</h2><p>${esc(message)}</p>

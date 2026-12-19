@@ -24,7 +24,7 @@ A Windows desktop client for the official `agy` command-line tool (Google Antigr
 ## Requirements
 
 - Windows x64 (macOS and Linux are untested)
-- The official `agy` 1.5.9 or later, located at `%USERPROFILE%\.gemini\bin\agy.exe`
+- The official `agy` 1.5.9 or later. The app scans `%USERPROFILE%\.gemini\bin\agy.exe`, `%LOCALAPPDATA%\agy\bin\agy.exe`, and `agy.exe` on `PATH`, ignores versions below 1.5.9, and selects the highest semantic version (preferring `.gemini\bin` on ties). You can also pin a specific executable via the `AGY_PATH` environment variable (still requires >= 1.5.9, with no fallback).
 
 Optional:
 
@@ -35,19 +35,17 @@ Optional:
 ## Install
 
 1. Install `agy` by following the [official instructions](https://antigravity.google/docs/getting-started/?tab=cli).
-2. In PowerShell, check the copy that the app uses:
+2. In PowerShell, confirm your installed `agy` is version 1.5.9 or later (for example, check one of the default locations):
 
    ```powershell
    & "$env:USERPROFILE\.gemini\bin\agy.exe" --version
+   # or
+   & "$env:LOCALAPPDATA\agy\bin\agy.exe" --version
+   # or
+   agy --version
    ```
 
-   If the file is missing, copy it from the official script's default installation folder and check that the version is 1.5.9 or later:
-
-   ```powershell
-   New-Item -ItemType Directory -Force "$env:USERPROFILE\.gemini\bin" | Out-Null
-   Copy-Item "$env:LOCALAPPDATA\agy\bin\agy.exe" "$env:USERPROFILE\.gemini\bin\agy.exe"
-   & "$env:USERPROFILE\.gemini\bin\agy.exe" --version
-   ```
+   To pin a specific binary, set the `AGY_PATH` environment variable to that `agy.exe` (it must still be version 1.5.9 or later).
 
 3. Download `antigravity-desktop-x.y.z-setup.exe` from [Releases](https://github.com/zhpy2004/antigravity_prove/releases) and run it. The installer is not code-signed, so Windows may say "Windows protected your PC". Compare the SHA-256 with the one on the release page first. If they match, choose **More info → Run anyway**.
 4. Open the app, sign in when asked, choose a project folder and start chatting.

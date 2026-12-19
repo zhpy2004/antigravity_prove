@@ -24,7 +24,7 @@
 ## 使用要求
 
 - Windows x64（macOS 和 Linux 没有测试过）
-- 官方 `agy` 1.5.9 或更高版本，位置必须是 `%USERPROFILE%\.gemini\bin\agy.exe`
+- 官方 `agy` 1.5.9 或更高版本。应用会自动扫描 `%USERPROFILE%\.gemini\bin\agy.exe`、`%LOCALAPPDATA%\agy\bin\agy.exe` 和 `PATH` 中的 `agy.exe`，忽略低于 1.5.9 的版本，选择语义版本号最高的那一份（同版本优先 `.gemini\bin`）。也可设置环境变量 `AGY_PATH` 指定特定路径（仍需 ≥ 1.5.9，不会回退到其他路径）。
 
 可选：
 
@@ -35,19 +35,17 @@
 ## 安装
 
 1. 按[官方说明](https://antigravity.google/docs/getting-started/?tab=cli)安装 `agy`。
-2. 在 PowerShell 里检查应用要用的那一份：
+2. 在 PowerShell 里确认你安装的 `agy` 版本为 1.5.9 或更高（例如检查默认安装位置之一）：
 
    ```powershell
    & "$env:USERPROFILE\.gemini\bin\agy.exe" --version
+   # 或
+   & "$env:LOCALAPPDATA\agy\bin\agy.exe" --version
+   # 或
+   agy --version
    ```
 
-   如果找不到文件，从官方脚本的默认安装目录复制一份，再确认版本为 1.5.9 或更高：
-
-   ```powershell
-   New-Item -ItemType Directory -Force "$env:USERPROFILE\.gemini\bin" | Out-Null
-   Copy-Item "$env:LOCALAPPDATA\agy\bin\agy.exe" "$env:USERPROFILE\.gemini\bin\agy.exe"
-   & "$env:USERPROFILE\.gemini\bin\agy.exe" --version
-   ```
+   如需固定使用某一份二进制，可设置环境变量 `AGY_PATH` 指向该 `agy.exe`（仍需满足 1.5.9 或更高版本）。
 
 3. 从 [Releases](https://github.com/zhpy2004/antigravity_prove/releases) 下载 `antigravity-desktop-x.y.z-setup.exe` 并运行。安装包没有代码签名，Windows 可能提示"已保护你的电脑"。先核对发布页上的 SHA-256，一致再点"更多信息 → 仍要运行"。
 4. 打开应用，按提示登录，选一个项目文件夹，开始对话。

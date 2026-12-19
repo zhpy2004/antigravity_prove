@@ -12,6 +12,8 @@ export function AboutSection({ api, host }: { api: AgyApi; host: HostState }): R
   const [log, setLog] = useState<string | null>(null)
   const [loadingLog, setLoadingLog] = useState(false)
 
+  const info = host.agent.info
+
   useEffect(() => {
     let live = true
     api.appInfo().then(
@@ -21,9 +23,8 @@ export function AboutSection({ api, host }: { api: AgyApi; host: HostState }): R
     return () => {
       live = false
     }
-  }, [api])
+  }, [api, info])
 
-  const info = host.agent.info
   const rows: [string, string][] = [
     [t('appVersion'), app?.appVersion || '—'],
     [t('agyVersion'), info?.version ?? '—'],
