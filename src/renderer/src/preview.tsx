@@ -35,6 +35,7 @@ import type { PetMood } from './pet'
 import type { UsageEntry } from '../../shared/usage-summary'
 import type { UsageSnapshot } from '../../shared/usage-snapshot'
 import { renderPluginsPreview } from './preview-plugins'
+import { WorkspaceDesign, type DesignVersion } from './design/WorkspaceDesign'
 
 const params = new URLSearchParams(location.search)
 // The host adds the full-access mode to agy's list (src/main/full-access.ts): show it here too.
@@ -620,7 +621,14 @@ if (prototype) {
       </div>
     </I18nProvider>
   )
-} else createRoot(document.getElementById('root')!).render(<App api={api} />)
+} else {
+  const design = (params.get('design') as DesignVersion | null) ?? 'visual'
+  createRoot(document.getElementById('root')!).render(
+    <WorkspaceDesign version={design}>
+      <App api={api} />
+    </WorkspaceDesign>
+  )
+}
 
 if (!prototype && params.get('page') === 'settings') {
   // ?page=settings[&section=usage]: open the settings page the way a user would (sidebar gear,

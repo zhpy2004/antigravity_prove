@@ -20,3 +20,4 @@ private-plugins/
 /docs/*
 !/docs/plugins.md
 !/docs/images/
+!/docs/adr/
