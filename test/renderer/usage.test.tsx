@@ -21,6 +21,9 @@ const hostWith = (cli: HostState['cli'] = {}): HostState => ({
   loaded: true,
   updateSettings: vi.fn(async () => {}),
   agent: { info: null, loggedOut: false },
+  catalog: null,
+  catalogRefresh: { state: 'idle' },
+  refreshCatalog: vi.fn(async () => ({ catalog: null, usage: okUsage, ok: true })),
   cli,
   refreshCli: vi.fn(async () => {})
 })
@@ -57,7 +60,7 @@ test('asks agy on open (cached) and on Refresh (forced); shows a wait note meanw
   expect(screen.getByText('Asking agy… (about 8 s)')).toBeInTheDocument()
   expect(host.refreshCli).toHaveBeenCalledWith('usage', false)
   await userEvent.click(screen.getByRole('button', { name: 'Refresh' }))
-  expect(host.refreshCli).toHaveBeenCalledWith('usage', true)
+  expect(host.refreshCatalog).toHaveBeenCalledTimes(1)
 })
 
 test('refreshes every 5 minutes while open', () => {

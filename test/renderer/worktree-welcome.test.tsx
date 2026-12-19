@@ -234,7 +234,15 @@ function gitHost(updateSettings = vi.fn(async () => {})) {
     ...DEFAULT_SETTINGS,
     git: { ...DEFAULT_SETTINGS.git, worktreeByRepo: { 'C:/r': { on: true, source: 'main' } } }
   }
-  return { updateSettings, host: { settings, updateSettings } }
+  return {
+    updateSettings,
+    host: {
+      settings,
+      catalogRefresh: { state: 'idle' },
+      refreshCatalog: vi.fn(async () => ({ catalog: null, usage: {} as never, ok: true })),
+      updateSettings
+    }
+  }
 }
 
 test('settings Git section: prefix, location and the .worktreeinclude note', async () => {
