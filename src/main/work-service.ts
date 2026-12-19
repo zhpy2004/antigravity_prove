@@ -8,7 +8,24 @@ import type { SessionManager } from './session-manager'
 import type { GitService } from './git/git-service'
 import type { HostBroadcast } from '../shared/ipc-contract'
 import type { ManagerEvent } from '../shared/types'
-import type { Finding, PullStatus, Schedule, WorkAction, WorkState, WorkRun } from '../shared/work'
+import {
+  WORK_MODEL_UNAVAILABLE,
+  formatUnavailableModelError,
+  type Finding,
+  type PullStatus,
+  type Schedule,
+  type WorkAction,
+  type WorkState,
+  type WorkRun
+} from '../shared/work'
+
+export class WorkModelUnavailableError extends Error {
+  readonly code = WORK_MODEL_UNAVAILABLE
+  constructor(readonly model: string) {
+    super(formatUnavailableModelError(model))
+    this.name = 'WorkModelUnavailableError'
+  }
+}
 import type { PluginToolDef } from '../shared/plugin-api'
 import { parseUnifiedDiff } from '../shared/diff-parse'
 import { isSensitivePath } from './sensitive-paths'
@@ -368,6 +385,7 @@ export class WorkService {
         const opt = init.configOptions.find((x) => x.id === key)
         if (!opt?.options.some((o) => o.value === value)) {
           if (value === 'default' && !opt) continue
+          if (key === 'model') throw new WorkModelUnavailableError(value)
           throw Error('WORK_CONFIG')
         }
         if (opt.currentValue !== value)

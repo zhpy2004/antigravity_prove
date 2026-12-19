@@ -344,3 +344,127 @@ test('permanent cleanup is exact-id, single-match and checks eligibility again a
   expect(await clean(id)).toBe(true)
   expect(run).toHaveBeenLastCalledWith(['conversations', 'clean', '--yes', id])
 })
+
+test('scheduled tasks abort with structured error instead of substituting a retired model', async () => {
+  const send = vi.fn(),
+    setConfig = vi.fn(async () => undefined),
+    emit = vi.fn(),
+    file = join(dir, 'retired-jobs.json')
+  // Seed a legacy history entry without error/model fields to ensure backward compatibility.
+  const future = Date.now() + 3600000
+  writeFileSync(
+    file,
+    JSON.stringify([
+      {
+        id: 'legacy-1',
+        parent: 'main',
+        cwd: dir,
+        name: 'Nightly audit',
+        prompt: 'Check dependencies',
+        once: future,
+        next: future,
+        enabled: true,
+        catchUp: false,
+        model: 'claude-sonnet-4-6',
+        mode: 'default',
+        history: [{ time: Date.now() - 60000, status: 'done', session: 'old-s' }]
+      }
+    ])
+  )
+  let configOptions = [
+    {
+      id: 'model',
+      name: 'Model',
+      currentValue: 'gemini-4-hydrogen',
+      options: [{ value: 'gemini-4-hydrogen', name: 'Gemini 4 Hydrogen' }]
+    },
+    {
+      id: 'mode',
+      name: 'Mode',
+      currentValue: 'default',
+      options: [
+        { value: 'default', name: 'Default' },
+        { value: 'plan', name: 'Plan' }
+      ]
+    }
+  ]
+  const manager = {
+    cwdOf: () => dir,
+    loadedIds: () => ['main'],
+    isRunning: () => false,
+    send,
+    setConfig,
+    newSession: async () => ({ sessionId: 'child-retired', configOptions })
+  } as unknown as SessionManager
+  const service = new WorkService(
+    {
+      manager: () => manager,
+      git: {} as GitService,
+      emit,
+      confirm: async () => true,
+      archived: () => false,
+      archive: async () => false,
+      title: () => undefined
+    },
+    file
+  )
+  let caught: unknown
+  try {
+    await service.act('main', { kind: 'run', id: 'legacy-1' })
+  } catch (e) {
+    caught = e
+  }
+  expect(caught).toBeInstanceOf(Error)
+  expect(caught).toMatchObject({
+    code: 'WORK_MODEL_UNAVAILABLE',
+    model: 'claude-sonnet-4-6',
+    message: 'WORK_MODEL_UNAVAILABLE:claude-sonnet-4-6'
+  })
+  expect(setConfig).not.toHaveBeenCalled()
+  expect(send).not.toHaveBeenCalled()
+  expect(emit).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'work-open' }))
+  const persisted = JSON.parse(readFileSync(file, 'utf8'))
+  expect(persisted[0].history[0]).toMatchObject({
+    status: 'failed',
+    error: 'WORK_MODEL_UNAVAILABLE',
+    model: 'claude-sonnet-4-6'
+  })
+  expect(persisted[0].history[1]).toEqual({
+    time: expect.any(Number),
+    status: 'done',
+    session: 'old-s'
+  })
+
+  // Missing model dimension altogether also fails explicitly without sending a prompt.
+  configOptions = [
+    {
+      id: 'mode',
+      name: 'Mode',
+      currentValue: 'default',
+      options: [{ value: 'default', name: 'Default' }]
+    }
+  ]
+  await expect(service.act('main', { kind: 'run', id: 'legacy-1' })).rejects.toMatchObject({
+    code: 'WORK_MODEL_UNAVAILABLE',
+    model: 'claude-sonnet-4-6'
+  })
+  expect(send).not.toHaveBeenCalled()
+
+  // Invalid non-model config (mode) keeps existing WORK_CONFIG semantics.
+  service.schedules.save(
+    'main',
+    dir,
+    {
+      name: 'Bad mode',
+      prompt: 'Check',
+      once: Date.now() + 3600000,
+      enabled: true,
+      catchUp: false,
+      model: undefined,
+      mode: 'plan'
+    },
+    'legacy-1'
+  )
+  await expect(service.act('main', { kind: 'run', id: 'legacy-1' })).rejects.toThrow('WORK_CONFIG')
+  expect(send).not.toHaveBeenCalled()
+})

@@ -1,7 +1,14 @@
-import { useState, useEffect } from 'react'
-import type { Schedule, ScheduleInput, WorkState } from '../../../shared/work'
-import type { SessionView } from '../../../shared/types'
+import { useState, useEffect, useId, useRef } from 'react'
+import {
+  WORK_MODEL_UNAVAILABLE,
+  parseUnavailableModelError,
+  type Schedule,
+  type ScheduleInput,
+  type WorkState
+} from '../../../shared/work'
+import type { ConfigOption, SessionView } from '../../../shared/types'
 import type { Dock } from './dev-dock'
+import { Icon } from './Icon'
 import type { Run } from './WorkPanel'
 const blank: ScheduleInput = {
   name: '',
@@ -21,6 +28,7 @@ function localTime(time: number): string {
 export function SchedulesPanel({
   dock,
   view,
+  catalogOptions,
   state,
   run,
   busy,
@@ -29,6 +37,7 @@ export function SchedulesPanel({
 }: {
   dock: Dock
   view: SessionView
+  catalogOptions?: ConfigOption[]
   state: WorkState
   run: Run
   busy: boolean
@@ -40,9 +49,31 @@ export function SchedulesPanel({
   const [freq, choose] = useState<Frequency>('daily')
   const [time, setTime] = useState('09:00')
   const [day, setDay] = useState('1')
+  const [detailsOpen, setDetailsOpen] = useState(false)
+  const [focusTick, setFocusTick] = useState(0)
   const [mounts, setMounts] = useState<string[]>([])
   const [skills, setSkills] = useState<string[]>([])
-  const models = view.configOptions.find((o) => o.id === 'model')?.options ?? []
+  const errorId = useId()
+  const modelSelectRef = useRef<HTMLSelectElement>(null)
+  const focusPending = useRef(false)
+  const catalogModels = catalogOptions?.find((o) => o.id === 'model')?.options
+  const models =
+    catalogModels && catalogModels.length > 0
+      ? catalogModels
+      : (view.configOptions.find((o) => o.id === 'model')?.options ?? [])
+  const isModelUnavailable = (model?: string): boolean =>
+    !!model && models.length > 0 && !models.some((m) => m.value === model)
+  const invalidModel = isModelUnavailable(form?.model)
+  const [invalidSeen, setInvalidSeen] = useState(false)
+  if (invalidModel !== invalidSeen) {
+    setInvalidSeen(invalidModel)
+    if (invalidModel) setDetailsOpen(true)
+  }
+  useEffect(() => {
+    if (!form || !focusPending.current) return
+    focusPending.current = false
+    modelSelectRef.current?.focus()
+  }, [form, focusTick])
   const { api, id } = dock
   useEffect(() => {
     void api
@@ -62,6 +93,13 @@ export function SchedulesPanel({
     choose(row ? (row.once ? 'once' : 'cron') : 'daily')
     setDay('1')
     setTime('09:00')
+    setDetailsOpen(isModelUnavailable(row?.model))
+  }
+  const reselectModel = (row: Schedule): void => {
+    begin(row)
+    setDetailsOpen(true)
+    focusPending.current = true
+    setFocusTick((n) => n + 1)
   }
   const change = (v: Partial<ScheduleInput>): void => edit((old) => ({ ...(old ?? blank), ...v }))
   const date = (n?: number): string => (n ? new Date(n).toLocaleString() : '—')
@@ -91,8 +129,14 @@ export function SchedulesPanel({
   }
   return (
     <>
-      <h3>
-        {zh ? '定时任务' : 'Scheduled tasks'}{' '}
+      <h3 className="sched-head">
+        <span>{zh ? '定时任务' : 'Scheduled tasks'}</span>
+        {form && invalidModel && (
+          <span className="sched-tag bad">
+            <Icon name="alert" size={13} />
+            <span>{zh ? '模型不可用' : 'Model unavailable'}</span>
+          </span>
+        )}
         {!form && <button onClick={() => begin()}>{zh ? '＋ 新建' : '+ New'}</button>}
       </h3>
       {form ? (
@@ -179,15 +223,37 @@ export function SchedulesPanel({
               <input type="time" required value={time} onChange={(e) => setTime(e.target.value)} />
             )}
           </label>
-          <details>
+          <details open={detailsOpen} onToggle={(e) => setDetailsOpen(e.currentTarget.open)}>
             <summary>{zh ? '模型、权限与扩展' : 'Model, permissions and extensions'}</summary>
-            <label>
-              {zh ? '模型' : 'Model'}
+            <label className={`sched-model-field${invalidModel ? ' invalid' : ''}`}>
+              <span className="sched-label-row">
+                <span>{zh ? '模型' : 'Model'}</span>
+                {invalidModel ? (
+                  <span className="sched-tag bad">
+                    <Icon name="alert" size={12} />
+                    <span>{zh ? '已下线' : 'Retired'}</span>
+                  </span>
+                ) : form.model && models.length > 0 ? (
+                  <span className="sched-tag ok">
+                    <Icon name="check" size={12} />
+                    <span>{zh ? '可用' : 'Available'}</span>
+                  </span>
+                ) : null}
+              </span>
               <select
+                ref={modelSelectRef}
                 value={form.model ?? ''}
+                aria-invalid={invalidModel}
+                aria-describedby={invalidModel ? errorId : undefined}
                 onChange={(e) => change({ model: e.target.value || undefined })}
               >
                 <option value="">{zh ? '默认' : 'Default'}</option>
+                {invalidModel && form.model && (
+                  <option value={form.model}>
+                    {form.model}
+                    {zh ? '（已不可用）' : ' (unavailable)'}
+                  </option>
+                )}
                 {models.map((m) => (
                   <option key={m.value} value={m.value}>
                     {m.name}
@@ -195,6 +261,17 @@ export function SchedulesPanel({
                 ))}
               </select>
             </label>
+            {invalidModel && form.model && (
+              <div className="sched-field-error" id={errorId} role="alert">
+                <Icon name="alert" size={14} />
+                <span>
+                  <strong>{form.model}</strong>{' '}
+                  {zh
+                    ? '已不在当前 agy 核心提供的模型列表中。定时任务不会静默切换模型，请重新选择一个可用模型（或选“默认”）后再运行。'
+                    : 'is no longer offered by agy Core. Scheduled tasks never switch models silently — reselect a live model (or Default) before running.'}
+                </span>
+              </div>
+            )}
             <label>
               {zh ? '权限' : 'Permissions'}
               <select
@@ -264,7 +341,15 @@ export function SchedulesPanel({
           </p>
           {state.schedules.map((row) => (
             <section key={row.id}>
-              <b>{row.name}</b>
+              <div className="sched-row-head">
+                <b>{row.name}</b>
+                {isModelUnavailable(row.model) && (
+                  <span className="sched-tag bad">
+                    <Icon name="alert" size={12} />
+                    <span>{zh ? '模型不可用' : 'Model unavailable'}</span>
+                  </span>
+                )}
+              </div>
               <p>
                 {row.enabled ? date(row.next) : zh ? '已暂停' : 'Paused'} ·{' '}
                 {row.cron ?? date(row.once)}
@@ -285,16 +370,49 @@ export function SchedulesPanel({
               {!!row.history.length && (
                 <details>
                   <summary>{zh ? '执行记录' : 'Run history'}</summary>
-                  {row.history.map((r, i) => (
-                    <p key={i}>
-                      {date(r.time)} · {r.status}{' '}
-                      {r.session && state.sessions.some((s) => s.id === r.session) && (
-                        <button onClick={() => onActivate(r.session!)}>
-                          {zh ? '查看会话' : 'View session'}
-                        </button>
-                      )}
-                    </p>
-                  ))}
+                  {row.history.map((r, i) => {
+                    const missingModel =
+                      r.error === WORK_MODEL_UNAVAILABLE
+                        ? (r.model ?? row.model ?? '')
+                        : parseUnavailableModelError(r.error)
+                    if (missingModel !== null)
+                      return (
+                        <div className="sched-history-row failed" key={i}>
+                          <Icon name="alert" size={14} />
+                          <div className="sched-history-body">
+                            <div className="sched-history-title">
+                              <strong>
+                                {zh ? '运行已中止：模型不可用' : 'Aborted: model unavailable'}
+                              </strong>
+                              <span className="sched-history-time">{date(r.time)}</span>
+                            </div>
+                            <div className="sched-history-err">
+                              {zh
+                                ? `指定模型 ${missingModel} 已下线或更名，未消耗配额。`
+                                : `Configured model ${missingModel} was retired or renamed. Zero quota spent.`}
+                            </div>
+                            <div className="sched-history-code">
+                              {missingModel
+                                ? `${WORK_MODEL_UNAVAILABLE}: ${missingModel}`
+                                : WORK_MODEL_UNAVAILABLE}
+                            </div>
+                          </div>
+                          <button type="button" onClick={() => reselectModel(row)}>
+                            {zh ? '重选模型' : 'Reselect model'}
+                          </button>
+                        </div>
+                      )
+                    return (
+                      <p key={i}>
+                        {date(r.time)} · {r.status}{' '}
+                        {r.session && state.sessions.some((s) => s.id === r.session) && (
+                          <button onClick={() => onActivate(r.session!)}>
+                            {zh ? '查看会话' : 'View session'}
+                          </button>
+                        )}
+                      </p>
+                    )
+                  })}
                 </details>
               )}
             </section>

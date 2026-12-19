@@ -487,6 +487,7 @@ function Shell({ api, host }: { api: AgyApi; host: HostState }): React.JSX.Eleme
                 key={view.sessionId}
                 dock={dock}
                 view={view}
+                catalogOptions={catalogOptions}
                 onDiff={openDiff}
                 onActivate={s.setActive}
               >
