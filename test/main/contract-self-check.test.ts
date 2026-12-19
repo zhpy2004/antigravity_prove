@@ -129,11 +129,7 @@ test.each([
     [{ ...sessionNewFixture.configOptions[0], type: 'boolean' }],
     /configOptions\[0\]\.type expected "select"/
   ],
-  [
-    'missing id',
-    [{ ...sessionNewFixture.configOptions[0], id: '' }],
-    /configOptions\[0\]\.id/
-  ],
+  ['missing id', [{ ...sessionNewFixture.configOptions[0], id: '' }], /configOptions\[0\]\.id/],
   [
     'missing name',
     [{ ...sessionNewFixture.configOptions[0], name: '  ' }],
@@ -228,7 +224,10 @@ test('fails mcp check on altered table header without leaking raw command argume
     passingDeps({
       runCliCommand: async (_located, cmd) =>
         cmd === 'mcp'
-          ? { ok: true, raw: 'NAME  MODE  STATUS  CMD\nlocal  stdio  enabled  cmd --token SECRET\n' }
+          ? {
+              ok: true,
+              raw: 'NAME  MODE  STATUS  CMD\nlocal  stdio  enabled  cmd --token SECRET\n'
+            }
           : passingDeps().runCliCommand(_located, cmd)
     })
   )
