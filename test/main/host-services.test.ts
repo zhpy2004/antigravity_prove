@@ -670,4 +670,89 @@ describe('upgrade state, dynamic appInfo, and unseen version notice', () => {
     expect(host.recordActiveAgyVersion('1.6.1')).toBeNull()
     expect(host.agyUpgradeState().versionNotice).toBeNull()
   })
+
+  test('recordActiveAgyVersion resets corrupted non-semver lastSeenAgyVersion without suppressing future notices', () => {
+    const sent: HostBroadcast[] = []
+    const settings = new AppSettingsStore(join(mkdtempSync(join(tmpdir(), 'upg-')), 's.json'))
+    settings.patch({ lastSeenAgyVersion: 'not-a-semver-value' })
+    const host = new HostServices({
+      settings,
+      cli: { run: vi.fn(), changelog: vi.fn() } as never,
+      broadcast: (e) => sent.push(e),
+      applyTheme: () => {}
+    })
+
+    expect(host.recordActiveAgyVersion('1.6.1')).toBeNull()
+    expect(settings.get().lastSeenAgyVersion).toBe('1.6.1')
+    expect(host.agyUpgradeState().versionNotice).toBeNull()
+
+    // Subsequent newer version must still notify normally.
+    expect(host.recordActiveAgyVersion('1.6.2')).toEqual({
+      version: '1.6.2',
+      previousVersion: '1.6.1'
+    })
+
+    // Partially corrupted strings containing digits also reset cleanly instead of suppressing notices.
+    settings.patch({ lastSeenAgyVersion: 'corrupt-99.0.0' })
+    expect(host.recordActiveAgyVersion('1.6.2')).toBeNull()
+    expect(settings.get().lastSeenAgyVersion).toBe('1.6.2')
+    expect(host.recordActiveAgyVersion('1.6.3')).toEqual({
+      version: '1.6.3',
+      previousVersion: '1.6.2'
+    })
+  })
+})
+
+test('failed /usage refresh after a cached ok result does not broadcast failure, yet still marks logged-out and returns ok: false', async () => {
+  const sent: HostBroadcast[] = []
+  const settings = new AppSettingsStore(join(mkdtempSync(join(tmpdir(), 'usage-keep-')), 's.json'))
+  let nextResult: AgyCliResult = {
+    ok: true,
+    command: 'usage',
+    data: { groups: [] },
+    text: '',
+    fetchedAt: 100
+  }
+  const acp = {
+    logout: vi.fn(async () => {}),
+    authenticate: vi.fn(async () => {}),
+    canCloseSession: true,
+    newSession: vi.fn(async () => ({ sessionId: 'p', configOptions: [] })),
+    closeSession: vi.fn(async () => {})
+  }
+  const host = new HostServices({
+    settings,
+    cli: { run: vi.fn(async () => nextResult), changelog: vi.fn() } as never,
+    broadcast: (e) => sent.push(e),
+    applyTheme: () => {},
+    acp: () => acp
+  })
+
+  expect((await host.agyCli('usage', true)).ok).toBe(true)
+  expect(sent.filter((e) => e.type === 'cli')).toHaveLength(1)
+
+  nextResult = { ok: false, command: 'usage', reason: 'failed', text: 'offline', fetchedAt: 200 }
+  const manual = await host.refreshRuntimeCatalog()
+  expect(manual.ok).toBe(false)
+  expect(manual.usage).toEqual(nextResult)
+  expect(sent.filter((e) => e.type === 'cli')).toHaveLength(1)
+
+  nextResult = {
+    ok: false,
+    command: 'usage',
+    reason: 'logged-out',
+    text: 'Authentication required',
+    fetchedAt: 300
+  }
+  const loggedOutRes = await host.agyCli('usage', true)
+  expect(loggedOutRes.ok).toBe(false)
+  expect(host.agentInfo().loggedOut).toBe(true)
+  expect(sent.filter((e) => e.type === 'cli')).toHaveLength(1)
+  expect(sent).toContainEqual({ type: 'agent', info: null, loggedOut: true })
+
+  // After explicit logout, a subsequent failure is allowed to broadcast (stale login cleared).
+  await host.logout()
+  nextResult = { ok: false, command: 'usage', reason: 'no-account-quota', text: '', fetchedAt: 400 }
+  await host.agyCli('usage', true)
+  expect(sent.filter((e) => e.type === 'cli')).toHaveLength(2)
 })

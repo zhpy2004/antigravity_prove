@@ -176,7 +176,9 @@ function defaultRunAcpProbe(now: () => number): (located: LocatedAgy) => Promise
           ...(sessionCloseMs !== undefined ? { sessionCloseMs } : {})
         }
       }
-      return await Promise.race([run(), timeout])
+      const runPromise = run()
+      runPromise.catch(() => {})
+      return await Promise.race([runPromise, timeout])
     } finally {
       if (timer) clearTimeout(timer)
       client.dispose()

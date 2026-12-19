@@ -239,3 +239,26 @@ test('a slow earlier load cannot overwrite a newer one', async () => {
   expect(screen.getByRole('region', { name: 'By model' })).toHaveTextContent('Newer Model')
   expect(screen.queryByText('Older Model')).toBeNull()
 })
+
+test('shows inline error feedback and retry button when manual catalog refresh fails even if /usage succeeded', async () => {
+  const cachedHost: HostState = {
+    ...hostWith({ usage: okUsage }),
+    catalog: {
+      configOptions: [],
+      fetchedAt: new Date(2026, 10, 27, 9, 5).getTime()
+    },
+    catalogRefresh: { state: 'error' }
+  }
+  const { rerender } = render(<UsageSection api={fakeApi()} host={cachedHost} />)
+  expect(screen.getByText(/Retained cached Runtime Catalog from 09:05/)).toBeInTheDocument()
+  await userEvent.click(screen.getByRole('button', { name: 'Retry' }))
+  expect(cachedHost.refreshCatalog).toHaveBeenCalledTimes(1)
+
+  const uncachedHost: HostState = {
+    ...hostWith({ usage: okUsage }),
+    catalog: null,
+    catalogRefresh: { state: 'error' }
+  }
+  rerender(<UsageSection api={fakeApi()} host={uncachedHost} />)
+  expect(screen.getByText(/No cached Runtime Catalog available yet/)).toBeInTheDocument()
+})

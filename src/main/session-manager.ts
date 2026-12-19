@@ -588,6 +588,26 @@ export class SessionManager extends EventEmitter {
     return this.sessions.size === 0 && this.loads.size === 0 && this.reloading.size === 0
   }
 
+  /** Remove a session from tracking, unregister its bridge key, and best-effort close it in agy. */
+  async closeSession(sessionId: string): Promise<void> {
+    const s = this.sessions.get(sessionId)
+    if (!s) return
+    this.sessions.delete(sessionId)
+    if (this.byHostKey.get(s.hostKey) === sessionId) {
+      this.byHostKey.delete(s.hostKey)
+      this.deps.bridge.unregisterSession(s.hostKey)
+    }
+    s.closed = true
+    this.settlePending(s)
+    if (this.deps.acp.canCloseSession) {
+      try {
+        await this.deps.acp.closeSession(sessionId)
+      } catch {
+        /* best-effort cleanup */
+      }
+    }
+  }
+
   /** Bind menu callbacks to the exact turn visible when the menu opened. */
   runningTurns(): RunningTurn[] {
     return [...this.sessions.values()]

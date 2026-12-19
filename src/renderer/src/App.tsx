@@ -1,7 +1,7 @@
-import { useCallback, useContext, useEffect, useState } from 'react'
+import { useCallback, useContext, useEffect, useRef, useState } from 'react'
 import { UxStudyContext } from './ux-study-context'
 import { CommandMenu } from './components/CommandMenu'
-import type { AgyApi } from '../../shared/ipc-contract'
+import type { AgyApi, CatalogSurface } from '../../shared/ipc-contract'
 import { FULL_ACCESS } from '../../shared/full-access'
 import { folderName } from '../../shared/paths'
 import type { ConfigOption, SessionSummary } from '../../shared/types'
@@ -91,6 +91,7 @@ function Shell({ api, host }: { api: AgyApi; host: HostState }): React.JSX.Eleme
     version: string
     trigger: HTMLElement | null
   } | null>(null)
+  const mainRef = useRef<HTMLElement>(null)
   const inSettings = page === 'settings'
   // Start in the preferred transcript view once the settings file has been read.
   const { loaded, settings } = host
@@ -145,11 +146,7 @@ function Shell({ api, host }: { api: AgyApi; host: HostState }): React.JSX.Eleme
     void saveSettings({ lastCommands: liveCommands })
   }, [liveCommands, hostSettings.lastCommands, saveSettings])
   const view = s.activeId ? s.views[s.activeId] : undefined
-  const surface: 'welcome' | 'settings' | 'session' = inSettings
-    ? 'settings'
-    : view
-      ? 'session'
-      : 'welcome'
+  const surface: CatalogSurface = inSettings ? 'settings' : view ? 'session' : 'welcome'
   useEffect(() => {
     void api.setCatalogSurface(surface).catch(() => {})
   }, [api, surface])
@@ -396,7 +393,7 @@ function Shell({ api, host }: { api: AgyApi; host: HostState }): React.JSX.Eleme
               refreshKey={`${listVersion}:${runningIds}:${host.agent.loggedOut}:${host.login}`}
             />
           )}
-          <main className="main">
+          <main className="main" ref={mainRef} tabIndex={-1}>
             {(host.agent.loggedOut || host.upgrade || host.versionNotice) && (
               <div className="banner-stack">
                 {host.agent.loggedOut && (
@@ -528,7 +525,6 @@ function Shell({ api, host }: { api: AgyApi; host: HostState }): React.JSX.Eleme
                       worktreeCleaned={worktreeCleaned}
                       usage={host.cli.usage}
                       onOpenUsage={onOpenUsage}
-                      defaultConfigOptions={catalogOptions}
                       canLoadSession={host.agent.info?.canLoadSession}
                       imagesAllowed={host.agent.info?.promptCapabilities.image ?? true}
                       pet={{
@@ -622,6 +618,9 @@ function Shell({ api, host }: { api: AgyApi; host: HostState }): React.JSX.Eleme
             api={api}
             version={changelogModal.version}
             trigger={changelogModal.trigger}
+            fallbackFocus={() =>
+              document.querySelector<HTMLElement>('.sidebar-settings') ?? mainRef.current
+            }
             onClose={() => setChangelogModal(null)}
           />
         )}

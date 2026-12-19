@@ -66,6 +66,7 @@ export class AgyUpgradeWatcher {
   private snapshot = new Map<string, FileMeta | null>()
   private pending: AgyUpgradeInfo | null = null
   private inFlight: Promise<UpgradeCheckResult> | null = null
+  private recordSeq = 0
 
   constructor(private readonly deps: AgyUpgradeWatcherDeps) {
     this.env = deps.env ?? process.env
@@ -118,6 +119,7 @@ export class AgyUpgradeWatcher {
     const { next } = await this.snapshotCandidates()
     const key = normalizeAgyPathKey(found.path)
     const meta = next.has(key) ? next.get(key)! : await this.readMeta(found.path)
+    this.recordSeq++
     this.snapshot = next
     this.active = {
       path: found.path,
@@ -162,7 +164,6 @@ export class AgyUpgradeWatcher {
       return 'banner'
     }
 
-    this.snapshot = next
     let found: LocatedAgy
     try {
       found = await this.locateFn()
@@ -171,6 +172,7 @@ export class AgyUpgradeWatcher {
     }
 
     if (!this.isUpgrade(found, active)) {
+      this.snapshot = next
       if (this.pending) {
         this.pending = null
         this.deps.onUpgrade(null)
@@ -179,10 +181,13 @@ export class AgyUpgradeWatcher {
     }
 
     if (this.deps.isIdle()) {
+      const seq = this.recordSeq
       await this.deps.reload()
+      if (this.recordSeq === seq) this.snapshot = next
       return 'reloaded'
     }
 
+    this.snapshot = next
     const upgrade: AgyUpgradeInfo = {
       currentVersion: active.version,
       availableVersion: found.version,

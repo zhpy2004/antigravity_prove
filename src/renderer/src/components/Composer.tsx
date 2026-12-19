@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { AgyApi } from '../../../shared/ipc-contract'
 import { folderName } from '../../../shared/paths'
-import type { ConfigOption, QueuedPrompt, SessionView } from '../../../shared/types'
+import type { QueuedPrompt, SessionView } from '../../../shared/types'
 import { Icon } from './Icon'
 import { PillMenu } from './PillMenu'
 import { MoreOptionsMenu } from './MoreOptionsMenu'
@@ -71,8 +71,7 @@ export function Composer({
   imagesAllowed = true,
   canLoadSession = true,
   onOpenUsage,
-  pet,
-  defaultConfigOptions
+  pet
 }: {
   view: SessionView
   sessionId: string
@@ -91,8 +90,6 @@ export function Composer({
   onOpenUsage?: () => void
   /** The desk pet above the input (Settings › General › Appearance). */
   pet?: { enabled: boolean; coat: PetCoat }
-  /** Optional Runtime Catalog defaults for displaying the non-default badge on extra dimensions. */
-  defaultConfigOptions?: ConfigOption[]
 }): React.JSX.Element {
   // Unsent text is kept per session, so switching sessions (or restarting) doesn't lose it.
   const [text, setText] = useState(() => readDraft(sessionId))
@@ -692,11 +689,6 @@ export function Composer({
         <MoreOptionsMenu
           options={view.configOptions}
           valueOf={(o) => o.currentValue}
-          defaultOf={
-            defaultConfigOptions
-              ? (o) => defaultConfigOptions.find((d) => d.id === o.id)?.currentValue
-              : undefined
-          }
           open={menu?.which === 'more'}
           onOpenChange={(o) => setMenu(o ? { which: 'more' } : null)}
           onPick={(id, value) => void api.setConfig(sessionId, id, value)}

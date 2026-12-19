@@ -105,4 +105,33 @@ test('clicking View changelog opens accessible dialog, persists seen version, an
 
   await userEvent.keyboard('{Escape}')
   await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+  expect(document.activeElement).not.toBe(document.body)
+  expect(screen.getByRole('button', { name: 'Settings' })).toHaveFocus()
+})
+
+test('ChangelogDialog restores focus to main container when both trigger and sidebar Settings button are gone', async () => {
+  const api = fakeApi()
+  let push: (e: HostBroadcast) => void = () => {}
+  api.onHost.mockImplementation((cb: (e: HostBroadcast) => void) => {
+    push = cb
+    return () => {}
+  })
+  api.agyUpgradeState.mockResolvedValue({
+    upgrade: null,
+    versionNotice: { version: '1.6.1', previousVersion: '1.6.0' }
+  })
+  api.acknowledgeAgyVersion.mockImplementation(async () => {
+    push({ type: 'version-notice', notice: null })
+  })
+  api.agyChangelog.mockResolvedValue('agy 1.6.1')
+  localStorage.setItem('layout.sidebar', '0')
+
+  render(<App api={api} />)
+  await userEvent.click(await screen.findByRole('button', { name: 'View changelog' }))
+  await screen.findByRole('dialog', { name: 'agy Core 1.6.1 changelog' })
+
+  await userEvent.keyboard('{Escape}')
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+  expect(document.activeElement).not.toBe(document.body)
+  expect(screen.getByRole('main')).toHaveFocus()
 })

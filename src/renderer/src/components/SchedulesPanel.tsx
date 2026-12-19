@@ -388,8 +388,8 @@ export function SchedulesPanel({
                             </div>
                             <div className="sched-history-err">
                               {zh
-                                ? `指定模型 ${missingModel} 已下线或更名，未消耗配额。`
-                                : `Configured model ${missingModel} was retired or renamed. Zero quota spent.`}
+                                ? `指定模型 ${missingModel} 已下线或更名，未消耗配额，请重新选择可用模型。`
+                                : `Configured model ${missingModel} was retired or renamed (zero quota spent). Please select an available model.`}
                             </div>
                             <div className="sched-history-code">
                               {missingModel

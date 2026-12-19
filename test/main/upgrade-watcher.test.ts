@@ -182,3 +182,44 @@ test('respects AGY_PATH override, skips while restarting, and deduplicates concu
   expect(await Promise.all([p1, p2])).toEqual(['reloaded', 'reloaded'])
   expect(s.reload).toHaveBeenCalledTimes(1)
 })
+
+test('transient locate failure leaves snapshot uncommitted so the next check retries discovery', async () => {
+  let attempt = 0
+  const s = setup({
+    files: { [PRIMARY]: { size: 100, mtimeMs: 10 }, [LOCAL]: null },
+    locateImpl: async () => {
+      if (++attempt === 1) throw new Error('EBUSY')
+      return { path: LOCAL, version: '1.6.1' }
+    }
+  })
+  await s.watcher.recordActive({ path: PRIMARY, version: '1.6.0' })
+
+  s.files[LOCAL] = { size: 120, mtimeMs: 20 }
+  expect(await s.watcher.check()).toBe('unchanged')
+  expect(s.locate).toHaveBeenCalledTimes(1)
+  expect(s.reload).not.toHaveBeenCalled()
+
+  // Same metadata on the next check must retry locate() and reload.
+  expect(await s.watcher.check()).toBe('reloaded')
+  expect(s.locate).toHaveBeenCalledTimes(2)
+  expect(s.reload).toHaveBeenCalledTimes(1)
+})
+
+test('failed silent reload leaves snapshot uncommitted so the next check retries reload', async () => {
+  const s = setup({
+    files: { [PRIMARY]: { size: 100, mtimeMs: 10 }, [LOCAL]: null },
+    locateImpl: async () => ({ path: LOCAL, version: '1.6.1' })
+  })
+  await s.watcher.recordActive({ path: PRIMARY, version: '1.6.0' })
+  s.reload.mockRejectedValueOnce(new Error('spawn failed'))
+
+  s.files[LOCAL] = { size: 120, mtimeMs: 20 }
+  await expect(s.watcher.check()).rejects.toThrow('spawn failed')
+  expect(s.locate).toHaveBeenCalledTimes(1)
+  expect(s.reload).toHaveBeenCalledTimes(1)
+
+  // Next check with unchanged metadata must retry instead of returning 'unchanged'.
+  expect(await s.watcher.check()).toBe('reloaded')
+  expect(s.locate).toHaveBeenCalledTimes(2)
+  expect(s.reload).toHaveBeenCalledTimes(2)
+})

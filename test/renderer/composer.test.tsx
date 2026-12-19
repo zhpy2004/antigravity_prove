@@ -251,18 +251,7 @@ test('unknown selectable configOptions appear in More options menu, unlocalized 
       }
     ]
   }
-  const defaultOptions = view.configOptions.map((o) =>
-    o.id === 'reasoning_budget' ? { ...o, currentValue: 'auto' } : o
-  )
-  render(
-    <Composer
-      view={view}
-      sessionId="s1"
-      api={api}
-      queue={[]}
-      defaultConfigOptions={defaultOptions}
-    />
-  )
+  render(<Composer view={view} sessionId="s1" api={api} queue={[]} />)
 
   const bar = screen.getByTestId('composer-controls')
   const labels = [...bar.querySelectorAll('[data-control]')].map((c) =>
@@ -277,9 +266,10 @@ test('unknown selectable configOptions appear in More options menu, unlocalized 
   await userEvent.click(screen.getByRole('menuitemradio', { name: /^none/ }))
   expect(api.setConfig).toHaveBeenCalledWith('s1', 'thought_level', 'none')
 
-  // More options shows non-default count badge (1: reasoning_budget differs from default 'auto').
+  // More options does not render a false non-default count badge from mutable Runtime Catalog values.
   const moreBtn = screen.getByRole('button', { name: /^More options/ })
-  expect(moreBtn).toHaveTextContent('1')
+  expect(moreBtn).not.toHaveTextContent(/\d/)
+  expect(moreBtn).not.toHaveAttribute('data-tone', 'has-extra')
   await userEvent.click(moreBtn)
   const menu = screen.getByRole('menu', { name: 'More options' })
   expect(within(menu).queryByRole('group', { name: 'empty_dim' })).toBeNull()

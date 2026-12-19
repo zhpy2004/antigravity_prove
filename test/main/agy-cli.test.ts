@@ -322,3 +322,67 @@ test('setAgyPath updates the spawned binary and clearCache clears changelog cach
   procs[2].finish(FX('usage.json'))
   await usage
 })
+
+test('clearCache invalidates in-flight run() so post-reload calls do not join and stale completions do not poison cache', async () => {
+  const cli = make()
+  const staleRun = cli.run('usage')
+  await flush()
+  expect(procs).toHaveLength(1)
+  expect(procs[0].cmd).toBe('C:\\agy.exe')
+
+  cli.setAgyPath('C:\\new\\agy.exe')
+  cli.clearCache()
+
+  const freshRun = cli.run('usage')
+  await flush()
+  expect(procs).toHaveLength(2)
+  expect(procs[1].cmd).toBe('C:\\new\\agy.exe')
+
+  // Stale pre-reload completion must not overwrite cache or drop fresh inflight entry.
+  procs[0].finish(JSON.stringify({ command: { data: { stale: true } }, response: 'stale' }))
+  await staleRun
+
+  const joinedFresh = cli.run('usage')
+  await flush()
+  expect(procs).toHaveLength(2)
+
+  procs[1].finish(JSON.stringify({ command: { data: { fresh: true } }, response: 'fresh' }))
+  expect(await freshRun).toMatchObject({ ok: true, data: { fresh: true } })
+  expect(await joinedFresh).toMatchObject({ ok: true, data: { fresh: true } })
+  expect(await cli.run('usage')).toMatchObject({ ok: true, data: { fresh: true } })
+  expect(procs).toHaveLength(2)
+
+  // Stale completion arriving after clearCache with no fresh call also must not populate cache.
+  const staleRun2 = cli.run('credits')
+  await flush()
+  cli.clearCache()
+  procs[2].finish(JSON.stringify({ command: { data: { remaining_credits: 999 } }, response: '' }))
+  await staleRun2
+
+  const postClearCredits = cli.run('credits')
+  await flush()
+  expect(procs).toHaveLength(4)
+  procs[3].finish(JSON.stringify({ command: { data: { remaining_credits: 5 } }, response: '' }))
+  expect(await postClearCredits).toMatchObject({ ok: true, data: { remaining_credits: 5 } })
+})
+
+test('clearCache prevents stale in-flight changelog() from poisoning changelogCache', async () => {
+  const cli = make()
+  const staleLog = cli.changelog()
+  await flush()
+  expect(procs).toHaveLength(1)
+
+  cli.setAgyPath('C:\\new\\agy.exe')
+  cli.clearCache()
+
+  procs[0].finish('stale 1.6.0 notes\n')
+  await staleLog
+
+  const freshLog = cli.changelog()
+  await flush()
+  expect(procs).toHaveLength(2)
+  expect(procs[1].cmd).toBe('C:\\new\\agy.exe')
+  procs[1].finish('fresh 1.6.1 notes\n')
+  expect(await freshLog).toBe('fresh 1.6.1 notes\n')
+  expect(await cli.changelog()).toBe('fresh 1.6.1 notes\n')
+})

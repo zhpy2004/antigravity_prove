@@ -7,15 +7,12 @@ import { PillMenu } from './PillMenu'
 export function MoreOptionsMenu({
   options,
   valueOf,
-  defaultOf,
   open,
   onOpenChange,
   onPick
 }: {
   options: ConfigOption[]
   valueOf: (o: ConfigOption) => string
-  /** Optional baseline default per option, used to compute the non-default count badge. */
-  defaultOf?: (o: ConfigOption) => string | undefined
   open: boolean
   onOpenChange: (open: boolean) => void
   onPick: (configId: string, value: string) => void
@@ -23,18 +20,11 @@ export function MoreOptionsMenu({
   const { t, optionName } = useI18n()
   const extras = extraConfigOptions(options)
   if (extras.length === 0) return null
-  const nonDefaultCount = defaultOf
-    ? extras.filter((o) => {
-        const dflt = defaultOf(o)
-        return dflt !== undefined && valueOf(o) !== dflt
-      }).length
-    : 0
   return (
     <PillMenu
       control="more"
       label={t('moreOptions')}
       icon="sliders"
-      tone={nonDefaultCount > 0 ? 'has-extra' : undefined}
       open={open}
       onOpenChange={onOpenChange}
       groups={extras.map((o) => ({
@@ -51,7 +41,6 @@ export function MoreOptionsMenu({
       }))}
     >
       <span className="label">{t('moreOptions')}</span>
-      {nonDefaultCount > 0 && <span className="extra-count">{nonDefaultCount}</span>}
     </PillMenu>
   )
 }

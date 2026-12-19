@@ -982,6 +982,13 @@ function applyTheme(theme: AppSettings['theme']): void {
   nativeTheme.themeSource = theme
 }
 
+function onForeground(): void {
+  void (async () => {
+    await upgradeWatcher?.check().catch(() => {})
+    await host?.onForeground()
+  })()
+}
+
 function createWindow(): void {
   painted = { look: savedLook(), symbol: currentColors().symbol }
   mainWindow = new BrowserWindow({
@@ -1010,10 +1017,7 @@ function createWindow(): void {
   mainWindow.on('ready-to-show', () => mainWindow?.show())
   mainWindow.on('focus', () => {
     pluginHost?.windowFocus(true)
-    void (async () => {
-      await upgradeWatcher?.check().catch(() => {})
-      await host?.onForeground()
-    })()
+    onForeground()
   })
   mainWindow.on('blur', () => pluginHost?.windowFocus(false))
   // Closing hides the window to the tray (sessions keep running); quitting really closes it.
@@ -1134,12 +1138,7 @@ app.whenReady().then(async () => {
   const settings = new AppSettingsStore(join(app.getPath('userData'), 'app-settings.json'))
   appSettings = settings
   nativeTheme.themeSource = settings.get().theme
-  powerMonitor.on('resume', () => {
-    void (async () => {
-      await upgradeWatcher?.check().catch(() => {})
-      await host?.onForeground()
-    })()
-  })
+  powerMonitor.on('resume', onForeground)
   createWindow()
   agentReady = boot(settings)
   try {

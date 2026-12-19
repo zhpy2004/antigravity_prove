@@ -10,17 +10,23 @@ export function ChangelogDialog({
   api,
   version,
   trigger,
+  fallbackFocus,
   onClose
 }: {
   api: AgyApi
   version: string
   trigger: HTMLElement | null
+  fallbackFocus?: () => HTMLElement | null
   onClose: () => void
 }): React.JSX.Element {
   const { t } = useI18n()
   const titleId = useId()
   const dialogRef = useRef<HTMLDivElement>(null)
   const okRef = useRef<HTMLButtonElement>(null)
+  const fallbackRef = useRef(fallbackFocus)
+  useEffect(() => {
+    fallbackRef.current = fallbackFocus
+  })
   const [text, setText] = useState<string | null>(null)
 
   useEffect(() => {
@@ -37,6 +43,10 @@ export function ChangelogDialog({
     return () => {
       live = false
       if (trigger?.isConnected) trigger.focus()
+      else {
+        const target = fallbackRef.current?.()
+        if (target?.isConnected) target.focus()
+      }
     }
   }, [api, trigger])
 

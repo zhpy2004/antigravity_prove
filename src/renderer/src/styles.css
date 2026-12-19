@@ -3116,9 +3116,6 @@ body.resizing .sidebar-resize {
   background: var(--hover);
   color: var(--text);
 }
-.spinning {
-  animation: spin 0.9s linear infinite;
-}
 .changelog-dialog {
   width: min(520px, calc(100vw - 32px));
   display: flex;
@@ -3152,11 +3149,6 @@ body.resizing .sidebar-resize {
   display: flex;
   justify-content: flex-end;
   gap: 8px;
-}
-@media (prefers-reduced-motion: reduce) {
-  .spinning {
-    animation: none;
-  }
 }
 @media (forced-colors: active) {
   .banner-upgrade,

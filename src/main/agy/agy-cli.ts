@@ -51,6 +51,7 @@ export class AgyCli {
   private readonly cache = new Map<AgyCliCommand, AgyCliResult>()
   private readonly inflight = new Map<AgyCliCommand, Promise<AgyCliResult>>()
   private changelogCache: { text: string; at: number } | null = null
+  private generation = 0
   private active = 0
   private readonly waiting: (() => void)[] = []
 
@@ -73,6 +74,7 @@ export class AgyCli {
     // A call for a command already running shares that run, forced or not.
     const running = this.inflight.get(cmd)
     if (running) return running
+    const gen = this.generation
     const args =
       cmd === 'mcp'
         ? ['mcp', 'list']
@@ -82,25 +84,32 @@ export class AgyCli {
     const p = this.slot(() => this.exec(args))
       .then((raw) => {
         const result = this.interpret(cmd, raw)
-        if (result.ok) this.cache.set(cmd, result)
+        if (gen === this.generation && result.ok) this.cache.set(cmd, result)
         return result
       })
-      .finally(() => this.inflight.delete(cmd))
+      .finally(() => {
+        if (this.inflight.get(cmd) === p) this.inflight.delete(cmd)
+      })
     this.inflight.set(cmd, p)
     return p
   }
 
   /** Forget cached answers (e.g. after a logout or reload they no longer describe agy's state). */
   clearCache(): void {
+    this.generation++
     this.cache.clear()
+    this.inflight.clear()
     this.changelogCache = null
   }
 
   async changelog(): Promise<string> {
     const c = this.changelogCache
     if (c && this.now() - c.at < CHANGELOG_TTL) return c.text
+    const gen = this.generation
     const raw = await this.slot(() => this.exec(['changelog']))
-    if (raw.code === 0) this.changelogCache = { text: raw.out, at: this.now() }
+    if (gen === this.generation && raw.code === 0) {
+      this.changelogCache = { text: raw.out, at: this.now() }
+    }
     return raw.out
   }
 

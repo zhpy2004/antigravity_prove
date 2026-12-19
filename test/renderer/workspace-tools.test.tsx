@@ -415,6 +415,13 @@ test.each(['en', 'zh'] as const)(
     expect(
       screen.getByText(lang === 'zh' ? '运行已中止：模型不可用' : 'Aborted: model unavailable')
     ).toBeInTheDocument()
+    expect(
+      screen.getByText(
+        lang === 'zh'
+          ? '指定模型 claude-sonnet-4-6 已下线或更名，未消耗配额，请重新选择可用模型。'
+          : 'Configured model claude-sonnet-4-6 was retired or renamed (zero quota spent). Please select an available model.'
+      )
+    ).toBeInTheDocument()
     expect(screen.getByText(/WORK_MODEL_UNAVAILABLE:\s*claude-sonnet-4-6/)).toBeInTheDocument()
     expect(screen.getByText(/done/)).toBeInTheDocument()
 

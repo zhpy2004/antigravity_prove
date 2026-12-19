@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
+import { AcpClient } from '../../src/main/agy/acp-client'
 import {
   formatContractReport,
   runContractSelfCheck,
@@ -275,4 +276,46 @@ test('fails plugins check on invalid JSON or incompatible entry shape', async ()
   expect(badShape.exitCode).toBe(1)
   expect(badShape.checks[4]).toMatchObject({ id: 'plugins', status: 'fail' })
   expect(badShape.checks[4].diagnostic).toContain('enabled: boolean')
+})
+
+test('defaultRunAcpProbe handles timeout followed by dispose rejection without unhandledRejection', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  const unhandled: unknown[] = []
+  const onUnhandled = (reason: unknown): void => {
+    unhandled.push(reason)
+  }
+  process.on('unhandledRejection', onUnhandled)
+  let rejectInit: ((e: Error) => void) | undefined
+  const spawnSpy = vi.spyOn(AcpClient, 'spawn').mockReturnValue({
+    canCloseSession: true,
+    initialize: () =>
+      new Promise((_, reject) => {
+        rejectInit = reject
+      }),
+    newSession: vi.fn(),
+    closeSession: vi.fn(),
+    dispose: vi.fn(() => rejectInit?.(new Error('agent disposed')))
+  } as unknown as AcpClient)
+  try {
+    const promise = runContractSelfCheck({
+      locate: async () => ({ path: 'C:\\agy.exe', version: '1.6.1' }),
+      runCliCommand: async (_located, cmd) => {
+        if (cmd === 'usage') return { ok: true, data: usageFixture }
+        if (cmd === 'mcp') return { ok: true, raw: 'No MCP servers configured.\n' }
+        return { ok: true, raw: '[]' }
+      }
+    })
+    while (!rejectInit) await new Promise((r) => setImmediate(r))
+    await vi.advanceTimersByTimeAsync(30_005)
+    const report = await promise
+    await new Promise((r) => setImmediate(r))
+    expect(report.ok).toBe(false)
+    expect(report.checks[1]).toMatchObject({ id: 'acp', status: 'fail' })
+    expect(report.checks[1].diagnostic).toMatch(/timed out/i)
+    expect(unhandled).toEqual([])
+  } finally {
+    process.off('unhandledRejection', onUnhandled)
+    spawnSpy.mockRestore()
+    vi.useRealTimers()
+  }
 })

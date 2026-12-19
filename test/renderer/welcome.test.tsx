@@ -240,7 +240,8 @@ test('welcome groups unknown dimensions in More options, saves defaults, and app
   )
 
   const moreBtn = screen.getByRole('button', { name: /^More options/ })
-  expect(moreBtn).toHaveTextContent('2')
+  expect(moreBtn).not.toHaveTextContent(/\d/)
+  expect(moreBtn).not.toHaveAttribute('data-tone', 'has-extra')
   expect(screen.getByRole('button', { name: /^Model/ })).toHaveTextContent('max')
 
   // Selecting an unknown option persists it via onDefaultsChange.

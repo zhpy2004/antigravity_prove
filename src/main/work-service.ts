@@ -7,6 +7,7 @@ import { isAbsolute } from 'node:path'
 import type { SessionManager } from './session-manager'
 import type { GitService } from './git/git-service'
 import type { HostBroadcast } from '../shared/ipc-contract'
+import type { PluginToolDef } from '../shared/plugin-api'
 import type { ManagerEvent } from '../shared/types'
 import {
   WORK_MODEL_UNAVAILABLE,
@@ -26,7 +27,6 @@ export class WorkModelUnavailableError extends Error {
     this.name = 'WorkModelUnavailableError'
   }
 }
-import type { PluginToolDef } from '../shared/plugin-api'
 import { parseUnifiedDiff } from '../shared/diff-parse'
 import { isSensitivePath } from './sensitive-paths'
 import { maskText } from './mcp-mask'
@@ -384,52 +384,59 @@ export class WorkService {
         review ? [] : schedule ? (schedule.mcp ?? []) : undefined
       )
       const id = init.sessionId
-      const opts = [
-        ['model', schedule?.model],
-        ['mode', review ? 'plan' : (schedule?.mode ?? 'default')]
-      ]
-      for (const [key, value] of opts) {
-        if (!key || !value) continue
-        const opt = init.configOptions.find((x) => x.id === key)
-        if (!opt?.options.some((o) => o.value === value)) {
-          if (value === 'default' && !opt) continue
-          if (key === 'model') throw new WorkModelUnavailableError(value)
-          throw Error('WORK_CONFIG')
-        }
-        if (opt.currentValue !== value)
-          init.configOptions = (await m.setConfig(id, key, value)) ?? init.configOptions
-      }
-      if (!valid() || m !== this.deps.manager()) throw Error('WORK_CANCELLED')
-      if (
-        schedule?.mcp?.some(
-          (name) => !m.sessionMcp(id).some((x) => x.id === name && x.on && x.state === 'submitted')
-        )
-      )
-        throw Error('WORK_MCP')
-      const run: WorkRun = {
-        id,
-        parent,
-        prompt,
-        title: schedule?.name ?? (review ? '代码审查' : prompt.slice(0, 64)),
-        time: Date.now(),
-        status: 'starting',
-        output: '',
-        review,
-        schedule: schedule?.id
-      }
-      this.runs.set(id, run)
-      if (review) this.reviews.set(parent, { id, findings: [] })
-      this.deps.emit({ type: 'work-open', init, cwd })
+      let opened = false
       try {
-        const skills = schedule?.skills?.map((x) => '/' + x).join(' ')
-        m.send(id, (skills ? skills + '\n' : '') + prompt)
-        run.status = 'running'
-      } catch (e) {
-        run.status = 'failed'
-        throw e
+        const opts = [
+          ['model', schedule?.model],
+          ['mode', review ? 'plan' : (schedule?.mode ?? 'default')]
+        ]
+        for (const [key, value] of opts) {
+          if (!key || !value) continue
+          const opt = init.configOptions.find((x) => x.id === key)
+          if (!opt?.options.some((o) => o.value === value)) {
+            if (value === 'default' && !opt) continue
+            if (key === 'model') throw new WorkModelUnavailableError(value)
+            throw Error('WORK_CONFIG')
+          }
+          if (opt.currentValue !== value)
+            init.configOptions = (await m.setConfig(id, key, value)) ?? init.configOptions
+        }
+        if (!valid() || m !== this.deps.manager()) throw Error('WORK_CANCELLED')
+        if (
+          schedule?.mcp?.some(
+            (name) =>
+              !m.sessionMcp(id).some((x) => x.id === name && x.on && x.state === 'submitted')
+          )
+        )
+          throw Error('WORK_MCP')
+        const run: WorkRun = {
+          id,
+          parent,
+          prompt,
+          title: schedule?.name ?? (review ? '代码审查' : prompt.slice(0, 64)),
+          time: Date.now(),
+          status: 'starting',
+          output: '',
+          review,
+          schedule: schedule?.id
+        }
+        this.runs.set(id, run)
+        if (review) this.reviews.set(parent, { id, findings: [] })
+        this.deps.emit({ type: 'work-open', init, cwd })
+        opened = true
+        try {
+          const skills = schedule?.skills?.map((x) => '/' + x).join(' ')
+          m.send(id, (skills ? skills + '\n' : '') + prompt)
+          run.status = 'running'
+        } catch (e) {
+          run.status = 'failed'
+          throw e
+        }
+        this.changed(parent)
+        return id
+      } finally {
+        if (!opened) await m.closeSession?.(id)?.catch(() => {})
       }
-      this.changed(parent)
-      return id
     } finally {
       this.starting--
     }

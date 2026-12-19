@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import { saveAttachment } from './attachments'
 import { searchFiles } from './file-search'
 import type { AgyCli } from './agy/agy-cli'
-import { compareVersions } from './agy/locate'
+import { compareVersions, parseAgyVersion } from './agy/locate'
 import type { AppSettingsStore } from './app-settings'
 import type { AgyCliCommand, AgyCliResult } from '../shared/agy-cli-data'
 import type { AppSettings, SettingsPatch } from '../shared/app-settings'
@@ -104,7 +104,7 @@ export class HostServices {
       } | null
       /** Neutral directory used for zero-quota ACP Runtime Catalog probes (agyHome). */
       probeCwd?: string
-      /** Timeout for a single ACP Runtime Catalog probe (default 15 s). */
+      /** Timeout for a single ACP Runtime Catalog probe (default 30 s). */
       probeTimeoutMs?: number
       /** Injectable clock for catalog refresh timing. */
       now?: () => number
@@ -129,6 +129,9 @@ export class HostServices {
 
   /** When agy was last seen logged out; older cached answers can't clear that. */
   private loggedOutAt = 0
+
+  /** Whether a successful /usage response has been seen for the current login. */
+  private hasGoodUsage = false
 
   /** The Google login running in its own window, if any. */
   private login: { stop(): void } | null = null
@@ -171,7 +174,9 @@ export class HostServices {
     )
       throw new Error(`Not a read-only agy command: ${String(cmd)}`)
     const result = await this.d.cli.run(cmd, { force })
-    this.d.broadcast({ type: 'cli', result })
+    if (cmd === 'usage' && result.ok) this.hasGoodUsage = true
+    const keepCachedUsage = cmd === 'usage' && !result.ok && this.hasGoodUsage
+    if (!keepCachedUsage) this.d.broadcast({ type: 'cli', result })
     if (cmd === 'mcp' || cmd === 'plugins') return result
     if (!result.ok && result.reason === 'logged-out') this.setLoggedOut(true)
     // A fresh answer means agy is logged in (e.g. after a login in a terminal). A cached one
@@ -200,6 +205,7 @@ export class HostServices {
     const acp = this.d.acp?.()
     if (!acp) throw new Error('agy is not running')
     await acp.logout()
+    this.hasGoodUsage = false
     this.d.cli.clearCache?.() // cached quota / credits are from the old login
     this.setLoggedOut(true)
   }
@@ -344,14 +350,17 @@ export class HostServices {
     const trimmed = version.trim()
     if (!trimmed) return this.versionNotice
     const prev = this.d.settings.get().lastSeenAgyVersion
-    if (!prev) {
+    const prevTrimmed = prev?.trim() ?? ''
+    const validPrev =
+      prevTrimmed && parseAgyVersion(prevTrimmed) === prevTrimmed ? prevTrimmed : null
+    if (!validPrev) {
       this.updateSettings({ lastSeenAgyVersion: trimmed })
       this.versionNotice = null
       this.d.broadcast({ type: 'version-notice', notice: null })
       return null
     }
-    if (compareVersions(trimmed, prev) > 0) {
-      this.versionNotice = { version: trimmed, previousVersion: prev }
+    if (compareVersions(trimmed, validPrev) > 0) {
+      this.versionNotice = { version: trimmed, previousVersion: validPrev }
       this.d.broadcast({ type: 'version-notice', notice: this.versionNotice })
       return this.versionNotice
     }
@@ -366,7 +375,10 @@ export class HostServices {
     const trimmed = version.trim()
     if (!trimmed) return
     const prev = this.d.settings.get().lastSeenAgyVersion
-    if (!prev || compareVersions(trimmed, prev) > 0) {
+    const prevTrimmed = prev?.trim() ?? ''
+    const validPrev =
+      prevTrimmed && parseAgyVersion(prevTrimmed) === prevTrimmed ? prevTrimmed : null
+    if (!validPrev || compareVersions(trimmed, validPrev) > 0) {
       this.updateSettings({ lastSeenAgyVersion: trimmed })
     }
     if (this.versionNotice && compareVersions(this.versionNotice.version, trimmed) <= 0) {

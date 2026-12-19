@@ -79,6 +79,7 @@ export function useHost(api: AgyApi): HostState {
   const [cli, setCli] = useState<HostState['cli']>({})
   const [login, setLogin] = useState<HostState['login']>(null)
   const refreshSeq = useRef(0)
+  const catalogSeq = useRef(0)
   const mounted = useRef(true)
   useEffect(() => {
     mounted.current = true
@@ -94,15 +95,22 @@ export function useHost(api: AgyApi): HostState {
     const off = api.onHost((e) => {
       if (e.type === 'settings') setSettings(e.settings)
       else if (e.type === 'agent') setAgent({ info: e.info, loggedOut: e.loggedOut })
-      else if (e.type === 'catalog') setCatalog(e.catalog)
-      else if (e.type === 'upgrade') {
+      else if (e.type === 'catalog') {
+        catalogSeq.current++
+        setCatalog(e.catalog)
+      } else if (e.type === 'upgrade') {
         sawUpgrade = true
         setUpgrade(e.upgrade)
       } else if (e.type === 'version-notice') {
         sawNotice = true
         setVersionNotice(e.notice)
-      } else if (e.type === 'cli') setCli((prev) => ({ ...prev, [e.result.command]: e.result }))
-      else if (e.type === 'login') setLogin(e.state)
+      } else if (e.type === 'cli') {
+        setCli((prev) =>
+          e.result.command === 'usage' && !e.result.ok && prev.usage?.ok
+            ? prev
+            : { ...prev, [e.result.command]: e.result }
+        )
+      } else if (e.type === 'login') setLogin(e.state)
     })
     void (async () => {
       try {
@@ -159,19 +167,20 @@ export function useHost(api: AgyApi): HostState {
   const refreshCli = useCallback(
     async (cmd: AgyCliCommand, force = false) => {
       const r = await api.agyCli(cmd, force)
-      setCli((prev) => ({ ...prev, [cmd]: r }))
+      setCli((prev) => (cmd === 'usage' && !r.ok && prev.usage?.ok ? prev : { ...prev, [cmd]: r }))
     },
     [api]
   )
   const refreshCatalog = useCallback(async (): Promise<RefreshCatalogResult> => {
     const seq = ++refreshSeq.current
+    const startCatalogSeq = catalogSeq.current
     setCatalogRefresh({ state: 'refreshing' })
     try {
       const res = await api.refreshRuntimeCatalog()
-      if (mounted.current) {
-        if (res.catalog) setCatalog(res.catalog)
-        setCli((prev) => ({ ...prev, usage: res.usage }))
-        if (seq === refreshSeq.current) setCatalogRefresh({ state: res.ok ? 'idle' : 'error' })
+      if (mounted.current && seq === refreshSeq.current) {
+        if (res.catalog && catalogSeq.current === startCatalogSeq) setCatalog(res.catalog)
+        setCli((prev) => (!res.usage.ok && prev.usage?.ok ? prev : { ...prev, usage: res.usage }))
+        setCatalogRefresh({ state: res.ok ? 'idle' : 'error' })
       }
       return res
     } catch (e) {

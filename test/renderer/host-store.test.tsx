@@ -192,4 +192,122 @@ test('refreshCatalog tracks refreshing, updates catalog and usage, and retains c
   await userEvent.click(screen.getByRole('button', { name: 'Refresh' }))
   await waitFor(() => expect(screen.getByTestId('refresh-state')).toHaveTextContent('error'))
   expect(screen.getByTestId('catalog')).toHaveTextContent('model,speed')
+  expect(screen.getByTestId('usage')).toHaveTextContent('usage-ok')
+})
+
+test('refreshCatalog does not overwrite a newer catalog broadcast or newer refresh received while in flight', async () => {
+  const api = fakeApi()
+  let push: (e: HostBroadcast) => void = () => {}
+  api.onHost.mockImplementation((cb: (e: HostBroadcast) => void) => {
+    push = cb
+    return () => {}
+  })
+  let resolveFirst!: (v: unknown) => void
+  let resolveSecond!: (v: unknown) => void
+  api.refreshRuntimeCatalog = vi
+    .fn()
+    .mockImplementationOnce(() => new Promise((r) => (resolveFirst = r)))
+    .mockImplementationOnce(() => new Promise((r) => (resolveSecond = r)))
+
+  render(<Probe api={api} />)
+  await waitFor(() => expect(screen.getByTestId('loaded')).toHaveTextContent('true'))
+
+  await userEvent.click(screen.getByRole('button', { name: 'Refresh' }))
+  // A live catalog broadcast lands while the manual refresh is still pending.
+  act(() =>
+    push({
+      type: 'catalog',
+      catalog: {
+        configOptions: [{ id: 'broadcast_dim', name: 'Broadcast', currentValue: '1', options: [] }],
+        fetchedAt: 999
+      }
+    })
+  )
+  expect(screen.getByTestId('catalog')).toHaveTextContent('broadcast_dim')
+
+  // Start a second overlapping manual refresh before the first resolves.
+  await userEvent.click(screen.getByRole('button', { name: 'Refresh' }))
+
+  // Older refresh resolves with stale catalog and error: must not clobber broadcast or state.
+  await act(async () => {
+    resolveFirst({
+      ok: false,
+      catalog: {
+        configOptions: [{ id: 'stale_dim', name: 'Stale', currentValue: '1', options: [] }],
+        fetchedAt: 100
+      },
+      usage: { ok: false, command: 'usage', reason: 'failed', text: '', fetchedAt: 100 }
+    })
+    await Promise.resolve()
+  })
+  expect(screen.getByTestId('catalog')).toHaveTextContent('broadcast_dim')
+  expect(screen.getByTestId('refresh-state')).toHaveTextContent('refreshing')
+
+  // Second refresh resolves after no further broadcast: updates state cleanly.
+  await act(async () => {
+    resolveSecond({
+      ok: true,
+      catalog: {
+        configOptions: [{ id: 'fresh_dim', name: 'Fresh', currentValue: '1', options: [] }],
+        fetchedAt: 1500
+      },
+      usage: { ok: true, command: 'usage', data: {}, text: '', fetchedAt: 1500 }
+    })
+    await Promise.resolve()
+  })
+  await waitFor(() => expect(screen.getByTestId('refresh-state')).toHaveTextContent('idle'))
+  expect(screen.getByTestId('catalog')).toHaveTextContent('fresh_dim')
+  expect(screen.getByTestId('usage')).toHaveTextContent('usage-ok')
+
+  // Single refresh resolving after a newer catalog broadcast must also leave the broadcast intact.
+  let resolveThird!: (v: unknown) => void
+  api.refreshRuntimeCatalog.mockImplementationOnce(() => new Promise((r) => (resolveThird = r)))
+  await userEvent.click(screen.getByRole('button', { name: 'Refresh' }))
+  act(() =>
+    push({
+      type: 'catalog',
+      catalog: {
+        configOptions: [{ id: 'newer_broadcast', name: 'Newer', currentValue: '1', options: [] }],
+        fetchedAt: 2000
+      }
+    })
+  )
+  await act(async () => {
+    resolveThird({
+      ok: true,
+      catalog: {
+        configOptions: [{ id: 'older_manual', name: 'Older', currentValue: '1', options: [] }],
+        fetchedAt: 1800
+      },
+      usage: { ok: true, command: 'usage', data: {}, text: '', fetchedAt: 1800 }
+    })
+    await Promise.resolve()
+  })
+  expect(screen.getByTestId('catalog')).toHaveTextContent('newer_broadcast')
+  expect(screen.getByTestId('refresh-state')).toHaveTextContent('idle')
+})
+
+test('cli broadcast with failed usage does not overwrite an existing ok usage', async () => {
+  const api = fakeApi()
+  let push: (e: HostBroadcast) => void = () => {}
+  api.onHost.mockImplementation((cb: (e: HostBroadcast) => void) => {
+    push = cb
+    return () => {}
+  })
+  render(<Probe api={api} />)
+  await waitFor(() => expect(screen.getByTestId('loaded')).toHaveTextContent('true'))
+  act(() =>
+    push({
+      type: 'cli',
+      result: { ok: true, command: 'usage', data: {}, text: '', fetchedAt: 1 }
+    })
+  )
+  expect(screen.getByTestId('usage')).toHaveTextContent('usage-ok')
+  act(() =>
+    push({
+      type: 'cli',
+      result: { ok: false, command: 'usage', reason: 'failed', text: 'offline', fetchedAt: 2 }
+    })
+  )
+  expect(screen.getByTestId('usage')).toHaveTextContent('usage-ok')
 })

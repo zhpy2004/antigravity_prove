@@ -5,9 +5,10 @@ import { computeUsageStats, dailyTurns, type RangeDays } from '../../../shared/u
 import { trendSeries, type UsageSnapshot } from '../../../shared/usage-snapshot'
 import type { UsageEntry } from '../../../shared/usage-summary'
 import { DailyBars, Heatmap, RangeToggle, TrendChart } from '../components/charts'
+import { Icon } from '../components/Icon'
 import type { HostState } from '../host-store'
 import { useI18n, type Translate } from '../i18n'
-import { formatUntil } from '../time'
+import { formatClockHHMM, formatUntil } from '../time'
 
 const REFRESH_MS = 5 * 60_000
 const TREND_DAYS = 7
@@ -93,6 +94,31 @@ export function UsageSection({ api, host }: { api: AgyApi; host: HostState }): R
           {t('refresh')}
         </button>
       </div>
+
+      {catalogRefresh.state === 'error' && (
+        <div className="catalog-status-bar warn" role="status" aria-live="polite">
+          <span className="catalog-status-main">
+            <Icon name="alert" size={13} />
+            <span>
+              {host.catalog?.fetchedAt !== undefined && Number.isFinite(host.catalog.fetchedAt)
+                ? t('catalogRefreshErrorCached', {
+                    time: formatClockHHMM(host.catalog.fetchedAt)
+                  })
+                : t('catalogRefreshErrorNoCache')}
+            </span>
+          </span>
+          <button
+            type="button"
+            className="btn sm quiet"
+            onClick={() => {
+              void refreshCatalog()
+              loadStats()
+            }}
+          >
+            {t('retry')}
+          </button>
+        </div>
+      )}
 
       {!result && <p className="settings-note">{t('querying')}</p>}
       {result && !result.ok && (

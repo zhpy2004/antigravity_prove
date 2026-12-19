@@ -1,13 +1,15 @@
+import { EventEmitter } from 'node:events'
 import { mkdtempSync, rmSync, writeFileSync, readFileSync, mkdirSync, symlinkSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { PromptQueue } from '../../src/main/queue'
+import { SessionManager } from '../../src/main/session-manager'
 import { editText } from '../../src/main/file-preview'
 import { profiles } from '../../src/main/dev-profiles'
 import { nextTime, Schedules } from '../../src/main/schedules'
 import { WorkService, validateFindings, reviewPrompt } from '../../src/main/work-service'
 import { __setGhExec } from '../../src/main/git/gh'
 import { trustedComments, readPull, failing, autoMerge } from '../../src/main/git/pr-monitor'
-import type { SessionManager } from '../../src/main/session-manager'
 import type { GitService } from '../../src/main/git/git-service'
 import type { ScheduleInput } from '../../src/shared/work'
 let dir: string
@@ -521,4 +523,133 @@ test('scheduled tasks abort with structured error instead of substituting a reti
   )
   await expect(service.act('main', { kind: 'run', id: 'legacy-1' })).rejects.toThrow('WORK_CONFIG')
   expect(send).not.toHaveBeenCalled()
+})
+
+test('aborted WorkService launches close leaked sessions so SessionManager stays idle', async () => {
+  let seq = 0
+  const closedIds: string[] = []
+  const unregisteredKeys: string[] = []
+  const acp = Object.assign(new EventEmitter(), {
+    canCloseSession: true,
+    onPermissionRequest: () => {},
+    newSession: vi.fn(async () => ({
+      sessionId: `probe-${++seq}`,
+      configOptions: [
+        {
+          id: 'model',
+          name: 'Model',
+          currentValue: 'gemini-4-hydrogen',
+          options: [{ value: 'gemini-4-hydrogen', name: 'Gemini 4 Hydrogen' }]
+        },
+        {
+          id: 'mode',
+          name: 'Mode',
+          currentValue: 'default',
+          options: [{ value: 'default', name: 'Default' }]
+        }
+      ]
+    })),
+    closeSession: vi.fn(async (sessionId: string) => {
+      closedIds.push(sessionId)
+      if (sessionId === 'probe-1') throw new Error('close failed transiently')
+    }),
+    setConfigOption: vi.fn(async () => undefined)
+  })
+  const bridge = {
+    url: 'http://127.0.0.1:0',
+    registerSession: () => ({ hostKey: `hk-${seq + 1}`, token: 'tok' }),
+    unregisterSession: vi.fn((key: string) => unregisteredKeys.push(key))
+  }
+  const queue = new PromptQueue(join(dir, 'q.json'))
+  queue.load()
+  const manager = new SessionManager({
+    acp: acp as never,
+    bridge: bridge as never,
+    queue,
+    nodeExecPath: process.execPath,
+    mcpScriptPath: 'agyhost-mcp.mjs',
+    mcp: {
+      selected: () => [],
+      list: () => [],
+      remember: () => {},
+      mount: async (
+        ids: string[],
+        start: (extra: never[]) => Promise<unknown>,
+        o: { skip: (id: string, code: string) => void }
+      ) => {
+        for (const id of ids) if (id === 'missing-server') o.skip(id, 'MCP_MISSING')
+        return start([])
+      }
+    } as never
+  })
+  expect(manager.isIdle()).toBe(true)
+
+  const file = join(dir, 'leak-jobs.json')
+  const emit = vi.fn()
+  const service = new WorkService(
+    {
+      manager: () => manager,
+      git: {} as GitService,
+      emit,
+      confirm: async () => true,
+      archived: () => false,
+      archive: async () => false,
+      title: () => undefined
+    },
+    file
+  )
+
+  const future = Date.now() + 3600000
+  const retired = service.schedules.save('parent', dir, {
+    name: 'Retired model cron',
+    prompt: 'Audit',
+    once: future,
+    enabled: true,
+    catchUp: false,
+    model: 'retired-model',
+    mode: 'default'
+  })
+  await expect(service.schedules.run(retired)).rejects.toMatchObject({
+    code: 'WORK_MODEL_UNAVAILABLE',
+    model: 'retired-model'
+  })
+  expect(manager.isIdle()).toBe(true)
+  expect(closedIds).toEqual(['probe-1'])
+  expect(unregisteredKeys).toHaveLength(1)
+
+  const badMode = service.schedules.save('parent', dir, {
+    name: 'Bad mode cron',
+    prompt: 'Audit',
+    once: future,
+    enabled: true,
+    catchUp: false,
+    mode: 'plan'
+  })
+  await expect(service.schedules.run(badMode)).rejects.toThrow('WORK_CONFIG')
+  expect(manager.isIdle()).toBe(true)
+  expect(closedIds).toEqual(['probe-1', 'probe-2'])
+
+  const badMcp = service.schedules.save('parent', dir, {
+    name: 'Missing mcp cron',
+    prompt: 'Audit',
+    once: future,
+    enabled: true,
+    catchUp: false,
+    mode: 'default',
+    mcp: ['missing-server']
+  })
+  await expect(service.schedules.run(badMcp)).rejects.toThrow('WORK_MCP')
+  expect(manager.isIdle()).toBe(true)
+  expect(closedIds).toEqual(['probe-1', 'probe-2', 'probe-3'])
+
+  // Create a real parent session in manager so appMessage can pass cwd check, then abort via valid().
+  const parentInit = await manager.newSession(dir)
+  expect(manager.isIdle()).toBe(false)
+  let checks = 0
+  await expect(
+    service.appMessage(parentInit.sessionId, 'hi', true, () => ++checks === 1)
+  ).rejects.toThrow('WORK_CANCELLED')
+  expect(manager.loadedIds()).toEqual([parentInit.sessionId])
+  expect(closedIds).toEqual(['probe-1', 'probe-2', 'probe-3', 'probe-5'])
+  expect(emit).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'work-open' }))
 })

@@ -682,7 +682,6 @@ export function Welcome({
             <MoreOptionsMenu
               options={configOptions}
               valueOf={(o) => valueOf(o.id) ?? o.currentValue}
-              defaultOf={(o) => o.currentValue}
               open={menu === 'more'}
               onOpenChange={(o) => setMenu(o ? 'more' : null)}
               onPick={(id, value) => pick(id)(value)}
