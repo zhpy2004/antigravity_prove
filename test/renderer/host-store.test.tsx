@@ -1,4 +1,5 @@
 import { act, render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { useHost } from '../../src/renderer/src/host-store'
 import { DEFAULT_SETTINGS } from '../../src/shared/app-settings'
 import type { HostBroadcast } from '../../src/shared/ipc-contract'
@@ -15,6 +16,10 @@ function Probe({ api }: { api: ReturnType<typeof fakeApi> }): React.JSX.Element 
       <span data-testid="catalog">
         {h.catalog?.configOptions.map((o) => o.id).join(',') ?? 'empty'}
       </span>
+      <span data-testid="refresh-state">{h.catalogRefresh?.state ?? 'missing'}</span>
+      <button type="button" onClick={() => void h.refreshCatalog?.()}>
+        Refresh
+      </button>
     </div>
   )
 }
@@ -66,13 +71,16 @@ test('hydrates runtime catalog on load via runtimeCatalog()', async () => {
 
 test('old localStorage choices move into the settings file once', async () => {
   localStorage.setItem('ui.lang', 'zh')
-  localStorage.setItem('welcome.config', JSON.stringify({ model: 'gemini-3.8-flash', x: 1 }))
+  localStorage.setItem(
+    'welcome.config',
+    JSON.stringify({ model: 'gemini-3.8-flash', speed: 'fast', empty: '  ', x: 1 })
+  )
   const api = fakeApi()
   render(<Probe api={api} />)
   await waitFor(() =>
     expect(api.updateSettings).toHaveBeenCalledWith({
       lang: 'zh',
-      newSession: { model: 'gemini-3.8-flash' }
+      newSession: { model: 'gemini-3.8-flash', speed: 'fast' }
     })
   )
   await waitFor(() => expect(screen.getByTestId('lang')).toHaveTextContent('zh'))
@@ -93,4 +101,59 @@ test('nothing to migrate: settings are not written', async () => {
   render(<Probe api={api} />)
   await waitFor(() => expect(screen.getByTestId('loaded')).toHaveTextContent('true'))
   expect(api.updateSettings).not.toHaveBeenCalled()
+})
+
+test('refreshCatalog tracks refreshing, updates catalog and usage, and retains cache on error', async () => {
+  const api = fakeApi()
+  const cached = {
+    configOptions: [{ id: 'model', name: 'Model', currentValue: 'm1', options: [] }],
+    fetchedAt: 100
+  }
+  api.runtimeCatalog.mockResolvedValue(cached)
+  let resolveFirst!: (v: unknown) => void
+  api.refreshRuntimeCatalog = vi.fn(
+    () =>
+      new Promise((res) => {
+        resolveFirst = res
+      })
+  )
+  render(<Probe api={api} />)
+  await waitFor(() => expect(screen.getByTestId('catalog')).toHaveTextContent('model'))
+  expect(screen.getByTestId('refresh-state')).toHaveTextContent('idle')
+
+  await userEvent.click(screen.getByRole('button', { name: 'Refresh' }))
+  expect(screen.getByTestId('refresh-state')).toHaveTextContent('refreshing')
+  expect(api.refreshRuntimeCatalog).toHaveBeenCalledTimes(1)
+
+  act(() =>
+    resolveFirst({
+      ok: true,
+      catalog: {
+        configOptions: [
+          { id: 'model', name: 'Model', currentValue: 'm1', options: [] },
+          { id: 'speed', name: 'speed', currentValue: 'standard', options: [] }
+        ],
+        fetchedAt: 500
+      },
+      usage: { ok: true, command: 'usage', data: {}, text: '', fetchedAt: 500 }
+    })
+  )
+  await waitFor(() => expect(screen.getByTestId('refresh-state')).toHaveTextContent('idle'))
+  expect(screen.getByTestId('catalog')).toHaveTextContent('model,speed')
+  expect(screen.getByTestId('usage')).toHaveTextContent('usage-ok')
+
+  api.refreshRuntimeCatalog.mockResolvedValueOnce({
+    ok: false,
+    catalog: {
+      configOptions: [
+        { id: 'model', name: 'Model', currentValue: 'm1', options: [] },
+        { id: 'speed', name: 'speed', currentValue: 'standard', options: [] }
+      ],
+      fetchedAt: 500
+    },
+    usage: { ok: false, command: 'usage', reason: 'failed', text: '', fetchedAt: 600 }
+  })
+  await userEvent.click(screen.getByRole('button', { name: 'Refresh' }))
+  await waitFor(() => expect(screen.getByTestId('refresh-state')).toHaveTextContent('error'))
+  expect(screen.getByTestId('catalog')).toHaveTextContent('model,speed')
 })

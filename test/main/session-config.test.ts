@@ -129,6 +129,86 @@ describe('SessionManager re-applies remembered config after session/load', () =>
     expect(methods().filter((m) => m.method === 'session/set_config_option')).toEqual([])
   })
 
+  test('after load, unknown dimensions are applied after model, thought_level, mode in deterministic order and absent values are skipped', async () => {
+    const origLoad = acp.loadSession.bind(acp)
+    const sentConfigs: Array<[string, string]> = []
+    let liveOptions = [
+      {
+        id: 'model',
+        name: 'Model',
+        currentValue: 'gemini-4-hydrogen',
+        options: [
+          { value: 'gemini-4-hydrogen', name: 'Gemini 4 Hydrogen' },
+          { value: 'gemini-3.8-flash', name: 'Gemini 3.8 Flash' }
+        ]
+      },
+      {
+        id: 'thought_level',
+        name: 'Thought level',
+        currentValue: 'high',
+        options: [
+          { value: 'high', name: 'High' },
+          { value: 'max', name: 'max' }
+        ]
+      },
+      {
+        id: 'mode',
+        name: 'Mode',
+        currentValue: 'default',
+        options: [
+          { value: 'default', name: 'Default' },
+          { value: 'plan', name: 'Plan' }
+        ]
+      },
+      {
+        id: 'speed',
+        name: 'speed',
+        currentValue: 'standard',
+        options: [
+          { value: 'standard', name: 'standard' },
+          { value: 'fast', name: 'fast' }
+        ]
+      },
+      {
+        id: 'reasoning_budget',
+        name: 'reasoning_budget',
+        currentValue: 'auto',
+        options: [
+          { value: 'auto', name: 'auto' },
+          { value: '16k', name: '16k' }
+        ]
+      }
+    ]
+    vi.spyOn(acp, 'loadSession').mockImplementation(async (...args) => {
+      const base = await origLoad(...args)
+      return { ...base, configOptions: liveOptions }
+    })
+    vi.spyOn(acp, 'setConfigOption').mockImplementation(async (_sid, id, value) => {
+      sentConfigs.push([id, value])
+      liveOptions = liveOptions.map((o) => (o.id === id ? { ...o, currentValue: value } : o))
+      return liveOptions
+    })
+
+    // Deliberately save in reverse order including a removed extra value.
+    store.set('s-old', 'speed', 'fast')
+    store.set('s-old', 'mode', 'plan')
+    store.set('s-old', 'reasoning_budget', '16k')
+    store.set('s-old', 'removed_dim', 'gone')
+    store.set('s-old', 'thought_level', 'max')
+    store.set('s-old', 'model', 'gemini-3.8-flash')
+
+    const init = await manager.loadSession('s-old', 'C:\\w')
+    expect(sentConfigs).toEqual([
+      ['model', 'gemini-3.8-flash'],
+      ['thought_level', 'max'],
+      ['mode', 'plan'],
+      ['reasoning_budget', '16k'],
+      ['speed', 'fast']
+    ])
+    expect(init.configOptions.find((o) => o.id === 'speed')?.currentValue).toBe('fast')
+    expect(init.configOptions.find((o) => o.id === 'reasoning_budget')?.currentValue).toBe('16k')
+  })
+
   test('nothing remembered: no extra calls', async () => {
     await manager.loadSession('s-old', 'C:\\w')
     expect(methods().filter((m) => m.method === 'session/set_config_option')).toEqual([])

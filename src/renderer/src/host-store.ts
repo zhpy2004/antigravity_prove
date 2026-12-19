@@ -1,8 +1,15 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { AgyCliCommand, AgyCliResult } from '../../shared/agy-cli-data'
-import { DEFAULT_SETTINGS, type AppSettings, type SettingsPatch } from '../../shared/app-settings'
-import type { AgyApi } from '../../shared/ipc-contract'
+import {
+  DEFAULT_SETTINGS,
+  sanitizeNewSession,
+  type AppSettings,
+  type SettingsPatch
+} from '../../shared/app-settings'
+import type { AgyApi, RefreshCatalogResult } from '../../shared/ipc-contract'
 import type { AgentInfo, RuntimeCatalog } from '../../shared/types'
+
+export type CatalogRefreshState = 'idle' | 'refreshing' | 'error'
 
 export interface HostState {
   settings: AppSettings
@@ -12,6 +19,10 @@ export interface HostState {
   agent: { info: AgentInfo | null; loggedOut: boolean }
   /** Shared live Runtime Catalog (options, tier, commands, fetchedAt). */
   catalog: RuntimeCatalog | null
+  /** Latest manual refresh state for the combined Runtime Catalog + /usage action. */
+  catalogRefresh: { state: CatalogRefreshState }
+  /** Forces both a fresh ACP Runtime Catalog probe and a forced /usage refresh. */
+  refreshCatalog(): Promise<RefreshCatalogResult>
   /** Latest result per read-only agy command. */
   cli: Partial<Record<AgyCliCommand, AgyCliResult>>
   refreshCli(cmd: AgyCliCommand, force?: boolean): Promise<void>
@@ -27,10 +38,7 @@ function legacyPatch(current: AppSettings): Partial<AppSettings> {
     if ((lang === 'zh' || lang === 'en') && current.lang === 'system') patch.lang = lang
     const raw = localStorage.getItem('welcome.config')
     if (raw && Object.keys(current.newSession).length === 0) {
-      const v = JSON.parse(raw) as Record<string, unknown>
-      const pick = (k: 'model' | 'thought_level' | 'mode'): Record<string, string> =>
-        typeof v?.[k] === 'string' ? { [k]: v[k] as string } : {}
-      const ns = { ...pick('model'), ...pick('thought_level'), ...pick('mode') }
+      const ns = sanitizeNewSession(JSON.parse(raw))
       if (Object.keys(ns).length) patch.newSession = ns
     }
   } catch {
@@ -53,8 +61,19 @@ export function useHost(api: AgyApi): HostState {
   const [loaded, setLoaded] = useState(false)
   const [agent, setAgent] = useState<HostState['agent']>({ info: null, loggedOut: false })
   const [catalog, setCatalog] = useState<RuntimeCatalog | null>(null)
+  const [catalogRefresh, setCatalogRefresh] = useState<HostState['catalogRefresh']>({
+    state: 'idle'
+  })
   const [cli, setCli] = useState<HostState['cli']>({})
   const [login, setLogin] = useState<HostState['login']>(null)
+  const refreshSeq = useRef(0)
+  const mounted = useRef(true)
+  useEffect(() => {
+    mounted.current = true
+    return () => {
+      mounted.current = false
+    }
+  }, [])
 
   useEffect(() => {
     let live = true
@@ -115,5 +134,39 @@ export function useHost(api: AgyApi): HostState {
     },
     [api]
   )
-  return { settings, loaded, updateSettings, agent, catalog, cli, refreshCli, login }
+  const refreshCatalog = useCallback(async (): Promise<RefreshCatalogResult> => {
+    const seq = ++refreshSeq.current
+    setCatalogRefresh({ state: 'refreshing' })
+    try {
+      const res = await api.refreshRuntimeCatalog()
+      if (mounted.current) {
+        if (res.catalog) setCatalog(res.catalog)
+        setCli((prev) => ({ ...prev, usage: res.usage }))
+        if (seq === refreshSeq.current) setCatalogRefresh({ state: res.ok ? 'idle' : 'error' })
+      }
+      return res
+    } catch (e) {
+      const usage: AgyCliResult = {
+        ok: false,
+        command: 'usage',
+        reason: 'failed',
+        text: e instanceof Error ? e.message : String(e),
+        fetchedAt: Date.now()
+      }
+      if (mounted.current && seq === refreshSeq.current) setCatalogRefresh({ state: 'error' })
+      return { catalog: null, usage, ok: false }
+    }
+  }, [api])
+  return {
+    settings,
+    loaded,
+    updateSettings,
+    agent,
+    catalog,
+    catalogRefresh,
+    refreshCatalog,
+    cli,
+    refreshCli,
+    login
+  }
 }

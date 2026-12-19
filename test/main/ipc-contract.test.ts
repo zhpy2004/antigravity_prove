@@ -28,6 +28,7 @@ test('whitelisted methods pass', () => {
     'authSelected',
     'appInfo',
     'runtimeCatalog',
+    'refreshRuntimeCatalog',
     'setCatalogSurface',
     'saveAttachment',
     'pickFiles',

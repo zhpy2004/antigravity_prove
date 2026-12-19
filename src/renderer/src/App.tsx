@@ -447,6 +447,7 @@ function Shell({ api, host }: { api: AgyApi; host: HostState }): React.JSX.Eleme
                       worktreeCleaned={worktreeCleaned}
                       usage={host.cli.usage}
                       onOpenUsage={onOpenUsage}
+                      defaultConfigOptions={catalogOptions}
                       canLoadSession={host.agent.info?.canLoadSession}
                       imagesAllowed={host.agent.info?.promptCapabilities.image ?? true}
                       pet={{
@@ -466,6 +467,9 @@ function Shell({ api, host }: { api: AgyApi; host: HostState }): React.JSX.Eleme
                 worktreePrefs={host.settings.git.worktreeByRepo}
                 usage={host.cli.usage}
                 onOpenUsage={onOpenUsage}
+                refreshState={host.catalogRefresh.state}
+                catalogFetchedAt={host.catalog?.fetchedAt}
+                onRefreshCatalog={() => void host.refreshCatalog()}
                 commands={host.catalog?.commands ?? host.settings.lastCommands}
                 imagesAllowed={host.agent.info?.promptCapabilities.image ?? true}
                 pet={{

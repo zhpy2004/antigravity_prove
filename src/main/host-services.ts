@@ -6,7 +6,7 @@ import type { AppSettingsStore } from './app-settings'
 import type { AgyCliCommand, AgyCliResult } from '../shared/agy-cli-data'
 import type { AppSettings, SettingsPatch } from '../shared/app-settings'
 import { FULL_ACCESS, withFullAccess } from './full-access'
-import type { HostBroadcast, CatalogSurface } from '../shared/ipc-contract'
+import type { HostBroadcast, CatalogSurface, RefreshCatalogResult } from '../shared/ipc-contract'
 import type {
   AgentInfo,
   Attachment,
@@ -53,6 +53,7 @@ export const HOST_METHODS = [
   'authSelected',
   'appInfo',
   'runtimeCatalog',
+  'refreshRuntimeCatalog',
   'setCatalogSurface',
   'saveAttachment',
   'searchFiles',
@@ -322,7 +323,10 @@ export class HostServices {
   }
 
   private surface: CatalogSurface = 'welcome'
-  private inFlightProbe: { acp: object; promise: Promise<RuntimeCatalog | null> } | null = null
+  private inFlightProbe: {
+    acp: object
+    promise: Promise<{ catalog: RuntimeCatalog | null; ok: boolean }>
+  } | null = null
   private probeGen = 0
 
   /** Write back live options/tier/commands into the shared Runtime Catalog. */
@@ -378,12 +382,35 @@ export class HostServices {
 
   /** Single-shot zero-quota ACP probe: session/new with empty MCP list, then session/close. */
   probeCatalog(): Promise<RuntimeCatalog | null> {
+    return this.runProbeCatalog().then((r) => r.catalog)
+  }
+
+  /** Forces both a fresh ACP Runtime Catalog probe and a forced /usage refresh. */
+  async refreshRuntimeCatalog(): Promise<RefreshCatalogResult> {
+    const now = (this.d.now ?? Date.now)()
+    const usagePromise = this.agyCli('usage', true).catch((e: unknown): AgyCliResult => ({
+      ok: false,
+      command: 'usage',
+      reason: 'failed',
+      text: e instanceof Error ? e.message : String(e),
+      fetchedAt: now
+    }))
+    const [probe, usage] = await Promise.all([this.runProbeCatalog(), usagePromise])
+    return {
+      catalog: probe.catalog,
+      usage,
+      ok: probe.ok && usage.ok
+    }
+  }
+
+  private runProbeCatalog(): Promise<{ catalog: RuntimeCatalog | null; ok: boolean }> {
     const acp = this.d.acp?.()
-    if (!acp || typeof acp.newSession !== 'function') return Promise.resolve(this.catalog)
+    if (!acp || typeof acp.newSession !== 'function')
+      return Promise.resolve({ catalog: this.catalog, ok: false })
     if (this.inFlightProbe && this.inFlightProbe.acp === acp) return this.inFlightProbe.promise
     const gen = ++this.probeGen
     const timeoutMs = this.d.probeTimeoutMs ?? DEFAULT_PROBE_TIMEOUT_MS
-    const promise = (async (): Promise<RuntimeCatalog | null> => {
+    const promise = (async (): Promise<{ catalog: RuntimeCatalog | null; ok: boolean }> => {
       let timedOut = false
       let timer: ReturnType<typeof setTimeout> | undefined
       const timeout = new Promise<never>((_, reject) => {
@@ -405,13 +432,15 @@ export class HostServices {
       run.catch(() => {})
       try {
         const init = await Promise.race([run, timeout])
-        if (timedOut || gen !== this.probeGen || !init.configOptions?.length) return this.catalog
-        return this.recordCatalog({
+        if (timedOut || gen !== this.probeGen || !init.configOptions?.length)
+          return { catalog: this.catalog, ok: false }
+        const next = this.recordCatalog({
           configOptions: init.configOptions,
           ...(init.tier ? { tier: init.tier } : {})
         })
+        return { catalog: next, ok: true }
       } catch {
-        return this.catalog
+        return { catalog: this.catalog, ok: false }
       } finally {
         clearTimeout(timer)
       }

@@ -36,6 +36,7 @@ const api: AgyApi = {
   authSelected: call('authSelected'),
   appInfo: call('appInfo'),
   runtimeCatalog: call('runtimeCatalog'),
+  refreshRuntimeCatalog: call('refreshRuntimeCatalog'),
   setCatalogSurface: call('setCatalogSurface'),
   saveAttachment: call('saveAttachment'),
   pickFiles: call('pickFiles'),

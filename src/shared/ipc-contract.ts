@@ -39,6 +39,12 @@ import type {
 
 export type CatalogSurface = 'welcome' | 'settings' | 'session'
 
+export interface RefreshCatalogResult {
+  catalog: RuntimeCatalog | null
+  usage: AgyCliResult
+  ok: boolean
+}
+
 export const IPC = { invoke: 'agy:invoke', event: 'agy:event', host: 'agy:host' } as const
 
 /** App-wide pushes from the main process (not tied to one session). */
@@ -125,6 +131,7 @@ export type AgyMethod =
   | 'authSelected'
   | 'appInfo'
   | 'runtimeCatalog'
+  | 'refreshRuntimeCatalog'
   | 'setCatalogSurface'
   | 'saveAttachment'
   | 'pickFiles'
@@ -191,6 +198,7 @@ const METHODS: ReadonlySet<string> = new Set<AgyMethod>([
   'authSelected',
   'appInfo',
   'runtimeCatalog',
+  'refreshRuntimeCatalog',
   'setCatalogSurface',
   'saveAttachment',
   'pickFiles',
@@ -280,6 +288,8 @@ export interface AgyApi {
   authSelected(): Promise<string | null>
   appInfo(): Promise<{ appVersion: string; agyPath: string }>
   runtimeCatalog(): Promise<RuntimeCatalog | null>
+  /** Forces both a fresh ACP Runtime Catalog probe and a forced /usage CLI refresh. */
+  refreshRuntimeCatalog(): Promise<RefreshCatalogResult>
   setCatalogSurface(surface: CatalogSurface): Promise<void>
   /** Stores pasted bytes (base64) as a file for a message attachment. */
   saveAttachment(name: string, mimeType: string, base64: string): Promise<Attachment>

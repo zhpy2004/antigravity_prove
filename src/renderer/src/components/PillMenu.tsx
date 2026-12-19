@@ -6,6 +6,8 @@ const ITEMS = '[role="menuitemradio"], [role="menuitemcheckbox"]'
 export interface MenuGroup {
   id: string
   label?: string
+  /** Subtle decorative tag next to the group label (e.g. raw passthrough); hidden from a11y name. */
+  badge?: string
   /** `danger` options sit below a separator and are drawn in the warning colour. */
   options: {
     value: string
@@ -89,6 +91,12 @@ export function PillMenu({
       if (!n) return
       const next = e.key === 'ArrowDown' ? (i + 1) % n : (i - 1 + n) % n
       items[next].focus()
+    } else if (e.key === 'Home') {
+      e.preventDefault()
+      items[0]?.focus()
+    } else if (e.key === 'End') {
+      e.preventDefault()
+      items[items.length - 1]?.focus()
     } else if (e.key === 'Tab') {
       onOpenChange(false)
     }
@@ -116,7 +124,16 @@ export function PillMenu({
           {groups.map((g, gi) => (
             <div key={g.id} role="group" aria-label={g.label ?? label}>
               {gi > 0 && <div className="menu-sep" role="separator" />}
-              {g.label && <div className="menu-label">{g.label}</div>}
+              {g.label && (
+                <div className="menu-label">
+                  <span>{g.label}</span>
+                  {g.badge && (
+                    <span className="menu-raw-pill" aria-hidden="true">
+                      {g.badge}
+                    </span>
+                  )}
+                </div>
+              )}
               {g.options.map((o) => {
                 const checked = g.toggles ? !!o.checked : o.value === g.current
                 return (

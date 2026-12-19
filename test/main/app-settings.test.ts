@@ -193,3 +193,71 @@ test('lastCatalog is optional, normalized, and survives reopen without changing 
     fetchedAt: 1700000000000
   })
 })
+
+test('newSession accepts arbitrary non-empty string keys, sanitizes invalid entries, and stays backward-compatible', () => {
+  const f = file()
+  writeFileSync(
+    f,
+    JSON.stringify({
+      version: 1,
+      settings: {
+        newSession: {
+          model: 'gemini-4-hydrogen',
+          speed: 'fast',
+          reasoning_budget: '16k',
+          '': 'ignored',
+          '   ': 'ignored',
+          empty: '',
+          blank: '   ',
+          num: 42,
+          obj: { a: 1 }
+        }
+      }
+    }),
+    'utf8'
+  )
+  const store = new AppSettingsStore(f)
+  expect(store.get().newSession).toEqual({
+    model: 'gemini-4-hydrogen',
+    speed: 'fast',
+    reasoning_budget: '16k'
+  })
+
+  // Prototype-polluting keys and non-objects are ignored.
+  const protoRaw = JSON.parse(
+    '{"newSession":{"__proto__":"bad","constructor":"bad","prototype":"bad","mode":"plan"," speed ":"fast"}}'
+  )
+  expect(normalizeSettings(protoRaw).newSession).toEqual({ mode: 'plan', speed: 'fast' })
+  expect(normalizeSettings({ newSession: ['a', 'b'] }).newSession).toEqual({})
+
+  // Patching merges extra keys alongside known keys, and empty value clears a key.
+  store.patch({ newSession: { thought_level: 'max', speed: 'standard' } })
+  expect(new AppSettingsStore(f).get().newSession).toEqual({
+    model: 'gemini-4-hydrogen',
+    thought_level: 'max',
+    speed: 'standard',
+    reasoning_budget: '16k'
+  })
+  store.patch({ newSession: { reasoning_budget: '' } })
+  expect(new AppSettingsStore(f).get().newSession).toEqual({
+    model: 'gemini-4-hydrogen',
+    thought_level: 'max',
+    speed: 'standard'
+  })
+
+  // Older 3-key settings files continue to load cleanly.
+  const oldFile = file()
+  writeFileSync(
+    oldFile,
+    JSON.stringify({
+      version: 1,
+      settings: { newSession: { model: 'm1', thought_level: 'high', mode: 'auto' } }
+    }),
+    'utf8'
+  )
+  expect(new AppSettingsStore(oldFile).get().newSession).toEqual({
+    model: 'm1',
+    thought_level: 'high',
+    mode: 'auto'
+  })
+})

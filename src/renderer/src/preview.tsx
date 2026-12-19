@@ -301,6 +301,17 @@ const api: AgyApi = {
   async runtimeCatalog() {
     return { configOptions: previewOptions, fetchedAt: Date.now() }
   },
+  async refreshRuntimeCatalog() {
+    const f = CLI.usage
+    const usage = {
+      ok: true as const,
+      command: 'usage' as const,
+      data: f.command.data,
+      text: f.response,
+      fetchedAt: Date.now()
+    }
+    return { catalog: { configOptions: previewOptions, fetchedAt: Date.now() }, usage, ok: true }
+  },
   setCatalogSurface: ok,
   async pluginList() {
     return []
