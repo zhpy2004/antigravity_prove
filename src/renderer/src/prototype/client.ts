@@ -601,6 +601,11 @@ export async function createPrototype(base: AgyApi, options: ConfigOption[]): Pr
     async runtimeCatalog() {
       return { configOptions: structuredClone(options), fetchedAt: Date.now() }
     },
+    async refreshRuntimeCatalog() {
+      const catalog = { configOptions: structuredClone(options), fetchedAt: Date.now() }
+      const usage = await base.agyCli('usage', true)
+      return { catalog, usage, ok: usage.ok }
+    },
     async setCatalogSurface() {
       return Promise.resolve()
     },

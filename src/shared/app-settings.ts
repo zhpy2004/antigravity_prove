@@ -17,8 +17,8 @@ export interface AppSettings {
   lang: 'system' | 'zh' | 'en'
   theme: 'system' | 'light' | 'dark'
   defaultView: 'normal' | 'thinking' | 'verbose'
-  /** Mode / model / thinking level for new sessions (also what the welcome screen last picked). */
-  newSession: { model?: string; thought_level?: string; mode?: string }
+  /** Selected defaults for new sessions (mode / model / thought_level and any extra configOptions). */
+  newSession: Record<string, string>
   /** System notifications while the window is in the background. */
   notifications: { permission: boolean; ask: boolean; turnEnd: boolean }
   /** Diff pane preferences. */
@@ -64,10 +64,21 @@ export const DEFAULT_SETTINGS: AppSettings = {
 
 const oneOf = <T extends string>(v: unknown, allowed: readonly T[], dflt: T): T =>
   typeof v === 'string' && (allowed as readonly string[]).includes(v) ? (v as T) : dflt
-const strings = (v: unknown): Record<string, string> =>
-  typeof v === 'object' && v !== null
-    ? Object.fromEntries(Object.entries(v).filter(([, x]) => typeof x === 'string'))
-    : {}
+const UNSAFE_KEYS = new Set(['__proto__', 'constructor', 'prototype'])
+
+/** Keeps only non-empty trimmed string keys and values from an untrusted object. */
+export function sanitizeNewSession(v: unknown): Record<string, string> {
+  if (typeof v !== 'object' || v === null || Array.isArray(v)) return {}
+  const out: Record<string, string> = {}
+  for (const [rawKey, rawVal] of Object.entries(v)) {
+    const key = rawKey.trim()
+    if (!key || UNSAFE_KEYS.has(key) || typeof rawVal !== 'string') continue
+    const val = rawVal.trim()
+    if (!val) continue
+    out[key] = val
+  }
+  return out
+}
 
 /** Any stored value → a valid AppSettings; unknown values fall back per field. */
 export function normalizeSettings(raw: unknown): AppSettings {
@@ -102,16 +113,11 @@ export function normalizeSettings(raw: unknown): AppSettings {
     }
   const bool = (v: unknown, d: boolean): boolean => (typeof v === 'boolean' ? v : d)
   const d = DEFAULT_SETTINGS
-  const ns = strings(r.newSession)
   return {
     lang: oneOf(r.lang, ['system', 'zh', 'en'], d.lang),
     theme: oneOf(r.theme, ['system', 'light', 'dark'], d.theme),
     defaultView: oneOf(r.defaultView, ['normal', 'thinking', 'verbose'], d.defaultView),
-    newSession: {
-      ...(ns.model ? { model: ns.model } : {}),
-      ...(ns.thought_level ? { thought_level: ns.thought_level } : {}),
-      ...(ns.mode ? { mode: ns.mode } : {})
-    },
+    newSession: sanitizeNewSession(r.newSession),
     notifications: {
       permission: bool(n.permission, d.notifications.permission),
       ask: bool(n.ask, d.notifications.ask),

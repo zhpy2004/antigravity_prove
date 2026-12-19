@@ -5,12 +5,15 @@ import { folderName, normalizeCwd } from '../../../shared/paths'
 import type { Attachment, ConfigOption, SessionInit, SessionSummary } from '../../../shared/types'
 import { Icon } from './Icon'
 import { PillMenu } from './PillMenu'
+import { MoreOptionsMenu } from './MoreOptionsMenu'
+import { orderedConfigIds } from '../../../shared/config-order'
 import { useSessionFeatures } from '../plugins/use-session-features'
 import { useFullAccessGuard, withDanger } from './use-full-access-guard'
 import { QuotaBanner, ringStatus } from './QuotaHint'
 import { Pet } from './Pet'
 import { petMood, type PetCoat } from '../pet'
 import { UsageOverview } from './UsageOverview'
+import type { CatalogRefreshState } from '../host-store'
 import { SlashMenu } from './SlashMenu'
 import { useSlash, type SlashCommand } from '../slash'
 import { useAttachments } from '../attachments'
@@ -25,8 +28,6 @@ import { writeDraft } from '../drafts'
 import { WorktreeControls, WorktreeProgress } from './WorktreeControls'
 
 const LAST_FOLDER = 'welcome.lastFolder'
-// Model before thinking level: the model decides which levels exist.
-const CONFIG_IDS = ['model', 'thought_level', 'mode'] as const
 
 function readStorage(key: string): string | null {
   try {
@@ -136,6 +137,9 @@ export function Welcome({
   imagesAllowed = true,
   worktreePrefs = {},
   onOpenUsage,
+  refreshState,
+  catalogFetchedAt,
+  onRefreshCatalog,
   pet
 }: {
   api: AgyApi
@@ -156,6 +160,9 @@ export function Welcome({
   worktreePrefs?: Record<string, { on: boolean; source?: string }>
   /** "View all" on the usage card: open the usage page in settings. */
   onOpenUsage?: () => void
+  refreshState?: CatalogRefreshState
+  catalogFetchedAt?: number
+  onRefreshCatalog?: () => void
   /** The desk pet above the input (Settings › General › Appearance). */
   pet?: { enabled: boolean; coat: PetCoat }
 }): React.JSX.Element {
@@ -164,7 +171,7 @@ export function Welcome({
   )
   const [localChoice, setLocalChoice] = useState<Record<string, string>>(() => defaults ?? {})
   const choice = onDefaultsChange ? (defaults ?? {}) : localChoice
-  const [menu, setMenu] = useState<null | 'mode' | 'model'>(null)
+  const [menu, setMenu] = useState<null | 'mode' | 'model' | 'more'>(null)
   // Plugin switches for the session about to be made: the defaults, changed only here until
   // the first message creates the session with them.
   const skills = useSessionFeatures(api, null)
@@ -400,9 +407,9 @@ export function Welcome({
       }
       madeRef.current = null
       writeStorage(LAST_FOLDER, cwd)
-      // Apply the chosen mode / model / thinking level before the first message.
+      // Apply saved config preferences in deterministic order before the first message.
       let options = created.configOptions
-      for (const id of CONFIG_IDS) {
+      for (const id of orderedConfigIds(Object.keys(choice))) {
         const want = choice[id]
         const o = options.find((x) => x.id === id)
         if (!want || !o || want === o.currentValue || !o.options.some((x) => x.value === want))
@@ -449,6 +456,9 @@ export function Welcome({
             usage={usage}
             modelName={nameOf('model')}
             onOpenUsage={onOpenUsage}
+            refreshState={refreshState}
+            catalogFetchedAt={catalogFetchedAt}
+            onRefresh={onRefreshCatalog}
           />
           {recent.length > 0 && (
             <div className="recent-folders" role="group" aria-label={t('recentFolders')}>
@@ -669,6 +679,14 @@ export function Welcome({
                 {thought && <span className="sub">{nameOf('thought_level')}</span>}
               </PillMenu>
             )}
+            <MoreOptionsMenu
+              options={configOptions}
+              valueOf={(o) => valueOf(o.id) ?? o.currentValue}
+              defaultOf={(o) => o.currentValue}
+              open={menu === 'more'}
+              onOpenChange={(o) => setMenu(o ? 'more' : null)}
+              onPick={(id, value) => pick(id)(value)}
+            />
             <button
               type="button"
               className="icon-button attach-button"

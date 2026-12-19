@@ -30,7 +30,7 @@ interface Loaded {
  */
 export function UsageSection({ api, host }: { api: AgyApi; host: HostState }): React.JSX.Element {
   const { t } = useI18n()
-  const { refreshCli } = host
+  const { refreshCli, refreshCatalog, catalogRefresh } = host
   const [data, setData] = useState<Loaded | null>(null)
   const [range, setRange] = useState<RangeDays>(30)
 
@@ -83,8 +83,10 @@ export function UsageSection({ api, host }: { api: AgyApi; host: HostState }): R
         <button
           type="button"
           className="btn"
+          aria-busy={catalogRefresh.state === 'refreshing'}
+          disabled={catalogRefresh.state === 'refreshing'}
           onClick={() => {
-            void refreshCli('usage', true)
+            void refreshCatalog()
             loadStats()
           }}
         >

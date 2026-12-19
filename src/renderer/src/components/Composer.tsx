@@ -1,9 +1,10 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { AgyApi } from '../../../shared/ipc-contract'
 import { folderName } from '../../../shared/paths'
-import type { QueuedPrompt, SessionView } from '../../../shared/types'
+import type { ConfigOption, QueuedPrompt, SessionView } from '../../../shared/types'
 import { Icon } from './Icon'
 import { PillMenu } from './PillMenu'
+import { MoreOptionsMenu } from './MoreOptionsMenu'
 import { useFullAccessGuard, withDanger } from './use-full-access-guard'
 import { Pet } from './Pet'
 import type { PetCoat } from '../pet'
@@ -46,7 +47,8 @@ import {
 import { withReplies } from '../../../shared/reply-blocks'
 import { ReplyBox, type Anchor } from './ReplyBox'
 
-type OpenMenu = null | { which: 'mode' } | { which: 'model'; focus: 'model' | 'thought' }
+type OpenMenu =
+  null | { which: 'mode' } | { which: 'model'; focus: 'model' | 'thought' } | { which: 'more' }
 
 /** Grow the textarea with its content, up to the CSS max-height. */
 function useAutosize(ref: React.RefObject<HTMLTextAreaElement | null>, value: string): void {
@@ -69,7 +71,8 @@ export function Composer({
   imagesAllowed = true,
   canLoadSession = true,
   onOpenUsage,
-  pet
+  pet,
+  defaultConfigOptions
 }: {
   view: SessionView
   sessionId: string
@@ -88,6 +91,8 @@ export function Composer({
   onOpenUsage?: () => void
   /** The desk pet above the input (Settings › General › Appearance). */
   pet?: { enabled: boolean; coat: PetCoat }
+  /** Optional Runtime Catalog defaults for displaying the non-default badge on extra dimensions. */
+  defaultConfigOptions?: ConfigOption[]
 }): React.JSX.Element {
   // Unsent text is kept per session, so switching sessions (or restarting) doesn't lose it.
   const [text, setText] = useState(() => readDraft(sessionId))
@@ -684,6 +689,18 @@ export function Composer({
           <span className="label">{nameOf(model) ?? t('model')}</span>
           {thought && <span className="sub">{nameOf(thought)}</span>}
         </PillMenu>
+        <MoreOptionsMenu
+          options={view.configOptions}
+          valueOf={(o) => o.currentValue}
+          defaultOf={
+            defaultConfigOptions
+              ? (o) => defaultConfigOptions.find((d) => d.id === o.id)?.currentValue
+              : undefined
+          }
+          open={menu?.which === 'more'}
+          onOpenChange={(o) => setMenu(o ? { which: 'more' } : null)}
+          onPick={(id, value) => void api.setConfig(sessionId, id, value)}
+        />
         <button
           type="button"
           className="icon-button attach-button"

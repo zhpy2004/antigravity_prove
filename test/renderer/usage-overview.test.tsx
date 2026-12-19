@@ -159,3 +159,64 @@ test('the previous figures stay until the new range has loaded', async () => {
   release([entry(1)])
   expect(await screen.findByText('turns in the last 7 days')).toBeInTheDocument()
 })
+
+test('manual refresh control shows synced, refreshing, and failed-retained-cache status with retry', async () => {
+  const onRefresh = vi.fn()
+  const fetchedAt = new Date(2026, 11, 19, 9, 42).getTime()
+  const api = apiWith([entry(1)])
+  const { rerender } = render(
+    <UsageOverview
+      api={api}
+      usage={usage}
+      modelName="Gemini 3.8 Flash"
+      refreshState="idle"
+      catalogFetchedAt={fetchedAt}
+      onRefresh={onRefresh}
+    />
+  )
+
+  const refreshBtn = screen.getByRole('button', { name: 'Refresh catalog & quota' })
+  expect(refreshBtn).toHaveAttribute('data-state', 'idle')
+  expect(screen.getByText(/Runtime Catalog synced · Updated 09:42/)).toBeInTheDocument()
+  await userEvent.click(refreshBtn)
+  expect(onRefresh).toHaveBeenCalledTimes(1)
+
+  rerender(
+    <UsageOverview
+      api={api}
+      usage={usage}
+      modelName="Gemini 3.8 Flash"
+      refreshState="refreshing"
+      catalogFetchedAt={fetchedAt}
+      onRefresh={onRefresh}
+    />
+  )
+  const busyBtn = screen.getByRole('button', { name: 'Refreshing…' })
+  expect(busyBtn).toBeDisabled()
+  expect(busyBtn).toHaveAttribute('aria-busy', 'true')
+  expect(
+    screen.getByText('Probing Runtime Catalog and fetching /usage (zero quota)…')
+  ).toBeInTheDocument()
+
+  rerender(
+    <UsageOverview
+      api={api}
+      usage={usage}
+      modelName="Gemini 3.8 Flash"
+      refreshState="error"
+      catalogFetchedAt={fetchedAt}
+      onRefresh={onRefresh}
+    />
+  )
+  expect(screen.getByRole('button', { name: 'Retry refresh' })).toHaveAttribute(
+    'data-state',
+    'error'
+  )
+  expect(
+    screen.getByText(
+      /Refresh failed \(offline or logged out\)\. Retained cached Runtime Catalog from 09:42/
+    )
+  ).toBeInTheDocument()
+  await userEvent.click(screen.getByRole('button', { name: 'Retry' }))
+  expect(onRefresh).toHaveBeenCalledTimes(2)
+})

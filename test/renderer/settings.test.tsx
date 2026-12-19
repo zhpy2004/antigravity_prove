@@ -120,6 +120,96 @@ test('a retired saved model falls back to the live currentValue in General Setti
   expect(modelSelect).toHaveValue(liveDefault)
 })
 
+test('General Settings renders unknown selectable configOptions rows, unlocalized values, and persists selections into newSession', async () => {
+  const api = fakeApi()
+  const catalogOptions = [
+    ...OPTIONS.map((o: { id: string; options: { value: string; name: string }[] }) =>
+      o.id === 'thought_level'
+        ? {
+            ...o,
+            options: [{ value: 'none', name: 'none' }, ...o.options, { value: 'max', name: 'max' }]
+          }
+        : o
+    ),
+    {
+      id: 'speed',
+      name: 'speed',
+      currentValue: 'standard',
+      options: [
+        { value: 'standard', name: 'standard' },
+        { value: 'fast', name: 'fast' }
+      ]
+    },
+    {
+      id: 'reasoning_budget',
+      name: '',
+      currentValue: 'auto',
+      options: [
+        { value: 'auto', name: 'auto' },
+        { value: '16k', name: '16k' }
+      ]
+    },
+    {
+      id: 'empty_dim',
+      name: 'empty_dim',
+      currentValue: '',
+      options: []
+    }
+  ]
+  api.runtimeCatalog.mockResolvedValue({ configOptions: catalogOptions, fetchedAt: 1 })
+  render(<App api={api} />)
+  await userEvent.click(screen.getByRole('button', { name: 'Settings' }))
+
+  const thoughtSelect = await screen.findByRole('combobox', { name: 'Thinking' })
+  await userEvent.selectOptions(thoughtSelect, 'max')
+  expect(api.updateSettings).toHaveBeenCalledWith({ newSession: { thought_level: 'max' } })
+
+  // Unknown dimensions render with raw name (falling back to id when name is empty).
+  const speedSelect = screen.getByRole('combobox', { name: 'speed' })
+  expect(speedSelect).toHaveValue('standard')
+  await userEvent.selectOptions(speedSelect, 'fast')
+  expect(api.updateSettings).toHaveBeenCalledWith({ newSession: { speed: 'fast' } })
+
+  const budgetSelect = screen.getByRole('combobox', { name: 'reasoning_budget' })
+  expect(budgetSelect).toHaveValue('auto')
+  await userEvent.selectOptions(budgetSelect, '16k')
+  expect(api.updateSettings).toHaveBeenCalledWith({ newSession: { reasoning_budget: '16k' } })
+
+  expect(screen.queryByRole('combobox', { name: 'empty_dim' })).toBeNull()
+})
+
+test('manual refresh in General Settings and Usage section triggers combined refreshRuntimeCatalog and updates catalog', async () => {
+  const api = fakeApi()
+  api.runtimeCatalog.mockResolvedValue({ configOptions: OPTIONS, fetchedAt: 1000 })
+  const withSpeed = [
+    ...OPTIONS,
+    {
+      id: 'speed',
+      name: 'speed',
+      currentValue: 'standard',
+      options: [
+        { value: 'standard', name: 'standard' },
+        { value: 'fast', name: 'fast' }
+      ]
+    }
+  ]
+  api.refreshRuntimeCatalog.mockResolvedValue({
+    ok: true,
+    catalog: { configOptions: withSpeed, fetchedAt: 2000 },
+    usage: { ok: true, command: 'usage', data: { groups: [] }, text: '', fetchedAt: 2000 }
+  })
+  render(<App api={api} />)
+  await userEvent.click(screen.getByRole('button', { name: 'Settings' }))
+  await screen.findByRole('combobox', { name: 'Model' })
+  await userEvent.click(screen.getByRole('button', { name: 'Refresh catalog & quota' }))
+  expect(api.refreshRuntimeCatalog).toHaveBeenCalledTimes(1)
+  expect(await screen.findByRole('combobox', { name: 'speed' })).toBeInTheDocument()
+
+  await userEvent.click(screen.getByRole('tab', { name: 'Usage' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Refresh' }))
+  expect(api.refreshRuntimeCatalog).toHaveBeenCalledTimes(2)
+})
+
 test('clicking a system notification brings its session to front', async () => {
   const api = fakeApi()
   // like ipcRenderer: every subscriber gets each broadcast

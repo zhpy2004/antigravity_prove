@@ -19,6 +19,7 @@ import { permissionView, mcpTimelineUpdate } from './mcp-preview'
 import type { PromptQueue } from './queue'
 import { toPromptBlocks } from './attachments'
 import { normalizeCwd } from '../shared/paths'
+import { orderedConfigIds } from '../shared/config-order'
 import type { UsageEntry } from '../shared/usage-summary'
 import type { PluginSessionPort } from './plugins/feature-service'
 
@@ -187,13 +188,6 @@ const LABEL_MAX = 24
  * the host-side prompt queue, permission routing and the agyhost bridge calls.
  * Emits 'event' with a ManagerEvent for the renderer.
  */
-/** Order to apply config in: the model changes which thinking levels are offered. */
-const CONFIG_ORDER = ['model', 'thought_level', 'mode']
-const configOrder = (id: string): number => {
-  const i = CONFIG_ORDER.indexOf(id)
-  return i < 0 ? CONFIG_ORDER.length : i
-}
-
 export class SessionManager extends EventEmitter {
   private sessions = new Map<string, SessionState>()
   private byHostKey = new Map<string, string>() // hostKey → sessionId
@@ -652,7 +646,7 @@ export class SessionManager extends EventEmitter {
     let options = init.configOptions
     // Model first: it decides which thinking levels exist. Each answer from agy replaces the
     // list, so a level the new model doesn't offer is skipped instead of refused.
-    const ids = Object.keys(saved).sort((a, b) => configOrder(a) - configOrder(b))
+    const ids = orderedConfigIds(Object.keys(saved))
     for (const id of ids) {
       const wanted = saved[id]
       const fullAccess = id === 'mode' && wanted === FULL_ACCESS

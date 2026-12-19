@@ -498,4 +498,91 @@ describe('runtime catalog', () => {
     await host.onForeground()
     expect(acp.newSession).toHaveBeenCalledTimes(1)
   })
+
+  test('refreshRuntimeCatalog forces both ACP probe and /usage refresh, retaining cached catalog on error', async () => {
+    const sent: HostBroadcast[] = []
+    const settings = new AppSettingsStore(join(mkdtempSync(join(tmpdir(), 'cat-')), 's.json'))
+    const cached = { configOptions: rawOptions, fetchedAt: 200 }
+    settings.patch({ lastCatalog: cached })
+
+    const updatedOptions = [
+      ...rawOptions,
+      {
+        id: 'speed',
+        name: 'speed',
+        currentValue: 'standard',
+        options: [
+          { value: 'standard', name: 'standard' },
+          { value: 'fast', name: 'fast' }
+        ]
+      }
+    ]
+    let failProbe = false
+    const acp = {
+      logout: vi.fn(async () => {}),
+      authenticate: vi.fn(async () => {}),
+      canCloseSession: true,
+      newSession: vi.fn(async () => {
+        if (failProbe) throw new Error('offline')
+        return { sessionId: 'manual-p', configOptions: updatedOptions }
+      }),
+      closeSession: vi.fn(async () => {})
+    }
+    const cliRun = vi.fn(async () => ({
+      ok: true as const,
+      command: 'usage' as const,
+      data: { groups: [] },
+      text: '',
+      fetchedAt: 5_000
+    }))
+    const host = new HostServices({
+      settings,
+      cli: { run: cliRun, changelog: vi.fn() } as never,
+      broadcast: (e) => sent.push(e),
+      applyTheme: () => {},
+      acp: () => acp,
+      now: () => 5_000
+    })
+
+    const res = await host.refreshRuntimeCatalog()
+    expect(acp.newSession).toHaveBeenCalledTimes(1)
+    expect(cliRun).toHaveBeenCalledWith('usage', { force: true })
+    expect(res.ok).toBe(true)
+    expect(res.catalog?.configOptions.some((o) => o.id === 'speed')).toBe(true)
+    expect(res.usage.ok).toBe(true)
+
+    // When probe fails, cached catalog is preserved and ok is false.
+    failProbe = true
+    const failed = await host.refreshRuntimeCatalog()
+    expect(failed.ok).toBe(false)
+    expect(failed.catalog).toEqual(res.catalog)
+    expect(host.runtimeCatalog()).toEqual(res.catalog)
+    expect(cliRun).toHaveBeenCalledTimes(2)
+  })
+
+  test('refreshRuntimeCatalog reports failure when /usage throws or returns failed result', async () => {
+    const settings = new AppSettingsStore(join(mkdtempSync(join(tmpdir(), 'cat-')), 's.json'))
+    const acp = {
+      logout: vi.fn(async () => {}),
+      authenticate: vi.fn(async () => {}),
+      canCloseSession: true,
+      newSession: vi.fn(async () => ({ sessionId: 'p', configOptions: rawOptions })),
+      closeSession: vi.fn(async () => {})
+    }
+    const cliRun = vi.fn(async () => {
+      throw new Error('cli crashed')
+    })
+    const host = new HostServices({
+      settings,
+      cli: { run: cliRun, changelog: vi.fn() } as never,
+      broadcast: () => {},
+      applyTheme: () => {},
+      acp: () => acp,
+      now: () => 7_000
+    })
+    const res = await host.refreshRuntimeCatalog()
+    expect(res.ok).toBe(false)
+    expect(res.catalog?.fetchedAt).toBe(7_000)
+    expect(res.usage.ok).toBe(false)
+  })
 })
