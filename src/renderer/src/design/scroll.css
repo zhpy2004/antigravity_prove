@@ -48,10 +48,7 @@
   :is(
     .rail-card > .rail-card-head,
     .rail-card > .rail-card-headrow,
-    .settings-panel[aria-labelledby='settings-tab-general'] .settings-section > h3,
-    .settings-panel[aria-labelledby='settings-tab-general']
-      .settings-section
-      > .settings-section-head
+    .settings-panel[aria-labelledby='settings-tab-general'] .settings-section > h3
   ) {
   position: sticky;
   top: 0;
