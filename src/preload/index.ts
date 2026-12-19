@@ -38,6 +38,8 @@ const api: AgyApi = {
   runtimeCatalog: call('runtimeCatalog'),
   refreshRuntimeCatalog: call('refreshRuntimeCatalog'),
   setCatalogSurface: call('setCatalogSurface'),
+  agyUpgradeState: call('agyUpgradeState'),
+  acknowledgeAgyVersion: call('acknowledgeAgyVersion'),
   saveAttachment: call('saveAttachment'),
   pickFiles: call('pickFiles'),
   searchFiles: call('searchFiles'),

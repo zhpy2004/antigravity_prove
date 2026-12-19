@@ -293,3 +293,32 @@ test('workspace keys supplement empty CLI results without disclosing config valu
     rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('setAgyPath updates the spawned binary and clearCache clears changelog cache', async () => {
+  const cli = make()
+  const log1 = cli.changelog()
+  await flush()
+  expect(procs[0].cmd).toBe('C:\\agy.exe')
+  procs[0].finish('1.6.0 notes\n')
+  expect(await log1).toBe('1.6.0 notes\n')
+
+  // Cached while TTL has not expired
+  expect(await cli.changelog()).toBe('1.6.0 notes\n')
+  expect(procs).toHaveLength(1)
+
+  cli.setAgyPath('C:\\new\\agy.exe')
+  cli.clearCache()
+
+  const log2 = cli.changelog()
+  await flush()
+  expect(procs).toHaveLength(2)
+  expect(procs[1].cmd).toBe('C:\\new\\agy.exe')
+  procs[1].finish('1.6.1 notes\n')
+  expect(await log2).toBe('1.6.1 notes\n')
+
+  const usage = cli.run('usage')
+  await flush()
+  expect(procs[2].cmd).toBe('C:\\new\\agy.exe')
+  procs[2].finish(FX('usage.json'))
+  await usage
+})

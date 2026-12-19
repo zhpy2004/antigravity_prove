@@ -67,6 +67,8 @@ export function fakeApi(): AgyApi & { [K in keyof AgyApi]: ReturnType<typeof vi.
       ok: false
     })),
     setCatalogSurface: vi.fn(async () => {}),
+    agyUpgradeState: vi.fn(async () => ({ upgrade: null, versionNotice: null })),
+    acknowledgeAgyVersion: vi.fn(async () => {}),
     saveAttachment: vi.fn(async (name: string, mimeType: string) => ({
       kind: mimeType.startsWith('image/') ? 'image' : 'file',
       path: `C:\\att\\${name}`,

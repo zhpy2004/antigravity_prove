@@ -34,7 +34,7 @@ import { Schedules, validateSchedule, nextTime } from './schedules'
 import { autoMerge, readPull, failing } from './git/pr-monitor'
 interface Deps {
   home?: string
-  cli?: string
+  cli?: string | (() => string | undefined)
   restore?: (id: string) => Promise<void>
   canDelete?: (id: string) => boolean
   deleted?: (id: string) => void
@@ -250,6 +250,14 @@ export class WorkService {
   }
   dispose(): void {
     clearInterval(this.timer)
+  }
+  /** Whether any work/scheduled run is currently starting or running. */
+  hasActiveRuns(): boolean {
+    if (this.starting > 0) return true
+    for (const run of this.runs.values()) {
+      if (run.status === 'running' || run.status === 'starting') return true
+    }
+    return false
   }
   interrupt(): void {
     for (const run of this.runs.values()) {
@@ -492,7 +500,7 @@ export class WorkService {
         throw Error('WORK_INPUT')
       if (args.action === 'delete') {
         const target = text(args.id, 160),
-          cli = this.deps.cli
+          cli = typeof this.deps.cli === 'function' ? this.deps.cli() : this.deps.cli
         if (target === id || !cli) throw Error('WORK_SESSION')
         let title = ''
         const eligible = async (): Promise<boolean> => {

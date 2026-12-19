@@ -19,6 +19,8 @@ import { closeDraft } from './components/editor-drafts'
 import { useDevDock } from './components/dev-dock'
 import { TitleBar } from './components/TitleBar'
 import { Welcome } from './components/Welcome'
+import { ChangelogDialog } from './components/ChangelogDialog'
+import { Icon } from './components/Icon'
 import { nextViewMode, useSessions, type ViewMode } from './store'
 import { useI18n } from './i18n'
 import { I18nProvider } from './I18nProvider'
@@ -84,6 +86,11 @@ function Shell({ api, host }: { api: AgyApi; host: HostState }): React.JSX.Eleme
   const [section, setSection] = useState<SettingsSection>('general')
   // The banner's "Log in" asks the account page for the login step, once per click.
   const [loginAsk, setLoginAsk] = useState({ asked: 0, shown: 0 })
+  const [reloadingAgy, setReloadingAgy] = useState(false)
+  const [changelogModal, setChangelogModal] = useState<{
+    version: string
+    trigger: HTMLElement | null
+  } | null>(null)
   const inSettings = page === 'settings'
   // Start in the preferred transcript view once the settings file has been read.
   const { loaded, settings } = host
@@ -390,20 +397,94 @@ function Shell({ api, host }: { api: AgyApi; host: HostState }): React.JSX.Eleme
             />
           )}
           <main className="main">
-            {host.agent.loggedOut && (
-              <div className="banner" role="alert" aria-label={t('loggedOutTitle')}>
-                <span>{t('loggedOutBody')}</span>
-                <button
-                  type="button"
-                  className="btn primary"
-                  onClick={() => {
-                    setSection('account')
-                    setPage('settings')
-                    setLoginAsk((a) => ({ ...a, asked: a.asked + 1 }))
-                  }}
-                >
-                  {t('logIn')}
-                </button>
+            {(host.agent.loggedOut || host.upgrade || host.versionNotice) && (
+              <div className="banner-stack">
+                {host.agent.loggedOut && (
+                  <div className="banner" role="alert" aria-label={t('loggedOutTitle')}>
+                    <span>{t('loggedOutBody')}</span>
+                    <button
+                      type="button"
+                      className="btn primary"
+                      onClick={() => {
+                        setSection('account')
+                        setPage('settings')
+                        setLoginAsk((a) => ({ ...a, asked: a.asked + 1 }))
+                      }}
+                    >
+                      {t('logIn')}
+                    </button>
+                  </div>
+                )}
+                {host.upgrade && (
+                  <div className="banner banner-upgrade" role="status" aria-live="polite">
+                    <div className="banner-main">
+                      <Icon name="refresh" size={16} className="banner-icon" />
+                      <div className="banner-text">
+                        <span className="banner-title">
+                          {t('upgradeTitle', { version: host.upgrade.availableVersion })}
+                        </span>
+                        <span className="banner-sub">
+                          {t('upgradeBody', { current: host.upgrade.currentVersion })}
+                        </span>
+                      </div>
+                    </div>
+                    <div className="banner-actions">
+                      <button
+                        type="button"
+                        className="btn primary sm"
+                        disabled={reloadingAgy}
+                        onClick={() => {
+                          setReloadingAgy(true)
+                          void api.restartAgent().finally(() => setReloadingAgy(false))
+                        }}
+                      >
+                        <Icon
+                          name="refresh"
+                          size={13}
+                          className={reloadingAgy ? 'spinning' : undefined}
+                        />
+                        <span>{reloadingAgy ? t('reloading') : t('reloadNow')}</span>
+                      </button>
+                    </div>
+                  </div>
+                )}
+                {host.versionNotice && (
+                  <div className="banner banner-notice" role="status">
+                    <div className="banner-main">
+                      <Icon name="sparkle" size={15} className="banner-icon" />
+                      <div className="banner-text">
+                        <span className="banner-title">
+                          {t('versionNoticeTitle', { version: host.versionNotice.version })}
+                        </span>
+                        <span className="banner-sub">{t('versionNoticeSub')}</span>
+                      </div>
+                    </div>
+                    <div className="banner-actions">
+                      <button
+                        type="button"
+                        className="btn sm"
+                        onClick={(e) => {
+                          const version = host.versionNotice!.version
+                          setChangelogModal({ version, trigger: e.currentTarget })
+                          void host.acknowledgeVersion?.(version)
+                        }}
+                      >
+                        {t('viewChangelog')}
+                      </button>
+                      <button
+                        type="button"
+                        className="banner-dismiss"
+                        aria-label={t('dismissVersionNotice')}
+                        title={t('dismissVersionNotice')}
+                        onClick={() => {
+                          void host.acknowledgeVersion?.(host.versionNotice!.version)
+                        }}
+                      >
+                        <Icon name="x" size={14} />
+                      </button>
+                    </div>
+                  </div>
+                )}
               </div>
             )}
             {inSettings ? (
@@ -536,6 +617,14 @@ function Shell({ api, host }: { api: AgyApi; host: HostState }): React.JSX.Eleme
             )}
           </FilePreviewContext.Provider>
         </div>
+        {changelogModal && (
+          <ChangelogDialog
+            api={api}
+            version={changelogModal.version}
+            trigger={changelogModal.trigger}
+            onClose={() => setChangelogModal(null)}
+          />
+        )}
       </div>
     </PluginProvider>
   )

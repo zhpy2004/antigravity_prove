@@ -583,6 +583,11 @@ export class SessionManager extends EventEmitter {
     return this.sessions.get(sessionId)?.running === true
   }
 
+  /** Whether there are zero open/loading/reloading sessions (hence zero running turns or pending prompts). */
+  isIdle(): boolean {
+    return this.sessions.size === 0 && this.loads.size === 0 && this.reloading.size === 0
+  }
+
   /** Bind menu callbacks to the exact turn visible when the menu opened. */
   runningTurns(): RunningTurn[] {
     return [...this.sessions.values()]

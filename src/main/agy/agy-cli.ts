@@ -47,6 +47,7 @@ interface RawRun {
 export class AgyCli {
   private readonly spawnFn: SpawnFn
   private readonly now: () => number
+  private agyPath: string
   private readonly cache = new Map<AgyCliCommand, AgyCliResult>()
   private readonly inflight = new Map<AgyCliCommand, Promise<AgyCliResult>>()
   private changelogCache: { text: string; at: number } | null = null
@@ -56,8 +57,14 @@ export class AgyCli {
   constructor(
     private readonly o: { agyPath: string; cwd: string; spawn?: SpawnFn; now?: () => number }
   ) {
+    this.agyPath = o.agyPath
     this.spawnFn = o.spawn ?? (nodeSpawn as unknown as SpawnFn)
     this.now = o.now ?? Date.now
+  }
+
+  /** Switch the agy Core executable path after a reload. */
+  setAgyPath(agyPath: string): void {
+    this.agyPath = agyPath
   }
 
   run(cmd: AgyCliCommand, opts: { force?: boolean } = {}): Promise<AgyCliResult> {
@@ -83,9 +90,10 @@ export class AgyCli {
     return p
   }
 
-  /** Forget cached answers (e.g. after a logout they no longer describe agy's state). */
+  /** Forget cached answers (e.g. after a logout or reload they no longer describe agy's state). */
   clearCache(): void {
     this.cache.clear()
+    this.changelogCache = null
   }
 
   async changelog(): Promise<string> {
@@ -129,7 +137,7 @@ export class AgyCli {
         clearTimeout(timer)
         resolve(r)
       }
-      const child = this.spawnFn(this.o.agyPath, args, { cwd, windowsHide: true })
+      const child = this.spawnFn(this.agyPath, args, { cwd, windowsHide: true })
       const timer = setTimeout(() => {
         finish({ out, code: null, timedOut: true })
         child.kill()

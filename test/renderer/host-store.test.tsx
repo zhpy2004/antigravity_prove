@@ -20,6 +20,8 @@ function Probe({ api }: { api: ReturnType<typeof fakeApi> }): React.JSX.Element 
       <button type="button" onClick={() => void h.refreshCatalog?.()}>
         Refresh
       </button>
+      <span data-testid="upgrade">{h.upgrade?.availableVersion ?? 'none'}</span>
+      <span data-testid="notice">{h.versionNotice?.version ?? 'none'}</span>
     </div>
   )
 }
@@ -56,6 +58,40 @@ test('loads settings and agent state, then follows host broadcasts', async () =>
     })
   )
   expect(screen.getByTestId('catalog')).toHaveTextContent('model')
+  act(() =>
+    push({
+      type: 'upgrade',
+      upgrade: {
+        currentVersion: '1.6.0',
+        availableVersion: '1.6.1',
+        availablePath: 'C:\\new\\agy.exe'
+      }
+    })
+  )
+  expect(screen.getByTestId('upgrade')).toHaveTextContent('1.6.1')
+  act(() =>
+    push({
+      type: 'version-notice',
+      notice: { version: '1.6.1', previousVersion: '1.6.0' }
+    })
+  )
+  expect(screen.getByTestId('notice')).toHaveTextContent('1.6.1')
+})
+
+test('hydrates upgrade and version notice state on load via agyUpgradeState()', async () => {
+  const api = fakeApi()
+  api.agyUpgradeState.mockResolvedValue({
+    upgrade: {
+      currentVersion: '1.6.0',
+      availableVersion: '1.6.2',
+      availablePath: 'C:\\new\\agy.exe'
+    },
+    versionNotice: { version: '1.6.2', previousVersion: '1.6.0' }
+  })
+  render(<Probe api={api} />)
+  await waitFor(() => expect(screen.getByTestId('upgrade')).toHaveTextContent('1.6.2'))
+  expect(screen.getByTestId('notice')).toHaveTextContent('1.6.2')
+  expect(api.agyUpgradeState).toHaveBeenCalledTimes(1)
 })
 
 test('hydrates runtime catalog on load via runtimeCatalog()', async () => {

@@ -47,6 +47,8 @@ export interface AppSettings {
   lastCommands?: SlashCommand[]
   /** Last Runtime Catalog snapshot seen (startup fallback cache). */
   lastCatalog?: RuntimeCatalog
+  /** Highest agy Core version already seen/acknowledged for the one-time changelog notice. */
+  lastSeenAgyVersion?: string
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {
@@ -151,7 +153,10 @@ export function normalizeSettings(raw: unknown): AppSettings {
     plugins,
     ...(isTier(r.lastTier) ? { lastTier: r.lastTier } : {}),
     ...(Array.isArray(r.lastCommands) ? { lastCommands: normalizeCommands(r.lastCommands) } : {}),
-    ...(normalizeCatalog(r.lastCatalog) ? { lastCatalog: normalizeCatalog(r.lastCatalog)! } : {})
+    ...(normalizeCatalog(r.lastCatalog) ? { lastCatalog: normalizeCatalog(r.lastCatalog)! } : {}),
+    ...(typeof r.lastSeenAgyVersion === 'string' && r.lastSeenAgyVersion.trim()
+      ? { lastSeenAgyVersion: r.lastSeenAgyVersion.trim() }
+      : {})
   }
 }
 

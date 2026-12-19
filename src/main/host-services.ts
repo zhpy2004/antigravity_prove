@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs'
 import { saveAttachment } from './attachments'
 import { searchFiles } from './file-search'
 import type { AgyCli } from './agy/agy-cli'
+import { compareVersions } from './agy/locate'
 import type { AppSettingsStore } from './app-settings'
 import type { AgyCliCommand, AgyCliResult } from '../shared/agy-cli-data'
 import type { AppSettings, SettingsPatch } from '../shared/app-settings'
@@ -9,6 +10,8 @@ import { FULL_ACCESS, withFullAccess } from './full-access'
 import type { HostBroadcast, CatalogSurface, RefreshCatalogResult } from '../shared/ipc-contract'
 import type {
   AgentInfo,
+  AgyUpgradeInfo,
+  AgyVersionNotice,
   Attachment,
   ConfigOption,
   ManagerEvent,
@@ -55,6 +58,8 @@ export const HOST_METHODS = [
   'runtimeCatalog',
   'refreshRuntimeCatalog',
   'setCatalogSurface',
+  'agyUpgradeState',
+  'acknowledgeAgyVersion',
   'saveAttachment',
   'searchFiles',
   'loginWithGoogle'
@@ -71,6 +76,8 @@ export class HostServices {
   private info: AgentInfo | null = null
   private loggedOut = false
   private catalog: RuntimeCatalog | null
+  private upgrade: AgyUpgradeInfo | null = null
+  private versionNotice: AgyVersionNotice | null = null
 
   constructor(
     private readonly d: {
@@ -105,7 +112,8 @@ export class HostServices {
       openExternal?: (url: string) => Promise<void>
       /** agy's own ~/.gemini/settings.json; only security.auth.selectedType is read. */
       authSettingsFile?: string
-      appInfo?: { appVersion: string; agyPath: string }
+      appInfo?:
+        { appVersion: string; agyPath: string } | (() => { appVersion: string; agyPath: string })
       /** Where pasted attachments are stored (userData/attachments). */
       attachmentsDir?: string
       /** Opens `agy acp --login` in its own console window (login-window.ts). */
@@ -307,7 +315,64 @@ export class HostServices {
 
   /** For the About page. */
   appInfo(): { appVersion: string; agyPath: string } {
-    return this.d.appInfo ?? { appVersion: '', agyPath: '' }
+    return typeof this.d.appInfo === 'function'
+      ? this.d.appInfo()
+      : (this.d.appInfo ?? { appVersion: '', agyPath: '' })
+  }
+
+  /** Current pending upgrade banner and unseen-version changelog notice state. */
+  agyUpgradeState(): { upgrade: AgyUpgradeInfo | null; versionNotice: AgyVersionNotice | null } {
+    return { upgrade: this.upgrade, versionNotice: this.versionNotice }
+  }
+
+  /** Update or clear the non-intrusive upgrade-available banner state. */
+  setUpgradeAvailable(upgrade: AgyUpgradeInfo | null): void {
+    const same =
+      this.upgrade === upgrade ||
+      (!!this.upgrade &&
+        !!upgrade &&
+        this.upgrade.currentVersion === upgrade.currentVersion &&
+        this.upgrade.availableVersion === upgrade.availableVersion &&
+        this.upgrade.availablePath === upgrade.availablePath)
+    if (same) return
+    this.upgrade = upgrade
+    this.d.broadcast({ type: 'upgrade', upgrade })
+  }
+
+  /** Initialize lastSeenAgyVersion silently on first run, or show a one-time notice for newer versions. */
+  recordActiveAgyVersion(version: string): AgyVersionNotice | null {
+    const trimmed = version.trim()
+    if (!trimmed) return this.versionNotice
+    const prev = this.d.settings.get().lastSeenAgyVersion
+    if (!prev) {
+      this.updateSettings({ lastSeenAgyVersion: trimmed })
+      this.versionNotice = null
+      this.d.broadcast({ type: 'version-notice', notice: null })
+      return null
+    }
+    if (compareVersions(trimmed, prev) > 0) {
+      this.versionNotice = { version: trimmed, previousVersion: prev }
+      this.d.broadcast({ type: 'version-notice', notice: this.versionNotice })
+      return this.versionNotice
+    }
+    this.versionNotice = null
+    this.d.broadcast({ type: 'version-notice', notice: null })
+    return null
+  }
+
+  /** Persist a seen agy Core version (never downgrading) and clear the matching notice. */
+  acknowledgeAgyVersion(version: string): void {
+    if (typeof version !== 'string') return
+    const trimmed = version.trim()
+    if (!trimmed) return
+    const prev = this.d.settings.get().lastSeenAgyVersion
+    if (!prev || compareVersions(trimmed, prev) > 0) {
+      this.updateSettings({ lastSeenAgyVersion: trimmed })
+    }
+    if (this.versionNotice && compareVersions(this.versionNotice.version, trimmed) <= 0) {
+      this.versionNotice = null
+      this.d.broadcast({ type: 'version-notice', notice: null })
+    }
   }
 
   /** Shared live Runtime Catalog (falls back to persisted lastCatalog on startup). */
