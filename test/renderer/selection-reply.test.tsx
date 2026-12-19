@@ -133,10 +133,7 @@ test('selecting text in the user’s own message offers no Reply', () => {
 })
 
 test('a sent message shows its replies as quotes, not as tags', () => {
-  const text = withReplies(
-    [{ quote: 'integration 要不要合进 main', text: '先不合' }],
-    '其他照旧'
-  )
+  const text = withReplies([{ quote: 'integration 要不要合进 main', text: '先不合' }], '其他照旧')
   const v = applyHostEvent(emptyView('s1'), { kind: 'turn_start', text })
   render(<Chat view={{ ...v, running: false }} mode="normal" api={fakeApi()} />)
   const msg = document.querySelector('.msg.user') as HTMLElement

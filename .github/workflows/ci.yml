@@ -1,0 +1,49 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Typecheck, lint, and test
+        run: npm run check
+
+      - name: Build Electron bundles
+        run: npm run build
+
+      - name: Private terms check
+        env:
+          AGY_PRIVATE_TERMS: ${{ secrets.AGY_PRIVATE_TERMS }}
+        shell: pwsh
+        run: |
+          if ($env:AGY_PRIVATE_TERMS) {
+            npm run check:private-leak
+          } else {
+            Write-Host "AGY_PRIVATE_TERMS secret not set; skipping private-leak check."
+          }
