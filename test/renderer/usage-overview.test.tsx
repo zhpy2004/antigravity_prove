@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { UsageOverview } from '../../src/renderer/src/components/UsageOverview'
@@ -219,4 +221,11 @@ test('manual refresh control shows synced, refreshing, and failed-retained-cache
   ).toBeInTheDocument()
   await userEvent.click(screen.getByRole('button', { name: 'Retry' }))
   expect(onRefresh).toHaveBeenCalledTimes(2)
+})
+
+test('catalog status bar spans the full usage-overview grid width on desktop layout', () => {
+  const layoutCss = readFileSync(resolve('src/renderer/src/design/layout.css'), 'utf8')
+  expect(layoutCss).toMatch(
+    /\[data-layout='on'\]\s+\.catalog-status-bar\s*\{[^}]*grid-column:\s*1\s*\/\s*-1/s
+  )
 })

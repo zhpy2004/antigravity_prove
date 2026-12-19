@@ -2219,6 +2219,7 @@ body.resizing .sidebar-resize {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  align-self: start;
   gap: 8px;
   flex-wrap: wrap;
   margin: -4px 0 10px;
@@ -3039,6 +3040,7 @@ body.resizing .sidebar-resize {
 }
 .banner-stack {
   display: flex;
+  flex: none;
   flex-direction: column;
   gap: 8px;
   margin: 10px 24px 0;
