@@ -92,11 +92,14 @@ export function GeneralSection({
         NEW.map(({ id, label }) => {
           const o = opt(id)
           if (!o) return null
+          const saved = settings.newSession[id]
+          const value =
+            saved && o.options.some((x) => x.value === saved) ? saved : (o.currentValue ?? '')
           return (
             <Select
               key={id}
               label={t(label)}
-              value={settings.newSession[id] ?? o.currentValue ?? ''}
+              value={value}
               options={choices(o)}
               onChange={(v) => save({ newSession: { [id]: v } })}
             />

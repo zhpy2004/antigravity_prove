@@ -286,3 +286,216 @@ test('local inventory commands cannot change the account login state', async () 
   expect(host.agentInfo().loggedOut).toBe(true)
   await expect(host.agyCli('plugin install' as never)).rejects.toThrow(/read-only/)
 })
+
+describe('runtime catalog', () => {
+  const rawOptions = [
+    {
+      id: 'model',
+      name: 'Model',
+      currentValue: 'gemini-3.8-pro',
+      options: [{ value: 'gemini-3.8-pro', name: 'Gemini 3.8 Pro' }]
+    },
+    {
+      id: 'mode',
+      name: 'Mode',
+      currentValue: 'auto',
+      options: [
+        { value: 'default', name: 'Default' },
+        { value: 'auto', name: 'Auto' }
+      ]
+    }
+  ]
+
+  test('loads persisted lastCatalog as startup fallback, probes with empty MCP and closes immediately', async () => {
+    const sent: HostBroadcast[] = []
+    const settings = new AppSettingsStore(join(mkdtempSync(join(tmpdir(), 'cat-')), 's.json'))
+    const cached = { configOptions: rawOptions, fetchedAt: 100 }
+    settings.patch({ lastCatalog: cached })
+
+    const clock = 5_000
+    const acp = {
+      logout: vi.fn(async () => {}),
+      authenticate: vi.fn(async () => {}),
+      canCloseSession: true,
+      newSession: vi.fn(async () => ({
+        sessionId: 'probe-1',
+        configOptions: rawOptions,
+        tier: { name: 'Pro', id: 'g1-pro' }
+      })),
+      closeSession: vi.fn(async () => {})
+    }
+    const host = new HostServices({
+      settings,
+      cli: { run: vi.fn(async () => ok('usage')), changelog: vi.fn() } as never,
+      broadcast: (e) => sent.push(e),
+      applyTheme: () => {},
+      acp: () => acp,
+      probeCwd: 'C:\\agy-home',
+      now: () => clock
+    })
+
+    expect(host.runtimeCatalog()).toEqual(cached)
+
+    const result = await host.probeCatalog()
+    expect(acp.newSession).toHaveBeenCalledTimes(1)
+    expect(acp.newSession).toHaveBeenCalledWith('C:\\agy-home', [], '')
+    expect(acp.closeSession).toHaveBeenCalledTimes(1)
+    expect(acp.closeSession).toHaveBeenCalledWith('probe-1')
+
+    const mode = result?.configOptions.find((o) => o.id === 'mode')
+    expect(mode?.currentValue).toBe('auto')
+    expect(mode?.options.some((x) => x.value === 'full-access')).toBe(true)
+    expect(result?.tier).toEqual({ name: 'Pro', id: 'g1-pro' })
+    expect(result?.fetchedAt).toBe(5_000)
+    expect(settings.get().lastCatalog).toEqual(result)
+    expect(sent).toContainEqual({ type: 'catalog', catalog: result })
+  })
+
+  test('skips session/close when unsupported and deduplicates concurrent probes', async () => {
+    const settings = new AppSettingsStore(join(mkdtempSync(join(tmpdir(), 'cat-')), 's.json'))
+    let resolveProbe!: (v: { sessionId: string; configOptions: typeof rawOptions }) => void
+    const acp = {
+      logout: vi.fn(async () => {}),
+      authenticate: vi.fn(async () => {}),
+      canCloseSession: false,
+      newSession: vi.fn(
+        () =>
+          new Promise<{ sessionId: string; configOptions: typeof rawOptions }>((res) => {
+            resolveProbe = res
+          })
+      ),
+      closeSession: vi.fn(async () => {})
+    }
+    const host = new HostServices({
+      settings,
+      cli: { run: vi.fn(async () => ok('usage')), changelog: vi.fn() } as never,
+      broadcast: () => {},
+      applyTheme: () => {},
+      acp: () => acp,
+      now: () => 1_000
+    })
+
+    const p1 = host.probeCatalog()
+    const p2 = host.probeCatalog()
+    resolveProbe({ sessionId: 'probe-2', configOptions: rawOptions })
+    const [r1, r2] = await Promise.all([p1, p2])
+    expect(acp.newSession).toHaveBeenCalledTimes(1)
+    expect(acp.closeSession).not.toHaveBeenCalled()
+    expect(r1).toEqual(r2)
+    expect(r1?.fetchedAt).toBe(1_000)
+  })
+
+  test('probe failure and timeout fall back quietly to cached catalog and still close late sessions', async () => {
+    const settings = new AppSettingsStore(join(mkdtempSync(join(tmpdir(), 'cat-')), 's.json'))
+    const cached = { configOptions: rawOptions, fetchedAt: 200 }
+    settings.patch({ lastCatalog: cached })
+
+    const closeLate = vi.fn(async () => {})
+    let mode: 'throw' | 'hang' = 'throw'
+    let resolveLate!: (v: { sessionId: string; configOptions: typeof rawOptions }) => void
+    const acp = {
+      logout: vi.fn(async () => {}),
+      authenticate: vi.fn(async () => {}),
+      canCloseSession: true,
+      newSession: vi.fn(async () => {
+        if (mode === 'throw') throw new Error('Authentication required')
+        return new Promise<{ sessionId: string; configOptions: typeof rawOptions }>((res) => {
+          resolveLate = res
+        })
+      }),
+      closeSession: closeLate
+    }
+    const host = new HostServices({
+      settings,
+      cli: { run: vi.fn(async () => ok('usage')), changelog: vi.fn() } as never,
+      broadcast: () => {},
+      applyTheme: () => {},
+      acp: () => acp,
+      probeTimeoutMs: 25,
+      now: () => 99_999
+    })
+
+    await expect(host.probeCatalog()).resolves.toEqual(cached)
+    expect(host.runtimeCatalog()).toEqual(cached)
+    expect(host.agentInfo().loggedOut).toBe(false)
+
+    mode = 'hang'
+    await expect(host.probeCatalog()).resolves.toEqual(cached)
+    resolveLate({ sessionId: 'late-probe', configOptions: rawOptions })
+    await vi.waitFor(() => expect(closeLate).toHaveBeenCalledWith('late-probe'))
+    expect(host.runtimeCatalog()).toEqual(cached)
+  })
+
+  test('recordCatalog strips full-access currentValue and keeps fetchedAt on commands-only update', () => {
+    const sent: HostBroadcast[] = []
+    const settings = new AppSettingsStore(join(mkdtempSync(join(tmpdir(), 'cat-')), 's.json'))
+    let clock = 1_000
+    const host = new HostServices({
+      settings,
+      cli: { run: vi.fn(async () => ok('usage')), changelog: vi.fn() } as never,
+      broadcast: (e) => sent.push(e),
+      applyTheme: () => {},
+      now: () => clock
+    })
+
+    const withFull = rawOptions.map((o) =>
+      o.id === 'mode'
+        ? {
+            ...o,
+            currentValue: 'full-access',
+            options: [...o.options, { value: 'full-access', name: 'Full access' }]
+          }
+        : o
+    )
+    const saved = host.recordCatalog({ configOptions: withFull })
+    expect(saved?.configOptions.find((o) => o.id === 'mode')?.currentValue).toBe('default')
+    expect(saved?.fetchedAt).toBe(1_000)
+
+    clock = 9_000
+    const updated = host.recordCatalog({ commands: [{ name: 'compact', description: 'Compact' }] })
+    expect(updated?.commands).toEqual([{ name: 'compact', description: 'Compact' }])
+    expect(updated?.fetchedAt).toBe(1_000)
+    expect(settings.get().lastCommands).toEqual([{ name: 'compact', description: 'Compact' }])
+    expect(sent.at(-1)).toEqual({ type: 'catalog', catalog: updated })
+  })
+
+  test('onForeground probes only on welcome or settings after 12 hours', async () => {
+    const TWELVE_HOURS = 12 * 60 * 60_000
+    const settings = new AppSettingsStore(join(mkdtempSync(join(tmpdir(), 'cat-')), 's.json'))
+    let clock = 1_000
+    const acp = {
+      logout: vi.fn(async () => {}),
+      authenticate: vi.fn(async () => {}),
+      canCloseSession: true,
+      newSession: vi.fn(async () => ({ sessionId: 'p', configOptions: rawOptions })),
+      closeSession: vi.fn(async () => {})
+    }
+    const host = new HostServices({
+      settings,
+      cli: { run: vi.fn(async () => ok('usage')), changelog: vi.fn() } as never,
+      broadcast: () => {},
+      applyTheme: () => {},
+      acp: () => acp,
+      now: () => clock
+    })
+
+    host.recordCatalog({ configOptions: rawOptions })
+    clock = 1_000 + TWELVE_HOURS - 1
+    host.setCatalogSurface('welcome')
+    await host.onForeground()
+    expect(acp.newSession).not.toHaveBeenCalled()
+
+    clock = 1_000 + TWELVE_HOURS
+    host.setCatalogSurface('session')
+    await host.onForeground()
+    expect(acp.newSession).not.toHaveBeenCalled()
+
+    host.setCatalogSurface('settings')
+    await host.onForeground()
+    expect(acp.newSession).toHaveBeenCalledTimes(1)
+    expect(host.runtimeCatalog()?.fetchedAt).toBe(clock)
+
+    await host.onForeground()
+    expect(acp.newSession).toHaveBeenCalledTimes(1)
+  })
+})

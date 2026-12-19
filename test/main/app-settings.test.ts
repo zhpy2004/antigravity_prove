@@ -152,3 +152,44 @@ test('git settings: defaults, validation and nested merge', () => {
   a.patch({ git: { worktreeRoot: 'D:\\wt' } as never })
   expect(new AppSettingsStore(f).get().git.worktreeRoot).toBe('D:\\wt')
 })
+
+test('lastCatalog is optional, normalized, and survives reopen without changing DEFAULT_SETTINGS', () => {
+  expect('lastCatalog' in DEFAULT_SETTINGS).toBe(false)
+  expect(
+    normalizeSettings({ lastCatalog: { configOptions: 'bad', fetchedAt: 1 } }).lastCatalog
+  ).toBeUndefined()
+  expect(
+    normalizeSettings({ lastCatalog: { configOptions: [], fetchedAt: 'nope' } }).lastCatalog
+  ).toBeUndefined()
+
+  const f = file()
+  const a = new AppSettingsStore(f)
+  const catalog = {
+    configOptions: [
+      {
+        id: 'model',
+        name: 'Model',
+        currentValue: 'gemini-3.8-flash',
+        options: [{ value: 'gemini-3.8-flash', name: 'Gemini 3.8 Flash', description: 'Fast' }]
+      },
+      { id: 'bad', name: 123, currentValue: 'x', options: [] }
+    ],
+    tier: { name: 'Pro', id: 'g1-pro' },
+    commands: [{ name: 'compact', description: 'Compact' }, { name: 1 }],
+    fetchedAt: 1700000000000
+  }
+  a.patch({ lastCatalog: catalog as never })
+  expect(new AppSettingsStore(f).get().lastCatalog).toEqual({
+    configOptions: [
+      {
+        id: 'model',
+        name: 'Model',
+        currentValue: 'gemini-3.8-flash',
+        options: [{ value: 'gemini-3.8-flash', name: 'Gemini 3.8 Flash', description: 'Fast' }]
+      }
+    ],
+    tier: { name: 'Pro', id: 'g1-pro' },
+    commands: [{ name: 'compact', description: 'Compact' }],
+    fetchedAt: 1700000000000
+  })
+})

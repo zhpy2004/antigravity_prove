@@ -298,6 +298,10 @@ const api: AgyApi = {
   async agyChangelog() {
     return ''
   },
+  async runtimeCatalog() {
+    return { configOptions: previewOptions, fetchedAt: Date.now() }
+  },
+  setCatalogSurface: ok,
   async pluginList() {
     return []
   },

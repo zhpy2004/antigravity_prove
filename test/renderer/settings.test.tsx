@@ -55,10 +55,11 @@ test('six sections; clicking one selects it', async () => {
 })
 
 test('general preferences save through updateSettings', async () => {
-  localStorage.setItem('agy.configOptions', JSON.stringify(OPTIONS))
   const api = fakeApi()
+  api.runtimeCatalog.mockResolvedValue({ configOptions: OPTIONS, fetchedAt: 1 })
   render(<App api={api} />)
   await userEvent.click(screen.getByRole('button', { name: 'Settings' }))
+  expect(api.setCatalogSurface).toHaveBeenCalledWith('settings')
   await userEvent.click(screen.getByRole('switch', { name: 'Match system light and dark' }))
   expect(api.updateSettings).toHaveBeenCalledWith({ theme: 'dark' })
   await userEvent.selectOptions(
@@ -66,7 +67,10 @@ test('general preferences save through updateSettings', async () => {
     'verbose'
   )
   expect(api.updateSettings).toHaveBeenCalledWith({ defaultView: 'verbose' })
-  await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Model' }), 'gemini-3.8-flash')
+  await userEvent.selectOptions(
+    await screen.findByRole('combobox', { name: 'Model' }),
+    'gemini-3.8-flash'
+  )
   expect(api.updateSettings).toHaveBeenCalledWith({ newSession: { model: 'gemini-3.8-flash' } })
   await userEvent.click(screen.getByRole('switch', { name: 'Agent asks a question' }))
   expect(api.updateSettings).toHaveBeenCalledWith({
@@ -78,8 +82,9 @@ test('general preferences save through updateSettings', async () => {
 })
 
 test('on/off preferences are toggle switches, label first', async () => {
-  localStorage.setItem('agy.configOptions', JSON.stringify(OPTIONS))
-  render(<App api={fakeApi()} />)
+  const api = fakeApi()
+  api.runtimeCatalog.mockResolvedValue({ configOptions: OPTIONS, fetchedAt: 1 })
+  render(<App api={api} />)
   await userEvent.click(screen.getByRole('button', { name: 'Settings' }))
   expect(screen.queryAllByRole('checkbox')).toEqual([])
   const switches = screen.getAllByRole('switch')
@@ -92,10 +97,27 @@ test('on/off preferences are toggle switches, label first', async () => {
 })
 
 test('without a known option list the new-session pickers explain why', async () => {
+  localStorage.setItem('agy.configOptions', JSON.stringify(OPTIONS))
   render(<App api={fakeApi()} />)
   await userEvent.click(screen.getByRole('button', { name: 'Settings' }))
   expect(screen.getByText('Open any session to load the model list')).toBeInTheDocument()
   expect(screen.queryByRole('combobox', { name: 'Model' })).toBeNull()
+})
+
+test('a retired saved model falls back to the live currentValue in General Settings', async () => {
+  const api = fakeApi()
+  await api.updateSettings({ newSession: { model: 'retired-model' } })
+  const catalogWithSecondDefault = OPTIONS.map((o: { id: string; options: { value: string }[] }) =>
+    o.id === 'model' ? { ...o, currentValue: o.options[1].value } : o
+  )
+  api.runtimeCatalog.mockResolvedValue({ configOptions: catalogWithSecondDefault, fetchedAt: 1 })
+  render(<App api={api} />)
+  await userEvent.click(screen.getByRole('button', { name: 'Settings' }))
+  const modelSelect = await screen.findByRole('combobox', { name: 'Model' })
+  const liveDefault = catalogWithSecondDefault.find(
+    (o: { id: string }) => o.id === 'model'
+  ).currentValue
+  expect(modelSelect).toHaveValue(liveDefault)
 })
 
 test('clicking a system notification brings its session to front', async () => {

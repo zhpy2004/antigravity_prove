@@ -1,5 +1,5 @@
 import { isPluginId } from './plugin-api'
-import type { Tier } from './types'
+import type { ConfigOption, RuntimeCatalog, SlashCommand, Tier } from './types'
 
 /** Fur of the desk pet kitten. */
 export type PetCoat = 'purple' | 'black'
@@ -44,7 +44,9 @@ export interface AppSettings {
   /** Last tier agy reported, for the account page before any session is open. */
   lastTier?: Tier & { seenAt: number }
   /** Last slash-command list a session received, for the welcome screen. */
-  lastCommands?: { name: string; description: string }[]
+  lastCommands?: SlashCommand[]
+  /** Last Runtime Catalog snapshot seen (startup fallback cache). */
+  lastCatalog?: RuntimeCatalog
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {
@@ -142,20 +144,75 @@ export function normalizeSettings(raw: unknown): AppSettings {
     },
     plugins,
     ...(isTier(r.lastTier) ? { lastTier: r.lastTier } : {}),
-    ...(Array.isArray(r.lastCommands)
-      ? {
-          lastCommands: r.lastCommands.filter(
-            (c): c is { name: string; description: string } =>
-              typeof c?.name === 'string' && typeof c?.description === 'string'
-          )
-        }
-      : {})
+    ...(Array.isArray(r.lastCommands) ? { lastCommands: normalizeCommands(r.lastCommands) } : {}),
+    ...(normalizeCatalog(r.lastCatalog) ? { lastCatalog: normalizeCatalog(r.lastCatalog)! } : {})
   }
+}
+
+function isTierShape(v: unknown): v is Tier {
+  const t = v as Record<string, unknown> | null
+  return !!t && typeof t.name === 'string'
 }
 
 function isTier(v: unknown): v is Tier & { seenAt: number } {
   const t = v as Record<string, unknown> | null
-  return !!t && typeof t.name === 'string' && typeof t.seenAt === 'number'
+  return isTierShape(t) && typeof t.seenAt === 'number'
+}
+
+function normalizeCommands(raw: unknown[]): SlashCommand[] {
+  return raw.filter(
+    (c): c is SlashCommand =>
+      typeof (c as SlashCommand | null)?.name === 'string' &&
+      typeof (c as SlashCommand | null)?.description === 'string'
+  )
+}
+
+function normalizeCatalog(raw: unknown): RuntimeCatalog | undefined {
+  if (typeof raw !== 'object' || raw === null) return undefined
+  const c = raw as Record<string, unknown>
+  if (
+    !Array.isArray(c.configOptions) ||
+    typeof c.fetchedAt !== 'number' ||
+    !Number.isFinite(c.fetchedAt)
+  )
+    return undefined
+  const configOptions: ConfigOption[] = []
+  for (const item of c.configOptions) {
+    const o = item as Record<string, unknown> | null
+    if (
+      !o ||
+      typeof o.id !== 'string' ||
+      typeof o.name !== 'string' ||
+      typeof o.currentValue !== 'string' ||
+      !Array.isArray(o.options)
+    )
+      continue
+    const options = o.options
+      .filter(
+        (x): x is { value: string; name: string; description?: string } =>
+          typeof x?.value === 'string' && typeof x?.name === 'string'
+      )
+      .map((x) => ({
+        value: x.value,
+        name: x.name,
+        ...(typeof x.description === 'string' ? { description: x.description } : {})
+      }))
+    configOptions.push({ id: o.id, name: o.name, currentValue: o.currentValue, options })
+  }
+  const tier = isTierShape(c.tier)
+    ? {
+        name: c.tier.name,
+        ...(typeof c.tier.id === 'string' ? { id: c.tier.id } : {}),
+        ...(typeof c.tier.upgradeUri === 'string' ? { upgradeUri: c.tier.upgradeUri } : {})
+      }
+    : undefined
+  const commands = Array.isArray(c.commands) ? normalizeCommands(c.commands) : undefined
+  return {
+    configOptions,
+    ...(tier ? { tier } : {}),
+    ...(commands ? { commands } : {}),
+    fetchedAt: c.fetchedAt
+  }
 }
 
 /** A settings update: top-level fields optional, and `git` may carry only the keys that changed. */

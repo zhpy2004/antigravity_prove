@@ -32,9 +32,12 @@ import type {
   ManagerEvent,
   QueueOp,
   QueuedPrompt,
+  RuntimeCatalog,
   SessionInit,
   SessionSummary
 } from './types'
+
+export type CatalogSurface = 'welcome' | 'settings' | 'session'
 
 export const IPC = { invoke: 'agy:invoke', event: 'agy:event', host: 'agy:host' } as const
 
@@ -43,6 +46,8 @@ export type HostBroadcast =
   | { type: 'settings'; settings: AppSettings }
   | { type: 'cli'; result: AgyCliResult }
   | { type: 'agent'; info: AgentInfo | null; loggedOut: boolean }
+  /** Updated shared Runtime Catalog (options, tier, commands, fetchedAt). */
+  | { type: 'catalog'; catalog: RuntimeCatalog }
   /** A system notification was clicked: bring that session to front. */
   | { type: 'activate'; sessionId: string }
   /** Google login in its own window: waiting, then done / failed (window closed) / timeout. */
@@ -119,6 +124,8 @@ export type AgyMethod =
   | 'openExternal'
   | 'authSelected'
   | 'appInfo'
+  | 'runtimeCatalog'
+  | 'setCatalogSurface'
   | 'saveAttachment'
   | 'pickFiles'
   | 'searchFiles'
@@ -183,6 +190,8 @@ const METHODS: ReadonlySet<string> = new Set<AgyMethod>([
   'openExternal',
   'authSelected',
   'appInfo',
+  'runtimeCatalog',
+  'setCatalogSurface',
   'saveAttachment',
   'pickFiles',
   'searchFiles',
@@ -270,6 +279,8 @@ export interface AgyApi {
   /** agy's configured login method id (from its settings.json), or null. */
   authSelected(): Promise<string | null>
   appInfo(): Promise<{ appVersion: string; agyPath: string }>
+  runtimeCatalog(): Promise<RuntimeCatalog | null>
+  setCatalogSurface(surface: CatalogSurface): Promise<void>
   /** Stores pasted bytes (base64) as a file for a message attachment. */
   saveAttachment(name: string, mimeType: string, base64: string): Promise<Attachment>
   /** Native multi-file picker; [] when cancelled. */

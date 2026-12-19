@@ -3,6 +3,9 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { AcpClient } from '../../src/main/agy/acp-client'
 import { HostBridgeServer } from '../../src/main/bridge/bridge-server'
+import { HostServices } from '../../src/main/host-services'
+import { AppSettingsStore } from '../../src/main/app-settings'
+import { OwnSessions } from '../../src/main/session-catalog'
 import { PromptQueue } from '../../src/main/queue'
 import { SessionConfigStore } from '../../src/main/session-config'
 import { SessionManager } from '../../src/main/session-manager'
@@ -45,11 +48,13 @@ describe('SessionManager re-applies remembered config after session/load', () =>
   let manager: SessionManager
   let store: SessionConfigStore
   let logFile: string
+  let catalogUpdates: Array<{ configOptions?: unknown[]; tier?: unknown; commands?: unknown[] }>
 
   beforeEach(async () => {
     const dir = mkdtempSync(join(tmpdir(), 'cfgmgr-'))
     logFile = join(dir, 'fake.jsonl')
     process.env.FAKE_AGY_LOG = logFile
+    catalogUpdates = []
     acp = AcpClient.spawn(process.execPath, [FAKE])
     await acp.initialize()
     const queue = new PromptQueue(join(dir, 'queue.json'))
@@ -63,7 +68,8 @@ describe('SessionManager re-applies remembered config after session/load', () =>
       queue,
       nodeExecPath: process.execPath,
       mcpScriptPath: MCP_SCRIPT,
-      configStore: store
+      configStore: store,
+      onCatalog: (u) => catalogUpdates.push(u)
     })
   })
   afterEach(async () => {
@@ -126,5 +132,53 @@ describe('SessionManager re-applies remembered config after session/load', () =>
   test('nothing remembered: no extra calls', async () => {
     await manager.loadSession('s-old', 'C:\\w')
     expect(methods().filter((m) => m.method === 'session/set_config_option')).toEqual([])
+  })
+
+  test('newSession, loadSession, and config_option_update write back to onCatalog', async () => {
+    const init = await manager.newSession('C:\\w')
+    expect(catalogUpdates).toHaveLength(1)
+    expect(catalogUpdates[0].configOptions?.length).toBeGreaterThan(0)
+
+    await manager.loadSession('s-old', 'C:\\w')
+    expect(catalogUpdates).toHaveLength(2)
+
+    await manager.setConfig(init.sessionId, 'mode', 'full-access')
+    const rawOpts = init.configOptions.map((o) =>
+      o.id === 'mode' ? { ...o, currentValue: 'auto' } : o
+    )
+    acp.emit('update', init.sessionId, {
+      sessionUpdate: 'config_option_update',
+      configOptions: rawOpts
+    })
+    expect(catalogUpdates).toHaveLength(3)
+    const mode = (catalogUpdates[2].configOptions as { id: string; currentValue: string }[])?.find(
+      (o) => o.id === 'mode'
+    )
+    expect(mode?.currentValue).toBe('auto')
+  })
+
+  test('ACP catalog probe via fake-agy sends empty mcpServers, closes session, and leaves own-sessions empty', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'probe-'))
+    const own = new OwnSessions(join(dir, 'own-sessions.json'))
+    const settings = new AppSettingsStore(join(dir, 'app-settings.json'))
+    const host = new HostServices({
+      settings,
+      cli: { run: vi.fn(), changelog: vi.fn() } as never,
+      broadcast: () => {},
+      applyTheme: () => {},
+      acp: () => acp,
+      probeCwd: dir
+    })
+
+    const catalog = await host.probeCatalog()
+    expect(catalog?.configOptions.length).toBeGreaterThan(0)
+    expect(own.ids().size).toBe(0)
+
+    const log = methods()
+    const probeNew = log.find((m) => m.method === 'session/new')
+    const probeClose = log.find((m) => m.method === 'session/close')
+    expect(probeNew?.params.cwd).toBe(dir)
+    expect(probeNew?.params.mcpServers).toEqual([])
+    expect(probeClose?.params.sessionId).toBeTruthy()
   })
 })

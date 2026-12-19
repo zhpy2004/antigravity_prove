@@ -35,6 +35,8 @@ const api: AgyApi = {
   openExternal: call('openExternal'),
   authSelected: call('authSelected'),
   appInfo: call('appInfo'),
+  runtimeCatalog: call('runtimeCatalog'),
+  setCatalogSurface: call('setCatalogSurface'),
   saveAttachment: call('saveAttachment'),
   pickFiles: call('pickFiles'),
   searchFiles: call('searchFiles'),

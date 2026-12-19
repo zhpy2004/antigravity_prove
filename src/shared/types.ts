@@ -93,6 +93,17 @@ export interface Tier {
   id?: string
   upgradeUri?: string
 }
+export interface SlashCommand {
+  name: string
+  description: string
+}
+/** Shared live session options, tier and slash commands published by the active agy Core. */
+export interface RuntimeCatalog {
+  configOptions: ConfigOption[]
+  tier?: Tier
+  commands?: SlashCommand[]
+  fetchedAt: number
+}
 export interface SessionInit {
   sessionId: string
   configOptions: ConfigOption[]

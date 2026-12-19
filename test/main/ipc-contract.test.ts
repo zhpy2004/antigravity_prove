@@ -27,6 +27,8 @@ test('whitelisted methods pass', () => {
     'openExternal',
     'authSelected',
     'appInfo',
+    'runtimeCatalog',
+    'setCatalogSurface',
     'saveAttachment',
     'pickFiles',
     'searchFiles',

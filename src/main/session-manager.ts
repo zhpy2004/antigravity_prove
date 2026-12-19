@@ -76,6 +76,12 @@ export interface SessionManagerDeps {
   usageLog?: { append(e: UsageEntry): void }
   /** The tier agy reported on session/new or session/load (account page). */
   onTier?: (tier: Tier) => void
+  /** Latest Runtime Catalog options/tier/commands observed from any active session. */
+  onCatalog?: (update: {
+    configOptions?: ConfigOption[]
+    tier?: Tier
+    commands?: { name: string; description: string }[]
+  }) => void
   /** Plugin features: prompt snippets and agyhost tools injected per session (feature-service.ts). */
   plugins?: PluginSessionPort
   dev?: {
@@ -207,8 +213,19 @@ export class SessionManager extends EventEmitter {
       else if (u.sessionUpdate === 'usage_update' && typeof u.used === 'number')
         s.contextUsed = u.used
       else if (u.sessionUpdate === 'config_option_update' && Array.isArray(u.configOptions)) {
-        s.config = withFullAccess(u.configOptions as ConfigOption[], s.fullAccess)
+        const raw = u.configOptions as ConfigOption[]
+        s.config = withFullAccess(raw, s.fullAccess)
         update = { ...update, configOptions: s.config } as AcpSessionUpdate
+        this.noteCatalog({ configOptions: withFullAccess(raw, false) })
+      } else if (u.sessionUpdate === 'available_commands_update') {
+        const raw = (u as { availableCommands?: unknown }).availableCommands
+        if (Array.isArray(raw)) {
+          const commands = raw.filter(
+            (c): c is { name: string; description: string } =>
+              typeof c?.name === 'string' && typeof c?.description === 'string'
+          )
+          if (commands.length) this.noteCatalog({ commands })
+        }
       } else if (u.sessionUpdate === 'current_mode_update') {
         // agy echoes the `auto` we set; for a full-access session that is still full access.
         // Any other mode means agy (or the user) moved on: full access ends.
@@ -287,6 +304,7 @@ export class SessionManager extends EventEmitter {
       const configOptions = withFullAccess(init.configOptions, false)
       this.state(init.sessionId).config = configOptions
       this.noteTier(init)
+      this.noteCatalog({ configOptions, ...(init.tier ? { tier: init.tier } : {}) })
       try {
         this.deps.catalog?.recordOwn(init.sessionId)
       } catch {
@@ -367,6 +385,10 @@ export class SessionManager extends EventEmitter {
       const configOptions = withFullAccess(init.configOptions, tracked?.fullAccess === true)
       if (tracked) tracked.config = configOptions
       this.noteTier(init)
+      this.noteCatalog({
+        configOptions: withFullAccess(init.configOptions, false),
+        ...(init.tier ? { tier: init.tier } : {})
+      })
       if (prev && !prev.closed) {
         // Only now retire the old agyhost registration.
         this.byHostKey.delete(prev.hostKey)
@@ -1026,6 +1048,18 @@ export class SessionManager extends EventEmitter {
       this.deps.onTier?.(init.tier)
     } catch {
       /* only the account page's "last seen" plan */
+    }
+  }
+
+  private noteCatalog(update: {
+    configOptions?: ConfigOption[]
+    tier?: Tier
+    commands?: { name: string; description: string }[]
+  }): void {
+    try {
+      this.deps.onCatalog?.(update)
+    } catch {
+      /* never disrupt the session for a catalog cache update */
     }
   }
 

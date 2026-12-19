@@ -101,6 +101,24 @@ test('without known options the welcome shows no mode/model pills', () => {
   expect(screen.queryByRole('button', { name: /^Model/ })).toBeNull()
 })
 
+test('a retired saved default model falls back to the live currentValue on Welcome', () => {
+  const withSecondDefault = OPTIONS.map(
+    (o: { id: string; options: { value: string; name: string }[] }) =>
+      o.id === 'model' ? { ...o, currentValue: o.options[1].value } : o
+  )
+  const modelOption = withSecondDefault.find((o: { id: string }) => o.id === 'model')
+  const liveDefault = modelOption.options[1]
+  render(
+    <Welcome
+      api={fakeApi()}
+      onCreated={vi.fn()}
+      configOptions={withSecondDefault}
+      defaults={{ model: 'retired-model' }}
+    />
+  )
+  expect(screen.getByRole('button', { name: /^Model/ })).toHaveTextContent(liveDefault.name)
+})
+
 /** A promise to resolve by hand, for holding agy's session/new open. */
 function held<T>(): { promise: Promise<T>; resolve(v: T): void; reject(e: Error): void } {
   let resolve!: (v: T) => void
