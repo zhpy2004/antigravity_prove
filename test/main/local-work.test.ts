@@ -318,6 +318,60 @@ test('organization stays on this desktop, survives restart and checks scope and 
   })
 })
 
+test('hasActiveRuns tracks starting and running work runs, and cli getter resolves dynamically', async () => {
+  let resolveNew!: (v: unknown) => void
+  let currentCli = 'C:\\old\\agy.exe'
+  const getCli = vi.fn(() => currentCli)
+  const m = {
+    cwdOf: () => dir,
+    loadedIds: () => ['main'],
+    isRunning: () => false,
+    send: vi.fn(),
+    setConfig: async () => undefined,
+    newSession: () =>
+      new Promise((resolve) => {
+        resolveNew = resolve
+      })
+  } as unknown as SessionManager
+  const service = new WorkService(
+    {
+      cli: getCli,
+      manager: () => m,
+      git: {} as GitService,
+      emit: vi.fn(),
+      confirm: async () => true,
+      archived: () => false,
+      archive: async () => false,
+      title: () => undefined
+    },
+    join(dir, 'dyn.json')
+  )
+  expect(service.hasActiveRuns()).toBe(false)
+  const launching = service.act('main', { kind: 'spawn', prompts: ['hello'] })
+  expect(service.hasActiveRuns()).toBe(true)
+  resolveNew({
+    sessionId: 'child-dyn',
+    configOptions: [{ id: 'mode', currentValue: 'default', options: [{ value: 'default' }] }]
+  })
+  await launching
+  expect(service.hasActiveRuns()).toBe(true)
+
+  service.event({
+    sessionId: 'child-dyn',
+    type: 'host',
+    event: { kind: 'turn_end', result: { stopReason: 'end_turn' } }
+  })
+  expect(service.hasActiveRuns()).toBe(false)
+
+  // Dynamic cli getter is read on archived conversation delete rather than captured at construction.
+  currentCli = 'C:\\new\\agy.exe'
+  const err = await service
+    .model('main', 'work_conversations', { action: 'delete', id: 'missing-id' }, () => true)
+    .catch((e: Error) => e)
+  expect(getCli).toHaveBeenCalledTimes(1)
+  expect(err).toBeDefined()
+})
+
 test('permanent cleanup is exact-id, single-match and checks eligibility again after approval', async () => {
   const { cleanArchivedConversation } = await import('../../src/main/conversation-clean')
   const id = '35606f84-699b-402f-a10e-7e873a632548'

@@ -26,6 +26,7 @@ import { join } from 'path'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import icon from '../../resources/icon.png?asset'
 import { locateAgy, MIN_AGY_VERSION, candidateAgyPaths } from './agy/locate'
+import { AgyUpgradeWatcher } from './agy/upgrade-watcher'
 import { windowColors, type WindowColors } from './window-colors'
 import { AcpClient } from './agy/acp-client'
 import { HostBridgeServer } from './bridge/bridge-server'
@@ -76,6 +77,8 @@ let tray: Tray | null = null
 let quitting = false
 let trayHintShown = false
 let agyPath: string | null = null
+let agyCli: AgyCli | null = null
+let upgradeWatcher: AgyUpgradeWatcher | null = null
 let acp: AcpClient | null = null
 let manager: SessionManager | null = null
 let mcpRuntime: McpRuntime | null = null
@@ -334,6 +337,7 @@ function restartAgent(): Promise<void> {
 }
 
 async function doRestart(): Promise<void> {
+  const found = await locateAgy()
   const old = acp
   const oldManager = manager
   work?.interrupt()
@@ -342,7 +346,13 @@ async function doRestart(): Promise<void> {
   oldManager?.removeAllListeners('event')
   oldManager?.dispose() // unregisters its agyhost sessions from the bridge
   old?.dispose()
+  agyPath = found.path
+  agyCli?.setAgyPath(found.path)
+  agyCli?.clearCache()
+  extensions?.setAgyPath(found.path)
   await startAgent()
+  await upgradeWatcher?.recordActive(found)
+  host?.recordActiveAgyVersion(found.version)
   void host?.probeCatalog()
 }
 
@@ -361,6 +371,7 @@ async function boot(settings: AppSettingsStore): Promise<void> {
   }
   const usageSnapshots = new UsageSnapshots(join(app.getPath('userData'), 'usage-snapshots.jsonl'))
   const cli = new AgyCli({ agyPath: found.path, cwd: agyHome })
+  agyCli = cli
   host = new HostServices({
     settings,
     cli,
@@ -378,9 +389,12 @@ async function boot(settings: AppSettingsStore): Promise<void> {
     probeCwd: agyHome,
     openExternal: (url) => shell.openExternal(url),
     authSettingsFile: join(app.getPath('home'), '.gemini', 'settings.json'),
-    appInfo: { appVersion: app.getVersion(), agyPath: found.path },
+    appInfo: () => ({ appVersion: app.getVersion(), agyPath: agyPath ?? '' }),
     attachmentsDir: join(app.getPath('userData'), 'attachments'),
-    openLoginWindow: () => openLoginWindow({ agyPath: found.path, cwd: agyHome }),
+    openLoginWindow: () => {
+      if (!agyPath) throw new Error('agy is not initialized')
+      return openLoginWindow({ agyPath, cwd: agyHome })
+    },
     restartAgent: () => restartAgent(),
     focusApp: () => {
       if (!mainWindow || mainWindow.isDestroyed()) return
@@ -389,6 +403,14 @@ async function boot(settings: AppSettingsStore): Promise<void> {
       mainWindow.focus()
     }
   })
+  upgradeWatcher = new AgyUpgradeWatcher({
+    isIdle: () => (manager ? manager.isIdle() : true) && !work?.hasActiveRuns(),
+    isRestarting: () => restarting !== null,
+    reload: () => restartAgent(),
+    onUpgrade: (upgrade) => host?.setUpgradeAvailable(upgrade)
+  })
+  await upgradeWatcher.recordActive(found)
+  host.recordActiveAgyVersion(found.version)
   extensions = new Extensions({
     agy: found.path,
     home: app.getPath('home'),
@@ -547,7 +569,7 @@ async function boot(settings: AppSettingsStore): Promise<void> {
     work = new WorkService(
       {
         home: app.getPath('home'),
-        cli: found.path,
+        cli: () => agyPath ?? undefined,
         restore: async (id) => {
           if (!archive) throw Error('WORK_SESSION')
           await archive.unarchiveSession(id)
@@ -865,7 +887,12 @@ async function dispatch(method: string, args: unknown[]): Promise<unknown> {
     const sessions = await manager.listSessions()
     return sessions.map((s) => ({ ...s, labels: work?.labels.get(s.sessionId) }))
   }
-  if (method === 'newSession') args = [args[0], sanitizeFeatures(args[1])]
+  if (method === 'newSession') {
+    await upgradeWatcher?.check().catch(() => {})
+    await agentReady
+    if (!manager) throw new Error('Agent is not running')
+    args = [args[0], sanitizeFeatures(args[1])]
+  }
   const m = manager as unknown as Record<string, (...a: unknown[]) => unknown>
   if (method === 'loadSession' && typeof args[0] === 'string')
     worktrees?.assertNotRemoving(args[0], typeof args[1] === 'string' ? args[1] : undefined)
@@ -983,7 +1010,10 @@ function createWindow(): void {
   mainWindow.on('ready-to-show', () => mainWindow?.show())
   mainWindow.on('focus', () => {
     pluginHost?.windowFocus(true)
-    void host?.onForeground()
+    void (async () => {
+      await upgradeWatcher?.check().catch(() => {})
+      await host?.onForeground()
+    })()
   })
   mainWindow.on('blur', () => pluginHost?.windowFocus(false))
   // Closing hides the window to the tray (sessions keep running); quitting really closes it.
@@ -1104,7 +1134,12 @@ app.whenReady().then(async () => {
   const settings = new AppSettingsStore(join(app.getPath('userData'), 'app-settings.json'))
   appSettings = settings
   nativeTheme.themeSource = settings.get().theme
-  powerMonitor.on('resume', () => void host?.onForeground())
+  powerMonitor.on('resume', () => {
+    void (async () => {
+      await upgradeWatcher?.check().catch(() => {})
+      await host?.onForeground()
+    })()
+  })
   createWindow()
   agentReady = boot(settings)
   try {

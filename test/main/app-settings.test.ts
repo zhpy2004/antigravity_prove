@@ -193,3 +193,16 @@ test('lastCatalog is optional, normalized, and survives reopen without changing 
     fetchedAt: 1700000000000
   })
 })
+
+test('lastSeenAgyVersion is optional, normalized, and survives reopen without changing DEFAULT_SETTINGS', () => {
+  expect('lastSeenAgyVersion' in DEFAULT_SETTINGS).toBe(false)
+  expect(normalizeSettings({ lastSeenAgyVersion: '' }).lastSeenAgyVersion).toBeUndefined()
+  expect(normalizeSettings({ lastSeenAgyVersion: '   ' }).lastSeenAgyVersion).toBeUndefined()
+  expect(normalizeSettings({ lastSeenAgyVersion: 123 }).lastSeenAgyVersion).toBeUndefined()
+  expect(normalizeSettings({ lastSeenAgyVersion: ' 1.6.1 ' }).lastSeenAgyVersion).toBe('1.6.1')
+
+  const f = file()
+  const a = new AppSettingsStore(f)
+  a.patch({ lastSeenAgyVersion: '1.6.1' })
+  expect(new AppSettingsStore(f).get().lastSeenAgyVersion).toBe('1.6.1')
+})

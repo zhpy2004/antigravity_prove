@@ -104,6 +104,17 @@ export interface RuntimeCatalog {
   commands?: SlashCommand[]
   fetchedAt: number
 }
+/** A newer agy Core version (or higher-priority binary) detected on disk while active work prevented silent reload. */
+export interface AgyUpgradeInfo {
+  currentVersion: string
+  availableVersion: string
+  availablePath: string
+}
+/** One-time notice emitted when a strictly newer agy Core version becomes active. */
+export interface AgyVersionNotice {
+  version: string
+  previousVersion: string
+}
 export interface SessionInit {
   sessionId: string
   configOptions: ConfigOption[]

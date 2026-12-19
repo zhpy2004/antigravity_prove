@@ -499,3 +499,88 @@ describe('runtime catalog', () => {
     expect(acp.newSession).toHaveBeenCalledTimes(1)
   })
 })
+
+describe('upgrade state, dynamic appInfo, and unseen version notice', () => {
+  test('appInfo supports a dynamic getter so reload updates the reported path immediately', () => {
+    let agyPath = 'C:\\old\\agy.exe'
+    const host = new HostServices({
+      settings: new AppSettingsStore(join(mkdtempSync(join(tmpdir(), 'upg-')), 's.json')),
+      cli: { run: vi.fn(), changelog: vi.fn() } as never,
+      broadcast: () => {},
+      applyTheme: () => {},
+      appInfo: () => ({ appVersion: '1.6.0', agyPath })
+    })
+    expect(host.appInfo()).toEqual({ appVersion: '1.6.0', agyPath: 'C:\\old\\agy.exe' })
+    agyPath = 'C:\\new\\agy.exe'
+    expect(host.appInfo()).toEqual({ appVersion: '1.6.0', agyPath: 'C:\\new\\agy.exe' })
+  })
+
+  test('setUpgradeAvailable broadcasts deduplicated changes and exposes state via agyUpgradeState', () => {
+    const sent: HostBroadcast[] = []
+    const host = new HostServices({
+      settings: new AppSettingsStore(join(mkdtempSync(join(tmpdir(), 'upg-')), 's.json')),
+      cli: { run: vi.fn(), changelog: vi.fn() } as never,
+      broadcast: (e) => sent.push(e),
+      applyTheme: () => {}
+    })
+    const info = {
+      currentVersion: '1.6.0',
+      availableVersion: '1.6.1',
+      availablePath: 'C:\\new\\agy.exe'
+    }
+    expect(host.agyUpgradeState()).toEqual({ upgrade: null, versionNotice: null })
+    host.setUpgradeAvailable(info)
+    host.setUpgradeAvailable({ ...info })
+    expect(host.agyUpgradeState().upgrade).toEqual(info)
+    expect(sent.filter((e) => e.type === 'upgrade')).toEqual([{ type: 'upgrade', upgrade: info }])
+    host.setUpgradeAvailable(null)
+    expect(host.agyUpgradeState().upgrade).toBeNull()
+    expect(sent.at(-1)).toEqual({ type: 'upgrade', upgrade: null })
+  })
+
+  test('recordActiveAgyVersion initializes silently on first run, notifies once per newer version, and never downgrades', () => {
+    const sent: HostBroadcast[] = []
+    const settings = new AppSettingsStore(join(mkdtempSync(join(tmpdir(), 'upg-')), 's.json'))
+    const host = new HostServices({
+      settings,
+      cli: { run: vi.fn(), changelog: vi.fn() } as never,
+      broadcast: (e) => sent.push(e),
+      applyTheme: () => {}
+    })
+
+    // First run: unset -> initializes silently, no notice shown.
+    expect(host.recordActiveAgyVersion('1.6.0')).toBeNull()
+    expect(settings.get().lastSeenAgyVersion).toBe('1.6.0')
+    expect(host.agyUpgradeState().versionNotice).toBeNull()
+    expect(sent.filter((e) => e.type === 'version-notice')).toEqual([
+      { type: 'version-notice', notice: null }
+    ])
+
+    // Same or older version: still no notice.
+    expect(host.recordActiveAgyVersion('1.6.0')).toBeNull()
+    expect(host.recordActiveAgyVersion('1.5.9')).toBeNull()
+    expect(host.agyUpgradeState().versionNotice).toBeNull()
+
+    // Strictly newer version: emits one-time notice.
+    const notice = { version: '1.6.1', previousVersion: '1.6.0' }
+    expect(host.recordActiveAgyVersion('1.6.1')).toEqual(notice)
+    expect(host.agyUpgradeState().versionNotice).toEqual(notice)
+    expect(settings.get().lastSeenAgyVersion).toBe('1.6.0')
+    expect(sent.at(-1)).toEqual({ type: 'version-notice', notice })
+
+    // Acknowledging an older version does not downgrade or clear the 1.6.1 notice.
+    host.acknowledgeAgyVersion('1.6.0')
+    expect(settings.get().lastSeenAgyVersion).toBe('1.6.0')
+    expect(host.agyUpgradeState().versionNotice).toEqual(notice)
+
+    // Acknowledging 1.6.1 persists it and clears the notice.
+    host.acknowledgeAgyVersion('1.6.1')
+    expect(settings.get().lastSeenAgyVersion).toBe('1.6.1')
+    expect(host.agyUpgradeState().versionNotice).toBeNull()
+    expect(sent.at(-1)).toEqual({ type: 'version-notice', notice: null })
+
+    // Re-recording 1.6.1 no longer notifies.
+    expect(host.recordActiveAgyVersion('1.6.1')).toBeNull()
+    expect(host.agyUpgradeState().versionNotice).toBeNull()
+  })
+})

@@ -29,6 +29,8 @@ test('whitelisted methods pass', () => {
     'appInfo',
     'runtimeCatalog',
     'setCatalogSurface',
+    'agyUpgradeState',
+    'acknowledgeAgyVersion',
     'saveAttachment',
     'pickFiles',
     'searchFiles',

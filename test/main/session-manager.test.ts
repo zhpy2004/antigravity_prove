@@ -430,3 +430,22 @@ test('stop retries a missed cancellation without touching the next turn', async 
   manager.cancel(sessionId)
   await waitFor(() => turnEnds().length === 2)
 })
+
+test('isIdle reflects loaded sessions, running turns, and pending prompts', async () => {
+  expect(manager.isIdle()).toBe(true)
+  const { sessionId } = await manager.newSession('C:\\w')
+  expect(manager.isIdle()).toBe(false)
+
+  manager.send(sessionId, 'needs-permission')
+  const card = await waitFor(
+    () => hostEvents('permission')[0] as Extract<HostEvent, { kind: 'permission' }>
+  )
+  expect(manager.isIdle()).toBe(false)
+
+  manager.resolvePermission(sessionId, card.requestKey, 'allow', false)
+  await waitFor(() => turnEnds().length === 1)
+  expect(manager.isIdle()).toBe(false)
+
+  manager.dispose()
+  expect(manager.isIdle()).toBe(true)
+})

@@ -10,7 +10,7 @@ export function defaultAgyPath(env: NodeJS.ProcessEnv = process.env): string {
   return `${home.replace(/[\\/]+$/, '')}\\.gemini\\bin\\agy.exe`
 }
 
-function normalizeKey(p: string): string {
+export function normalizeAgyPathKey(p: string): string {
   return win32
     .normalize(p)
     .replace(/[\\/]+$/, '')
@@ -36,7 +36,7 @@ export function candidateAgyPaths(env: NodeJS.ProcessEnv = process.env): string[
   const seen = new Set<string>()
   const out: string[] = []
   for (const p of raw) {
-    const key = normalizeKey(p)
+    const key = normalizeAgyPathKey(p)
     if (seen.has(key)) continue
     seen.add(key)
     out.push(p)

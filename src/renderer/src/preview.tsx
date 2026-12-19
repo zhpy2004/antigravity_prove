@@ -302,6 +302,10 @@ const api: AgyApi = {
     return { configOptions: previewOptions, fetchedAt: Date.now() }
   },
   setCatalogSurface: ok,
+  async agyUpgradeState() {
+    return { upgrade: null, versionNotice: null }
+  },
+  acknowledgeAgyVersion: ok,
   async pluginList() {
     return []
   },

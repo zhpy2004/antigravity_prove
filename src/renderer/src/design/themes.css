@@ -106,6 +106,9 @@
     background: none;
     backdrop-filter: blur(14px);
   }
+  html[data-visual='on'][data-look='sky'] .banner-notice {
+    background: rgba(255, 253, 253, 0.86);
+  }
 }
 
 /* ---------- Minimal: no sky, glow or gradient; order comes from tone and hairlines ---------- */
@@ -232,6 +235,14 @@ html[data-visual='on'][data-look='plain'] .settings-panel .settings-section > h3
 }
 html[data-visual='on'][data-look='plain'] .pet-purple svg {
   filter: none;
+}
+html[data-visual='on'][data-look='plain'] .banner-upgrade {
+  border-color: color-mix(in srgb, var(--accent) 44%, transparent);
+  background: color-mix(in srgb, var(--accent) 9%, var(--panel-solid));
+}
+html[data-visual='on'][data-look='plain'] .banner-notice {
+  border-color: var(--border-strong);
+  background: var(--surface-2);
 }
 
 /* ---------- Changing theme (theme-switch.ts) ---------- */
