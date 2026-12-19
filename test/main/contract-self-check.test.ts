@@ -1,0 +1,279 @@
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+import {
+  formatContractReport,
+  runContractSelfCheck,
+  type ContractSelfCheckDeps
+} from '../../src/main/agy/contract-self-check'
+
+const usageFixture = JSON.parse(
+  readFileSync(resolve(__dirname, '../fixtures/agy-cli/usage.json'), 'utf8')
+).command.data
+const sessionNewFixture = JSON.parse(
+  readFileSync(resolve(__dirname, '../fixtures/session-new.json'), 'utf8')
+)
+
+function passingDeps(overrides: Partial<ContractSelfCheckDeps> = {}): ContractSelfCheckDeps {
+  return {
+    locate: async () => ({ path: 'C:\\Users\\u\\.gemini\\bin\\agy.exe', version: '1.6.1' }),
+    runAcpProbe: async () => ({
+      agentInfo: { name: 'Antigravity ACP Server', version: '1.6.1' },
+      configOptions: sessionNewFixture.configOptions,
+      tierName: 'Antigravity Starter Quota',
+      canCloseSession: true,
+      closed: true,
+      initMs: 42,
+      sessionNewMs: 120,
+      sessionCloseMs: 15
+    }),
+    runCliCommand: async (_located, cmd) => {
+      if (cmd === 'usage') return { ok: true, data: usageFixture }
+      if (cmd === 'mcp')
+        return {
+          ok: true,
+          raw: 'NAME  TYPE  STATUS  COMMAND/URL\nlocal  stdio  enabled  node server.js\n'
+        }
+      return {
+        ok: true,
+        raw: '[{"name":"demo","enabled":true,"version":"1.0.0"}]'
+      }
+    },
+    ...overrides
+  }
+}
+
+test('all five zero-quota contracts pass and report ACP probe latency', async () => {
+  const report = await runContractSelfCheck(passingDeps())
+  expect(report.ok).toBe(true)
+  expect(report.exitCode).toBe(0)
+  expect(report.checks.map((c) => [c.id, c.status])).toEqual([
+    ['discovery', 'pass'],
+    ['acp', 'pass'],
+    ['usage', 'pass'],
+    ['mcp', 'pass'],
+    ['plugins', 'pass']
+  ])
+  for (const check of report.checks) {
+    expect(check.durationMs).toBeGreaterThanOrEqual(0)
+  }
+  expect(report.acpLatencyMs).toEqual({
+    totalMs: report.checks[1].durationMs,
+    initMs: 42,
+    sessionNewMs: 120,
+    sessionCloseMs: 15
+  })
+
+  const text = formatContractReport(report)
+  expect(text).toContain('[PASS] discovery')
+  expect(text).toContain('[PASS] acp')
+  expect(text).toContain('[PASS] usage')
+  expect(text).toContain('[PASS] mcp')
+  expect(text).toContain('[PASS] plugins')
+  expect(text).toContain('ACP probe latency:')
+  expect(text).toContain('init 42ms')
+  expect(text).toContain('session/new 120ms')
+  expect(text).toContain('session/close 15ms')
+  expect(text).toContain('5/5 passed')
+})
+
+test('fails discovery when version is below MIN_AGY_VERSION and skips remaining checks', async () => {
+  const runAcpProbe = vi.fn()
+  const runCliCommand = vi.fn()
+  const thrown = await runContractSelfCheck(
+    passingDeps({
+      locate: async () => {
+        throw new Error('agy at C:\\old\\agy.exe is version 1.4.2; requires >= 1.5.9')
+      },
+      runAcpProbe,
+      runCliCommand
+    })
+  )
+  expect(thrown.ok).toBe(false)
+  expect(thrown.exitCode).toBe(1)
+  expect(thrown.checks.map((c) => [c.id, c.status])).toEqual([
+    ['discovery', 'fail'],
+    ['acp', 'skip'],
+    ['usage', 'skip'],
+    ['mcp', 'skip'],
+    ['plugins', 'skip']
+  ])
+  expect(thrown.checks[0].diagnostic).toContain('1.4.2')
+  expect(thrown.checks[0].diagnostic).toContain('1.5.9')
+  expect(runAcpProbe).not.toHaveBeenCalled()
+  expect(runCliCommand).not.toHaveBeenCalled()
+
+  const text = formatContractReport(thrown)
+  expect(text).toContain('[FAIL] discovery')
+  expect(text).toContain('[SKIP] acp')
+  expect(text).toContain('0/5 passed, 1 failed, 4 skipped (exit code 1)')
+
+  const returnedOld = await runContractSelfCheck(
+    passingDeps({
+      locate: async () => ({ path: 'C:\\old\\agy.exe', version: '1.4.2' }),
+      runAcpProbe,
+      runCliCommand
+    })
+  )
+  expect(returnedOld.ok).toBe(false)
+  expect(returnedOld.exitCode).toBe(1)
+  expect(returnedOld.checks[0].diagnostic).toContain('1.4.2')
+  expect(runAcpProbe).not.toHaveBeenCalled()
+  expect(runCliCommand).not.toHaveBeenCalled()
+})
+
+test.each([
+  ['non-array configOptions', { items: [] }, /array/],
+  ['empty configOptions', [], /empty/],
+  [
+    'non-select type',
+    [{ ...sessionNewFixture.configOptions[0], type: 'boolean' }],
+    /configOptions\[0\]\.type expected "select"/
+  ],
+  [
+    'missing id',
+    [{ ...sessionNewFixture.configOptions[0], id: '' }],
+    /configOptions\[0\]\.id/
+  ],
+  [
+    'missing name',
+    [{ ...sessionNewFixture.configOptions[0], name: '  ' }],
+    /configOptions\[0\]\.name/
+  ],
+  [
+    'missing currentValue',
+    [{ ...sessionNewFixture.configOptions[0], currentValue: '' }],
+    /configOptions\[0\]\.currentValue/
+  ],
+  [
+    'empty options list',
+    [{ ...sessionNewFixture.configOptions[0], options: [] }],
+    /configOptions\[0\]\.options/
+  ],
+  [
+    'currentValue missing from options',
+    [{ ...sessionNewFixture.configOptions[0], currentValue: 'retired-model' }],
+    /retired-model/
+  ]
+])('fails ACP check on malformed configOptions (%s)', async (_name, badOptions, pattern) => {
+  const report = await runContractSelfCheck(
+    passingDeps({
+      runAcpProbe: async () => ({
+        agentInfo: { name: 'Antigravity ACP Server', version: '1.6.1' },
+        configOptions: badOptions,
+        canCloseSession: true,
+        closed: true,
+        initMs: 10,
+        sessionNewMs: 20,
+        sessionCloseMs: 5
+      })
+    })
+  )
+  expect(report.ok).toBe(false)
+  expect(report.exitCode).toBe(1)
+  expect(report.checks[1].id).toBe('acp')
+  expect(report.checks[1].status).toBe('fail')
+  expect(report.checks[1].diagnostic).toMatch(pattern)
+  // Other checks still execute so one run surfaces all contract drifts.
+  expect(report.checks.slice(2).every((c) => c.status === 'pass')).toBe(true)
+  expect(formatContractReport(report)).toContain('4/5 passed, 1 failed (exit code 1)')
+})
+
+test('fails ACP check when session/close is unsupported or errors', async () => {
+  const report = await runContractSelfCheck(
+    passingDeps({
+      runAcpProbe: async () => ({
+        configOptions: sessionNewFixture.configOptions,
+        canCloseSession: false,
+        closed: false,
+        closeError: 'agentCapabilities.sessionCapabilities.close is not advertised'
+      })
+    })
+  )
+  expect(report.ok).toBe(false)
+  expect(report.exitCode).toBe(1)
+  expect(report.checks[1].status).toBe('fail')
+  expect(report.checks[1].diagnostic).toContain('sessionCapabilities.close')
+})
+
+test('fails /usage check on broken schema or logged-out CLI response', async () => {
+  const badSchema = await runContractSelfCheck(
+    passingDeps({
+      runCliCommand: async (_located, cmd) =>
+        cmd === 'usage'
+          ? { ok: true, data: { groups: [{ name: 'Gemini', buckets: [{ remaining: 0.5 }] }] } }
+          : passingDeps().runCliCommand(_located, cmd)
+    })
+  )
+  expect(badSchema.ok).toBe(false)
+  expect(badSchema.exitCode).toBe(1)
+  expect(badSchema.checks[2]).toMatchObject({ id: 'usage', status: 'fail' })
+  expect(badSchema.checks[2].diagnostic).toContain('parseUsage')
+
+  const loggedOut = await runContractSelfCheck(
+    passingDeps({
+      runCliCommand: async (_located, cmd) =>
+        cmd === 'usage'
+          ? { ok: false, reason: 'logged-out' }
+          : passingDeps().runCliCommand(_located, cmd)
+    })
+  )
+  expect(loggedOut.ok).toBe(false)
+  expect(loggedOut.checks[2].status).toBe('fail')
+  expect(loggedOut.checks[2].diagnostic).toContain('logged-out')
+  expect(loggedOut.checks[2].diagnostic).toContain('sign in')
+})
+
+test('fails mcp check on altered table header without leaking raw command arguments', async () => {
+  const report = await runContractSelfCheck(
+    passingDeps({
+      runCliCommand: async (_located, cmd) =>
+        cmd === 'mcp'
+          ? { ok: true, raw: 'NAME  MODE  STATUS  CMD\nlocal  stdio  enabled  cmd --token SECRET\n' }
+          : passingDeps().runCliCommand(_located, cmd)
+    })
+  )
+  expect(report.ok).toBe(false)
+  expect(report.exitCode).toBe(1)
+  expect(report.checks[3]).toMatchObject({ id: 'mcp', status: 'fail' })
+  expect(report.checks[3].diagnostic).toContain('NAME  TYPE  STATUS  COMMAND/URL')
+  expect(formatContractReport(report)).not.toContain('SECRET')
+
+  const emptyMcp = await runContractSelfCheck(
+    passingDeps({
+      runCliCommand: async (_located, cmd) =>
+        cmd === 'mcp'
+          ? { ok: true, raw: 'No MCP servers configured.\n' }
+          : passingDeps().runCliCommand(_located, cmd)
+    })
+  )
+  expect(emptyMcp.ok).toBe(true)
+  expect(emptyMcp.checks[3].detail).toBe('0 server(s)')
+})
+
+test('fails plugins check on invalid JSON or incompatible entry shape', async () => {
+  const invalidJson = await runContractSelfCheck(
+    passingDeps({
+      runCliCommand: async (_located, cmd) =>
+        cmd === 'plugins'
+          ? { ok: true, raw: '{not-valid-json' }
+          : passingDeps().runCliCommand(_located, cmd)
+    })
+  )
+  expect(invalidJson.ok).toBe(false)
+  expect(invalidJson.exitCode).toBe(1)
+  expect(invalidJson.checks[4]).toMatchObject({ id: 'plugins', status: 'fail' })
+  expect(invalidJson.checks[4].diagnostic).toContain('plugin list --json')
+
+  const badShape = await runContractSelfCheck(
+    passingDeps({
+      runCliCommand: async (_located, cmd) =>
+        cmd === 'plugins'
+          ? { ok: true, raw: '[{"name":"demo"}]' }
+          : passingDeps().runCliCommand(_located, cmd)
+    })
+  )
+  expect(badShape.ok).toBe(false)
+  expect(badShape.exitCode).toBe(1)
+  expect(badShape.checks[4]).toMatchObject({ id: 'plugins', status: 'fail' })
+  expect(badShape.checks[4].diagnostic).toContain('enabled: boolean')
+})

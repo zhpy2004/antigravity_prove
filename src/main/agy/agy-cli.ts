@@ -234,7 +234,7 @@ async function workspaceConfigNames(cwd: string): Promise<string[]> {
   }
 }
 
-function parseMcpList(text: string): McpInfo[] | null {
+export function parseMcpList(text: string): McpInfo[] | null {
   if (text.trim() === 'No MCP servers configured.') return []
   const [header, ...rows] = text.trim().split(/\r?\n/)
   if (!/^NAME\s+TYPE\s+STATUS\s+COMMAND\/URL$/.test(header) || !rows.length) return null
@@ -247,7 +247,7 @@ function parseMcpList(text: string): McpInfo[] | null {
   return result
 }
 
-function parsePluginList(text: string): AgyPluginInfo[] | null {
+export function parsePluginList(text: string): AgyPluginInfo[] | null {
   let data: unknown
   try {
     data = JSON.parse(text)
