@@ -9,6 +9,12 @@ const PRODUCTS = ['antigravity-cli', 'antigravity'] as const
 const TASK_FILE_RE = /^task-(\d{1,7})\.log$/i
 const JSON_FILE_RE = /^[\w.-]+\.json$/i
 const SUBAGENT_FILE_RE = /^([\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12})\.json$/i
+const BG_TASK_START_RE = /Tool is running as a background task with task id:\s*([^\s\r\n]+)/i
+const BG_TASK_DONE_RE = /Task id\s+"([^"]+)"\s+finished with result:/i
+const STOP_ALL_RE = /All your subagents and background tasks have been stopped/i
+const SUBAGENT_ERROR_ID_RE =
+  /The subagent\b[^\r\n]*\bwith id "([\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12})"\s+encountered an error and has either stopped or failed/i
+const SUBAGENT_ERROR_TEXT_RE = /encountered an error and has either stopped or failed/i
 const TASK_LOG_LIMIT = 256 * 1024
 const TRANSCRIPT_LIMIT = 2 * 1024 * 1024
 const MESSAGE_LIMIT = 128 * 1024
@@ -351,6 +357,33 @@ function cleanMessageTitle(raw: string | undefined): string | undefined {
   return stripped || raw
 }
 
+function parseStopAllTimestamp(
+  messages: Record<string, unknown>[],
+  transcriptLines: string[]
+): number | undefined {
+  let latest: number | undefined
+  const recordTs = (ts: number | undefined): void => {
+    if (ts !== undefined && (latest === undefined || ts > latest)) latest = ts
+  }
+  for (const msg of messages) {
+    if (msg.sender !== 'system') continue
+    const content = typeof msg.content === 'string' ? msg.content : ''
+    if (!STOP_ALL_RE.test(content)) continue
+    recordTs(parseTimestamp(msg.timestamp))
+  }
+  for (const line of transcriptLines) {
+    if (!line.trim()) continue
+    const row = parseJson(line)
+    if (!row) continue
+    const type = typeof row.type === 'string' ? row.type.toUpperCase() : ''
+    if (type !== 'SYSTEM_MESSAGE') continue
+    const content = typeof row.content === 'string' ? row.content : ''
+    if (!STOP_ALL_RE.test(content)) continue
+    recordTs(parseTimestamp(row.created_at))
+  }
+  return latest
+}
+
 export async function readBrainTasks(
   home: string,
   sessionId: string,
@@ -437,6 +470,33 @@ export async function readBrainTasks(
     })
   }
 
+  // Fallback when messages/ rolled past MAX_MESSAGES: resolve finished tasks from transcript rows.
+  for (const line of transcriptLines) {
+    if (!line.trim()) continue
+    const row = parseJson(line)
+    if (!row) continue
+    const type = typeof row.type === 'string' ? row.type.toUpperCase() : ''
+    if (type !== 'SYSTEM_MESSAGE') continue
+    const content = typeof row.content === 'string' ? row.content : ''
+    const match = BG_TASK_DONE_RE.exec(content)
+    if (!match) continue
+    const taskIdRaw = match[1]
+    if (!taskIdRaw.toLowerCase().startsWith(senderPrefix)) continue
+    const suffix = taskIdRaw.slice(senderPrefix.length)
+    if (!/^\d{1,7}$/.test(suffix)) continue
+    const stepIndex = Number(suffix)
+    if (!validStepIndex(stepIndex) || completions.has(stepIndex)) continue
+    completions.set(stepIndex, {
+      stepIndex,
+      taskId: safeId(taskIdRaw) ?? `${sessionId}/task-${stepIndex}`,
+      finishedAt: parseTimestamp(row.created_at),
+      durationMs: parseDurationMs(content),
+      exitCode: parseExitCode(content)
+    })
+  }
+
+  const stopAllAt = parseStopAllTimestamp(messages, transcriptLines)
+
   const taskLogTimes = new Map<number, { birthtimeMs: number; mtimeMs: number }>()
   const tasksDir = join(sysDir, 'tasks')
   if (await isSafeDir(tasksDir)) {
@@ -480,10 +540,16 @@ export async function readBrainTasks(
       ? Math.round(logTime.birthtimeMs > 0 ? logTime.birthtimeMs : logTime.mtimeMs)
       : undefined
     const startedAt = step?.createdAt ?? fallbackStart
+    const stoppedBySystem =
+      !done &&
+      stopAllAt !== undefined &&
+      (startedAt ?? 0) <= stopAllAt &&
+      (logTime?.mtimeMs ?? 0) <= stopAllAt + 2000
+    const finishedAt = done?.finishedAt ?? (stoppedBySystem ? stopAllAt : undefined)
     const durationMs =
       done?.durationMs ??
-      (done?.finishedAt !== undefined && startedAt !== undefined && done.finishedAt >= startedAt
-        ? done.finishedAt - startedAt
+      (finishedAt !== undefined && startedAt !== undefined && finishedAt >= startedAt
+        ? finishedAt - startedAt
         : undefined)
     const command = done?.command ?? step?.command
     const title = done?.title ?? step?.toolSummary ?? command ?? `Task ${stepIndex}`
@@ -491,7 +557,9 @@ export async function readBrainTasks(
       ? done.exitCode !== undefined && done.exitCode !== 0
         ? 'failed'
         : 'completed'
-      : 'running'
+      : stoppedBySystem
+        ? 'failed'
+        : 'running'
     results.push({
       stepIndex,
       taskId: done?.taskId ?? `${sessionId}/task-${stepIndex}`,
@@ -502,7 +570,7 @@ export async function readBrainTasks(
       ...(command ? { command } : {}),
       status,
       ...(startedAt !== undefined ? { startedAt } : {}),
-      ...(done?.finishedAt !== undefined ? { finishedAt: done.finishedAt } : {}),
+      ...(finishedAt !== undefined ? { finishedAt } : {}),
       ...(durationMs !== undefined ? { durationMs } : {}),
       ...(done?.exitCode !== undefined ? { exitCode: done.exitCode } : {}),
       hasLog,
@@ -670,10 +738,16 @@ function stripPromptWrapper(raw: string): string {
   return body.trim()
 }
 
-interface SubagentIdleInfo {
-  idleAt?: number
-  idleStepIndex?: number
+interface SubagentMarker {
+  at?: number
+  stepIndex?: number
   reply?: string
+}
+
+interface SubagentMessageInfo {
+  idle?: SubagentMarker
+  error?: SubagentMarker
+  report?: SubagentMarker
 }
 
 interface ParentInvokeInfo {
@@ -689,7 +763,8 @@ interface ChildTranscriptSummary {
   firstTimestamp?: number
   lastTimestamp?: number
   hasRunningStep: boolean
-  reawakenedAfter: (idle: SubagentIdleInfo) => boolean
+  endedIdleInTranscript: boolean
+  reawakenedAfter: (marker: SubagentMarker) => boolean
   steps: ActivitySubagentStep[]
   reply?: string
 }
@@ -826,28 +901,76 @@ function parseParentInvokeSteps(transcriptLines: string[]): Map<number, ParentIn
 const IDLE_RE = /Subagent\s+([\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12})\s+has gone idle/i
 const REPLY_RE = /most recent response:\s*([\s\S]*)$/i
 
-function parseSubagentIdleMessages(
-  messages: Record<string, unknown>[]
-): Map<string, SubagentIdleInfo> {
-  const map = new Map<string, SubagentIdleInfo>()
+function updateNewestMarker(
+  map: Map<string, SubagentMessageInfo>,
+  convId: string,
+  field: keyof SubagentMessageInfo,
+  next: SubagentMarker
+): void {
+  const existing = map.get(convId) ?? {}
+  const prev = existing[field]
+  if (prev && prev.at !== undefined && next.at !== undefined && next.at < prev.at) return
+  existing[field] = next
+  map.set(convId, existing)
+}
+
+function parseSubagentMessages(
+  messages: Record<string, unknown>[],
+  sessionId: string
+): Map<string, SubagentMessageInfo> {
+  const map = new Map<string, SubagentMessageInfo>()
+  const parentKey = sessionId.toLowerCase()
   for (const msg of messages) {
     const content = typeof msg.content === 'string' ? msg.content : ''
-    const idleMatch = IDLE_RE.exec(content)
     const meta = record(msg.sourceMetadata)
-    const rawConvId = typeof meta.conversationId === 'string' ? meta.conversationId : idleMatch?.[1]
-    if (!rawConvId || !UUID_RE.test(rawConvId)) continue
-    if (!/has gone idle/i.test(content)) continue
-    const convId = rawConvId.toLowerCase()
+    const toolMeta = record(meta.tool)
     const ts = parseTimestamp(msg.timestamp)
-    const prev = map.get(convId)
-    if (prev && prev.idleAt !== undefined && ts !== undefined && ts < prev.idleAt) continue
-    const replyMatch = REPLY_RE.exec(content)
-    const reply = replyMatch?.[1]?.trim() ? cleanText(replyMatch[1], PROMPT_LIMIT) : undefined
-    const stepIndex =
-      typeof meta.stepIndex === 'number' && validStepIndex(meta.stepIndex)
-        ? meta.stepIndex
-        : undefined
-    map.set(convId, { idleAt: ts, idleStepIndex: stepIndex, reply })
+
+    if (/has gone idle/i.test(content)) {
+      const idleMatch = IDLE_RE.exec(content)
+      const rawConvId =
+        typeof meta.conversationId === 'string' ? meta.conversationId : idleMatch?.[1]
+      if (rawConvId && UUID_RE.test(rawConvId)) {
+        const replyMatch = REPLY_RE.exec(content)
+        const reply = replyMatch?.[1]?.trim() ? cleanText(replyMatch[1], PROMPT_LIMIT) : undefined
+        const stepIndex =
+          typeof meta.stepIndex === 'number' && validStepIndex(meta.stepIndex)
+            ? meta.stepIndex
+            : undefined
+        updateNewestMarker(map, rawConvId.toLowerCase(), 'idle', { at: ts, stepIndex, reply })
+      }
+      continue
+    }
+
+    if (SUBAGENT_ERROR_TEXT_RE.test(content)) {
+      const errMatch = SUBAGENT_ERROR_ID_RE.exec(content)
+      const rawConvId =
+        errMatch?.[1] ?? (typeof meta.conversationId === 'string' ? meta.conversationId : undefined)
+      if (rawConvId && UUID_RE.test(rawConvId)) {
+        const stepIndex =
+          typeof meta.stepIndex === 'number' && validStepIndex(meta.stepIndex)
+            ? meta.stepIndex
+            : undefined
+        const reply = content.trim() ? cleanText(content, PROMPT_LIMIT) : undefined
+        updateNewestMarker(map, rawConvId.toLowerCase(), 'error', { at: ts, stepIndex, reply })
+      }
+      continue
+    }
+
+    if (typeof msg.sender === 'string' && UUID_RE.test(msg.sender)) {
+      const convKey = msg.sender.toLowerCase()
+      if (convKey !== parentKey) {
+        const rawStep =
+          typeof toolMeta.stepIndex === 'number'
+            ? toolMeta.stepIndex
+            : typeof meta.stepIndex === 'number'
+              ? meta.stepIndex
+              : undefined
+        const stepIndex = rawStep !== undefined && validStepIndex(rawStep) ? rawStep : undefined
+        const reply = content.trim() ? cleanText(content, PROMPT_LIMIT) : undefined
+        updateNewestMarker(map, convKey, 'report', { at: ts, stepIndex, reply })
+      }
+    }
   }
   return map
 }
@@ -874,7 +997,11 @@ async function readChildTranscriptSummary(
 
   const activeRows: { stepIndex?: number; ts?: number }[] = []
   const stepStatuses = new Map<number, string>()
+  const pendingChildTasks = new Set<string>()
   let unindexedRunning = false
+  let lastRowType = ''
+  let lastRowStatus = ''
+  let lastRowHasToolCalls = false
   let rowCount = 0
   const steps: ActivitySubagentStep[] = []
   let pendingCounts: ActivitySubagentCounts | null = null
@@ -916,16 +1043,35 @@ async function readChildTranscriptSummary(
     const type = typeof row.type === 'string' ? row.type.toUpperCase() : ''
     const status = typeof row.status === 'string' ? row.status.toUpperCase() : ''
     const stepIndex = typeof row.step_index === 'number' ? row.step_index : undefined
+    lastRowType = type
+    lastRowStatus = status
+    lastRowHasToolCalls = Array.isArray(row.tool_calls) && row.tool_calls.length > 0
     if (ACTIVE_STEP_TYPES.has(type)) {
       activeRows.push({ stepIndex, ts })
       if (activeRows.length > MAX_SUBAGENT_STEPS) {
         activeRows.splice(0, activeRows.length - MAX_SUBAGENT_STEPS)
       }
     }
-    if (stepIndex !== undefined && validStepIndex(stepIndex)) {
+    if (type === 'SYSTEM_MESSAGE' && typeof row.content === 'string') {
+      if (STOP_ALL_RE.test(row.content)) {
+        pendingChildTasks.clear()
+        stepStatuses.clear()
+        unindexedRunning = false
+      }
+      const doneMatch = BG_TASK_DONE_RE.exec(row.content)
+      if (doneMatch) pendingChildTasks.delete(doneMatch[1].toLowerCase())
+    }
+    if (status === 'RUNNING') {
+      const bgMatch = typeof row.content === 'string' ? BG_TASK_START_RE.exec(row.content) : null
+      if (bgMatch) {
+        pendingChildTasks.add(bgMatch[1].toLowerCase())
+      } else if (stepIndex !== undefined && validStepIndex(stepIndex)) {
+        stepStatuses.set(stepIndex, status)
+      } else {
+        unindexedRunning = true
+      }
+    } else if (stepIndex !== undefined && validStepIndex(stepIndex)) {
       stepStatuses.set(stepIndex, status)
-    } else if (status === 'RUNNING') {
-      unindexedRunning = true
     }
     if (!prompt && (type === 'USER_INPUT' || type === 'SYSTEM_MESSAGE')) {
       const content = typeof row.content === 'string' ? stripPromptWrapper(row.content) : ''
@@ -968,7 +1114,15 @@ async function readChildTranscriptSummary(
   }
   flushGroup()
   if (stepCount === 0 && rowCount > 1) stepCount = rowCount - 1
-  const hasRunningStep = unindexedRunning || [...stepStatuses.values()].some((s) => s === 'RUNNING')
+  const hasRunningStep =
+    unindexedRunning ||
+    pendingChildTasks.size > 0 ||
+    [...stepStatuses.values()].some((s) => s === 'RUNNING')
+  const endedIdleInTranscript =
+    !hasRunningStep &&
+    lastRowType === 'PLANNER_RESPONSE' &&
+    lastRowStatus === 'DONE' &&
+    !lastRowHasToolCalls
 
   return {
     ...(prompt ? { prompt } : {}),
@@ -977,15 +1131,16 @@ async function readChildTranscriptSummary(
     ...(firstTimestamp !== undefined ? { firstTimestamp } : {}),
     ...(lastTimestamp !== undefined ? { lastTimestamp } : {}),
     hasRunningStep,
+    endedIdleInTranscript,
     steps,
     ...(lastAssistantText ? { reply: lastAssistantText } : {}),
-    reawakenedAfter: (idle: SubagentIdleInfo): boolean => {
+    reawakenedAfter: (marker: SubagentMarker): boolean => {
       for (const row of activeRows) {
-        if (idle.idleStepIndex !== undefined && row.stepIndex !== undefined) {
-          if (row.stepIndex > idle.idleStepIndex) return true
-          if (row.stepIndex === idle.idleStepIndex) continue
+        if (marker.stepIndex !== undefined && row.stepIndex !== undefined) {
+          if (row.stepIndex > marker.stepIndex) return true
+          if (row.stepIndex === marker.stepIndex) continue
         }
-        if (idle.idleAt !== undefined && row.ts !== undefined && row.ts > idle.idleAt) return true
+        if (marker.at !== undefined && row.ts !== undefined && row.ts > marker.at) return true
       }
       return false
     }
@@ -1063,11 +1218,12 @@ export async function readBrainSubagents(
 
   const results: BrainSubagentEntry[] = []
   const seenConvIds = new Set<string>([sessionId.toLowerCase()])
+  const stopAllAt = parseStopAllTimestamp(messages, transcriptLines)
 
   const subagentsDir = join(sysDir, 'subagents')
   if (await isSafeDir(subagentsDir)) {
     const invokes = parseParentInvokeSteps(transcriptLines)
-    const idleMap = parseSubagentIdleMessages(messages)
+    const msgMap = parseSubagentMessages(messages, sessionId)
 
     let entries: string[]
     try {
@@ -1100,28 +1256,61 @@ export async function readBrainSubagents(
           ? desc.spawnStepIndex
           : undefined
       const invoke = spawnStepIndex !== undefined ? invokes.get(spawnStepIndex) : undefined
-      const idle = idleMap.get(convKey)
+      const info = msgMap.get(convKey)
+      const idle = info?.idle
+      const err = info?.error
+      const report = info?.report
       const child = await readChildTranscriptSummary(home, convId)
-
-      const terminal = terminalDescriptorStatus(desc.state)
-      let status: BrainSubagentEntry['status']
-      if (terminal) status = terminal
-      else if (child?.hasRunningStep) status = 'running'
-      else if (idle && !child?.reawakenedAfter(idle)) status = 'idle'
-      else status = 'running'
 
       const startedAt =
         child?.firstTimestamp ??
         invoke?.createdAt ??
         Math.round(raw.meta.birthtimeMs > 0 ? raw.meta.birthtimeMs : raw.meta.mtimeMs)
+      const latestActivityAt = Math.max(child?.lastTimestamp ?? 0, startedAt ?? 0)
+      const stoppedBySystem =
+        stopAllAt !== undefined && latestActivityAt > 0 && latestActivityAt <= stopAllAt
+      const idleActive = Boolean(idle && !child?.reawakenedAfter(idle))
+      const errorActive = Boolean(err && !child?.reawakenedAfter(err))
+      const errorNewest =
+        errorActive &&
+        (!idleActive || (err?.at ?? 0) >= (idle?.at ?? 0)) &&
+        (!report || (err?.at ?? 0) >= (report.at ?? 0))
+
+      const terminal = terminalDescriptorStatus(desc.state)
+      let status: BrainSubagentEntry['status']
+      if (terminal) status = terminal
+      else if (stoppedBySystem) status = errorNewest ? 'failed' : 'idle'
+      else if (child?.hasRunningStep) status = 'running'
+      else if (errorNewest) status = 'failed'
+      else if (idleActive) status = 'idle'
+      else if (child?.endedIdleInTranscript) status = 'idle'
+      else status = 'running'
+
+      const ownTimestamps = [
+        idleActive ? idle?.at : undefined,
+        report?.at,
+        status === 'failed' ? err?.at : undefined,
+        child?.lastTimestamp
+      ].filter((t): t is number => t !== undefined)
       const finishedAt =
-        status === 'running' ? undefined : (idle?.idleAt ?? child?.lastTimestamp ?? undefined)
+        status === 'running'
+          ? undefined
+          : ownTimestamps.length > 0
+            ? Math.max(...ownTimestamps)
+            : stoppedBySystem
+              ? stopAllAt
+              : undefined
       const durationMs =
         finishedAt !== undefined && startedAt !== undefined && finishedAt >= startedAt
           ? finishedAt - startedAt
           : undefined
       const model = child?.model ?? formatModelName(invoke?.model)
-      const reply = status === 'running' ? undefined : (idle?.reply ?? child?.reply)
+      const reply =
+        status === 'running'
+          ? undefined
+          : status === 'failed'
+            ? (err?.reply ?? child?.reply)
+            : (idle?.reply ?? report?.reply ?? child?.reply)
 
       results.push({
         id: `subagent:${convId}`,
@@ -1152,7 +1341,15 @@ export async function readBrainSubagents(
     }
     const child = hasUuid ? await readChildTranscriptSummary(home, rawConvId) : null
     const role = str(member.role, 120) ?? memberKey
-    const status = swarmMemberStatus(member, child)
+    let status = swarmMemberStatus(member, child)
+    if (
+      status === 'running' &&
+      stopAllAt !== undefined &&
+      child?.lastTimestamp !== undefined &&
+      child.lastTimestamp <= stopAllAt
+    ) {
+      status = 'idle'
+    }
     const startedAt = child?.firstTimestamp
     const finishedAt = status === 'running' ? undefined : child?.lastTimestamp
     const durationMs =
@@ -1234,13 +1431,13 @@ export async function readBrainSubagentDetail(
       ? desc.spawnStepIndex
       : undefined
   const invokes = parseParentInvokeSteps(transcriptLines)
-  const idleMap = parseSubagentIdleMessages(messages)
+  const msgMap = parseSubagentMessages(messages, sessionId)
   const child = await readChildTranscriptSummary(home, convId)
   const invoke = spawnStepIndex !== undefined ? invokes.get(spawnStepIndex) : undefined
-  const idle = idleMap.get(convId.toLowerCase())
+  const info = msgMap.get(convId.toLowerCase())
   const prompt = child?.prompt ?? invoke?.prompt
   const model = child?.model ?? formatModelName(invoke?.model)
-  const reply = idle?.reply ?? child?.reply
+  const reply = info?.idle?.reply ?? info?.report?.reply ?? info?.error?.reply ?? child?.reply
   return {
     ...(prompt ? { prompt } : {}),
     ...(model ? { model } : {}),

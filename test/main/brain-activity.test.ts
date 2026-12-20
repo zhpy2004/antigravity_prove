@@ -1734,3 +1734,468 @@ describe('ActivityService orchestration', () => {
     }
   })
 })
+
+describe('Real agy 1.6.1 lifecycle regressions', () => {
+  test('child backgrounded GENERIC RUNNING row clears only when its task-finished SYSTEM_MESSAGE arrives', async () => {
+    const home = mkdtempSync(join(tmpdir(), 'agy-bg-child-'))
+    const childId = '10101010-1010-1010-1010-101010101010'
+    try {
+      const sys = makeBrain(home)
+      mkdirSync(join(sys, 'subagents'), { recursive: true })
+      writeFileSync(
+        join(sys, 'subagents', `${childId}.json`),
+        JSON.stringify({
+          conversationId: childId,
+          subagentDescriptor: { typeName: 'merger', role: 'BG Merger' },
+          state: 'SUBAGENT_STATE_ALIVE',
+          spawnStepIndex: 1
+        })
+      )
+      const childSys = makeBrain(home, childId)
+      const rows = [
+        {
+          step_index: 0,
+          source: 'USER_EXPLICIT',
+          type: 'USER_INPUT',
+          status: 'DONE',
+          created_at: '2026-12-20T09:55:00Z',
+          content: 'Merge and test'
+        },
+        {
+          step_index: 15,
+          source: 'MODEL',
+          type: 'GENERIC',
+          status: 'RUNNING',
+          created_at: '2026-12-20T09:55:38Z',
+          content: `Created At: 2026-12-20T01:55:38-08:00\nTool is running as a background task with task id: ${childId}/task-15\nTask logs are available.`
+        },
+        {
+          step_index: 16,
+          source: 'MODEL',
+          type: 'PLANNER_RESPONSE',
+          status: 'DONE',
+          created_at: '2026-12-20T09:55:57Z',
+          content: 'Waiting for background task.'
+        }
+      ]
+      writeFileSync(
+        join(childSys, 'logs', 'transcript.jsonl'),
+        rows.map((r) => JSON.stringify(r)).join('\n')
+      )
+
+      // Still waiting on task-15 even though interim PLANNER_RESPONSE is DONE with no tool_calls.
+      let subs = await readBrainSubagents(home, SID)
+      expect(subs.find((s) => s.role === 'BG Merger')?.status).toBe('running')
+
+      // task-15 completes and child finishes on PLANNER_RESPONSE DONE (no tool_calls, no idle msg).
+      rows.push(
+        {
+          step_index: 17,
+          source: 'SYSTEM',
+          type: 'SYSTEM_MESSAGE',
+          status: 'DONE',
+          created_at: '2026-12-20T09:56:21Z',
+          content: `Task id "${childId}/task-15" finished with result:\nCommand exited with code 0.`
+        },
+        {
+          step_index: 18,
+          source: 'MODEL',
+          type: 'PLANNER_RESPONSE',
+          status: 'DONE',
+          created_at: '2026-12-20T09:56:31Z',
+          content: 'Merge complete.'
+        }
+      )
+      writeFileSync(
+        join(childSys, 'logs', 'transcript.jsonl'),
+        rows.map((r) => JSON.stringify(r)).join('\n')
+      )
+      subs = await readBrainSubagents(home, SID)
+      expect(subs.find((s) => s.role === 'BG Merger')?.status).toBe('idle')
+    } finally {
+      rmSync(home, { recursive: true, force: true, maxRetries: 3 })
+    }
+  })
+
+  test('send_message report settles finished subagent with reply while mid-work send_message stays running', async () => {
+    const home = mkdtempSync(join(tmpdir(), 'agy-sendmsg-'))
+    const doneChild = '20202020-2020-2020-2020-202020202020'
+    const busyChild = '30303030-3030-3030-3030-303030303030'
+    try {
+      const sys = makeBrain(home)
+      mkdirSync(join(sys, 'subagents'), { recursive: true })
+      for (const [id, role, step] of [
+        [doneChild, 'Done Reporter', 1],
+        [busyChild, 'Busy Reporter', 2]
+      ] as const) {
+        writeFileSync(
+          join(sys, 'subagents', `${id}.json`),
+          JSON.stringify({
+            conversationId: id,
+            subagentDescriptor: { typeName: 'research', role },
+            state: 'SUBAGENT_STATE_ALIVE',
+            spawnStepIndex: step
+          })
+        )
+        writeFileSync(
+          join(sys, 'messages', `report-${step}.json`),
+          JSON.stringify({
+            id: `report-${step}`,
+            recipient: SID,
+            sender: id,
+            timestamp: '2026-12-20T10:15:00Z',
+            content: `${role} final report`,
+            sourceMetadata: { tool: { conversationId: id, stepIndex: 5, name: 'send_message' } }
+          })
+        )
+      }
+
+      const doneSys = makeBrain(home, doneChild)
+      writeFileSync(
+        join(doneSys, 'logs', 'transcript.jsonl'),
+        [
+          {
+            step_index: 0,
+            source: 'USER_EXPLICIT',
+            type: 'USER_INPUT',
+            status: 'DONE',
+            created_at: '2026-12-20T10:10:00Z',
+            content: 'Report findings'
+          },
+          {
+            step_index: 6,
+            source: 'MODEL',
+            type: 'PLANNER_RESPONSE',
+            status: 'DONE',
+            created_at: '2026-12-20T10:15:05Z',
+            content: 'Sent summary.'
+          }
+        ]
+          .map((r) => JSON.stringify(r))
+          .join('\n')
+      )
+
+      const busySys = makeBrain(home, busyChild)
+      writeFileSync(
+        join(busySys, 'logs', 'transcript.jsonl'),
+        [
+          {
+            step_index: 0,
+            source: 'USER_EXPLICIT',
+            type: 'USER_INPUT',
+            status: 'DONE',
+            created_at: '2026-12-20T10:10:00Z',
+            content: 'Keep working after reporting'
+          },
+          {
+            step_index: 6,
+            source: 'MODEL',
+            type: 'PLANNER_RESPONSE',
+            status: 'DONE',
+            created_at: '2026-12-20T10:15:10Z',
+            tool_calls: [{ name: 'read_file', args: { Path: 'C:\\repo\\next.ts' } }]
+          }
+        ]
+          .map((r) => JSON.stringify(r))
+          .join('\n')
+      )
+
+      const subs = await readBrainSubagents(home, SID)
+      const done = subs.find((s) => s.role === 'Done Reporter')
+      expect(done?.status).toBe('idle')
+      expect(done?.reply).toBe('Done Reporter final report')
+      const detail = await readBrainSubagentDetail(home, SID, doneChild)
+      expect(detail?.reply).toBe('Done Reporter final report')
+      expect(subs.find((s) => s.role === 'Busy Reporter')?.status).toBe('running')
+    } finally {
+      rmSync(home, { recursive: true, force: true, maxRetries: 3 })
+    }
+  })
+
+  test('subagent system error notice marks failed until reawakened and completed', async () => {
+    const home = mkdtempSync(join(tmpdir(), 'agy-suberr-'))
+    const childId = '40404040-4040-4040-4040-404040404040'
+    try {
+      const sys = makeBrain(home)
+      mkdirSync(join(sys, 'subagents'), { recursive: true })
+      writeFileSync(
+        join(sys, 'subagents', `${childId}.json`),
+        JSON.stringify({
+          conversationId: childId,
+          subagentDescriptor: { typeName: 'implementer', role: 'Quota Worker' },
+          state: 'SUBAGENT_STATE_ALIVE',
+          spawnStepIndex: 1
+        })
+      )
+      writeFileSync(
+        join(sys, 'messages', 'err-1.json'),
+        JSON.stringify({
+          id: 'err-1',
+          recipient: SID,
+          sender: 'system',
+          timestamp: '2026-12-20T06:42:30Z',
+          content: `The subagent Quota Worker (implementer) with id "${childId}" encountered an error and has either stopped or failed execution: RESOURCE_EXHAUSTED (code 429).`
+        })
+      )
+      const childSys = makeBrain(home, childId)
+      const rows = [
+        {
+          step_index: 0,
+          source: 'USER_EXPLICIT',
+          type: 'USER_INPUT',
+          status: 'DONE',
+          created_at: '2026-12-20T06:40:00Z',
+          content: 'Implement ticket'
+        }
+      ]
+      writeFileSync(
+        join(childSys, 'logs', 'transcript.jsonl'),
+        rows.map((r) => JSON.stringify(r)).join('\n')
+      )
+
+      let subs = await readBrainSubagents(home, SID)
+      const failed = subs.find((s) => s.role === 'Quota Worker')
+      expect(failed?.status).toBe('failed')
+      expect(failed?.reply).toContain('RESOURCE_EXHAUSTED')
+
+      // Re-awaken after quota reset: in-progress step returns status to running.
+      rows.push({
+        step_index: 1,
+        source: 'SYSTEM',
+        type: 'SYSTEM_MESSAGE',
+        status: 'DONE',
+        created_at: '2026-12-20T09:50:00Z',
+        content: 'Continue'
+      })
+      writeFileSync(
+        join(childSys, 'logs', 'transcript.jsonl'),
+        rows.map((r) => JSON.stringify(r)).join('\n')
+      )
+      subs = await readBrainSubagents(home, SID)
+      expect(subs.find((s) => s.role === 'Quota Worker')?.status).toBe('running')
+
+      // Completes cleanly after re-awakening.
+      rows.push({
+        step_index: 2,
+        source: 'MODEL',
+        type: 'PLANNER_RESPONSE',
+        status: 'DONE',
+        created_at: '2026-12-20T09:54:00Z',
+        content: 'Done after retry.'
+      })
+      writeFileSync(
+        join(childSys, 'logs', 'transcript.jsonl'),
+        rows.map((r) => JSON.stringify(r)).join('\n')
+      )
+      subs = await readBrainSubagents(home, SID)
+      expect(subs.find((s) => s.role === 'Quota Worker')?.status).toBe('idle')
+    } finally {
+      rmSync(home, { recursive: true, force: true, maxRetries: 3 })
+    }
+  })
+
+  test('system stop-all notice stops pre-restart subagents, tasks, and swarm workers without overwriting prior finishedAt or post-restart items', async () => {
+    const home = mkdtempSync(join(tmpdir(), 'agy-stopall-'))
+    const priorDoneId = '50505050-5050-5050-5050-505050505050'
+    const preHungId = '60606060-6060-6060-6060-606060606060'
+    const postNewId = '70707070-7070-7070-7070-707070707070'
+    const swarmOldId = '80808080-8080-8080-8080-808080808080'
+    try {
+      const sys = makeBrain(home)
+      mkdirSync(join(sys, 'subagents'), { recursive: true })
+      mkdirSync(join(sys, 'swarm'), { recursive: true })
+      const stopAt = '2026-12-20T15:58:00.000Z'
+      const stopAtMs = Date.parse(stopAt)
+      const priorDoneMs = Date.parse('2026-12-20T10:00:00.000Z')
+
+      for (const [id, role] of [
+        [priorDoneId, 'Prior Done'],
+        [preHungId, 'Pre Hung'],
+        [postNewId, 'Post Restart']
+      ] as const) {
+        writeFileSync(
+          join(sys, 'subagents', `${id}.json`),
+          JSON.stringify({
+            conversationId: id,
+            subagentDescriptor: { typeName: 'research', role },
+            state: 'SUBAGENT_STATE_ALIVE',
+            spawnStepIndex: 1
+          })
+        )
+      }
+      writeFileSync(
+        join(sys, 'messages', 'idle-prior.json'),
+        JSON.stringify({
+          id: 'idle-prior',
+          recipient: SID,
+          sender: 'system',
+          timestamp: '2026-12-20T10:00:00.000Z',
+          content: `Subagent ${priorDoneId} has gone idle. This was the subagent's most recent response: EARLY_DONE`,
+          sourceMetadata: { conversationId: priorDoneId, stepIndex: 1 }
+        })
+      )
+      writeFileSync(
+        join(sys, 'messages', 'stop-all.json'),
+        JSON.stringify({
+          id: 'stop-all',
+          recipient: SID,
+          sender: 'system',
+          timestamp: stopAt,
+          content:
+            '[Notice] All your subagents and background tasks have been stopped due to server restart.'
+        })
+      )
+
+      const priorSys = makeBrain(home, priorDoneId)
+      writeFileSync(
+        join(priorSys, 'logs', 'transcript.jsonl'),
+        JSON.stringify({
+          step_index: 1,
+          source: 'MODEL',
+          type: 'PLANNER_RESPONSE',
+          status: 'DONE',
+          created_at: '2026-12-20T09:59:55Z',
+          content: 'EARLY_DONE'
+        })
+      )
+      const hungSys = makeBrain(home, preHungId)
+      writeFileSync(
+        join(hungSys, 'logs', 'transcript.jsonl'),
+        JSON.stringify({
+          step_index: 1,
+          source: 'MODEL',
+          type: 'PLANNER_RESPONSE',
+          status: 'RUNNING',
+          created_at: '2026-12-20T15:00:00Z',
+          tool_calls: [{ name: 'read_file', args: { Path: 'a.ts' } }]
+        })
+      )
+      const postSys = makeBrain(home, postNewId)
+      writeFileSync(
+        join(postSys, 'logs', 'transcript.jsonl'),
+        JSON.stringify({
+          step_index: 1,
+          source: 'MODEL',
+          type: 'PLANNER_RESPONSE',
+          status: 'RUNNING',
+          created_at: '2026-12-20T16:02:00Z',
+          tool_calls: [{ name: 'read_file', args: { Path: 'b.ts' } }]
+        })
+      )
+
+      writeFileSync(
+        join(sys, 'swarm', 'members.json'),
+        JSON.stringify({
+          members: {
+            oldWorker: { role: 'qa', status: 'working', conversation_id: swarmOldId }
+          }
+        })
+      )
+      const swarmSys = makeBrain(home, swarmOldId)
+      writeFileSync(
+        join(swarmSys, 'logs', 'transcript.jsonl'),
+        JSON.stringify({
+          step_index: 1,
+          source: 'MODEL',
+          type: 'PLANNER_RESPONSE',
+          status: 'RUNNING',
+          created_at: '2026-12-20T15:30:00Z',
+          content: 'checking'
+        })
+      )
+
+      // Pre-restart unfinished task and post-restart running task.
+      writeFileSync(
+        join(sys, 'logs', 'transcript.jsonl'),
+        [
+          {
+            step_index: 20,
+            source: 'MODEL',
+            type: 'RUN_COMMAND',
+            status: 'RUNNING',
+            created_at: '2026-12-20T15:20:00Z',
+            command: 'old task'
+          },
+          {
+            step_index: 21,
+            source: 'MODEL',
+            type: 'RUN_COMMAND',
+            status: 'RUNNING',
+            created_at: '2026-12-20T16:02:00Z',
+            command: 'new task'
+          }
+        ]
+          .map((r) => JSON.stringify(r))
+          .join('\n')
+      )
+
+      const subs = await readBrainSubagents(home, SID)
+      const prior = subs.find((s) => s.role === 'Prior Done')
+      expect(prior?.status).toBe('idle')
+      expect(prior?.finishedAt).toBe(priorDoneMs)
+      expect(subs.find((s) => s.role === 'Pre Hung')?.status).toBe('idle')
+      expect(subs.find((s) => s.role === 'Post Restart')?.status).toBe('running')
+      expect(subs.find((s) => s.swarmMember === 'oldWorker')?.status).toBe('idle')
+
+      const tasks = await readBrainTasks(home, SID)
+      const oldTask = tasks.find((t) => t.stepIndex === 20)
+      expect(oldTask?.status).toBe('failed')
+      expect(oldTask?.finishedAt).toBe(stopAtMs)
+      expect(tasks.find((t) => t.stepIndex === 21)?.status).toBe('running')
+    } finally {
+      rmSync(home, { recursive: true, force: true, maxRetries: 3 })
+    }
+  })
+
+  test('readBrainTasks falls back to transcript SYSTEM_MESSAGE when messages dir rolled past MAX_MESSAGES', async () => {
+    const home = mkdtempSync(join(tmpdir(), 'agy-task-fallback-'))
+    try {
+      const sys = makeBrain(home)
+      for (let i = 0; i < 205; i++) {
+        writeFileSync(
+          join(sys, 'messages', `filler-${String(i).padStart(4, '0')}.json`),
+          JSON.stringify({
+            id: `f-${i}`,
+            sender: 'system',
+            timestamp: '2026-12-20T16:00:00Z',
+            content: 'filler'
+          })
+        )
+      }
+      writeFileSync(
+        join(sys, 'logs', 'transcript.jsonl'),
+        [
+          {
+            step_index: 50,
+            source: 'MODEL',
+            type: 'RUN_COMMAND',
+            status: 'RUNNING',
+            created_at: '2026-12-20T11:00:00Z',
+            command: 'npm test'
+          },
+          {
+            step_index: 51,
+            source: 'SYSTEM',
+            type: 'SYSTEM_MESSAGE',
+            status: 'DONE',
+            created_at: '2026-12-20T11:01:30Z',
+            content: `Task id "${SID}/task-50" finished with result:\nDuration: 90s\nCommand exited with code 0.`
+          }
+        ]
+          .map((r) => JSON.stringify(r))
+          .join('\n')
+      )
+
+      const tasks = await readBrainTasks(home, SID)
+      expect(tasks).toHaveLength(1)
+      expect(tasks[0]).toMatchObject({
+        stepIndex: 50,
+        status: 'completed',
+        exitCode: 0,
+        durationMs: 90_000
+      })
+    } finally {
+      rmSync(home, { recursive: true, force: true, maxRetries: 3 })
+    }
+  })
+})
