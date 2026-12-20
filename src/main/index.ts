@@ -2,6 +2,7 @@ import { fileURLToPath as appFilePath } from 'node:url'
 import type { McpAppAction } from '../shared/extensions'
 import { readFileSync as readWidgetScript } from 'node:fs'
 import { WidgetPreview } from './widget-preview'
+import { ActivityService } from './activity-service'
 import { WorkService, WORK_TOOLS } from './work-service'
 import type { ScheduleInput, WorkAction } from '../shared/work'
 import { describeSchedule, nextTime, scheduleTime } from '../shared/schedule-rules'
@@ -105,6 +106,8 @@ const devWorkspace = new DevWorkspace(
   () => mainWindow,
   (id) => manager?.cwdOf(id) ?? null,
   (event) => {
+    if (event.type === 'dev' && event.event === 'changed')
+      activityService?.notifyChange(event.sessionId)
     if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(IPC.host, event)
   },
   confirmWork
@@ -222,6 +225,7 @@ let archived: ArchivedSessions | null = null
 /** Plugins and the per-session feature switches; created once in boot(), reused by every agent (re)start. */
 let pluginHost: PluginHost | null = null
 let featureService: FeatureService | null = null
+let activityService: ActivityService | null = null
 /** Plugin on/off changes reload their sessions one batch after another (2 sessions at a time). */
 let pluginReloads: Promise<void> = Promise.resolve()
 /** Settles when the plugins have been activated (never rejects); renderer calls wait on it. */
@@ -243,6 +247,7 @@ const titles = new Map<string, string>()
 
 function forward(e: ManagerEvent): void {
   work?.event(e)
+  activityService?.event(e)
   host?.onManagerEvent(e)
   if (e.type === 'update' && e.update.sessionUpdate === 'session_info_update') {
     const title = (e.update as { title?: unknown }).title
@@ -333,6 +338,7 @@ async function startAgent(): Promise<void> {
   }
   host?.setAgentInfo(info)
   const m = new SessionManager({
+    home: app.getPath('home'),
     forks: sessionForks ?? undefined,
     forkFolder: async (parent, cwd, title) => {
       if (!worktrees || archived?.get(parent)) throw Error('FORK_SESSION')
@@ -663,6 +669,14 @@ async function boot(settings: AppSettingsStore): Promise<void> {
     })
   queue = new PromptQueue(join(app.getPath('userData'), 'queue.json'))
   queue.load()
+  activityService = new ActivityService({
+    home: app.getPath('home'),
+    emit: (e) => {
+      if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(IPC.host, e)
+    },
+    workRuns: (id) => work?.activityRuns(id) ?? [],
+    devServers: (id) => devWorkspace.servers(id)
+  })
   bridge = new HostBridgeServer((hostKey, tool, args) => {
     if (!manager) return Promise.reject(new Error('agent not running'))
     return manager.handleBridgeCall(hostKey, tool, args)
@@ -700,6 +714,7 @@ async function boot(settings: AppSettingsStore): Promise<void> {
             }
           }
           if (e.type === 'work-title') titles.set(e.sessionId, e.title)
+          if (e.type === 'work-change') activityService?.notifyChange(e.sessionId)
           if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(IPC.host, e)
         },
         confirm: confirmWork,
@@ -839,6 +854,26 @@ async function dispatch(method: string, args: unknown[]): Promise<unknown> {
     if (!work) await agentReady
     if (!work || typeof args[0] !== 'string') throw Error('WORK_OFFLINE')
     return work.act(args[0], args[1] as WorkAction)
+  }
+  if (method === 'activityList') {
+    if (typeof args[0] !== 'string' || !args[0]) throw Error('ACTIVITY_SESSION')
+    if (!activityService) await agentReady.catch(() => {})
+    if (!activityService)
+      return { sessionId: args[0], running: [], completed: [], updatedAt: Date.now() }
+    return activityService.list(args[0])
+  }
+  if (method === 'activityDetail') {
+    if (typeof args[0] !== 'string' || typeof args[1] !== 'string') throw Error('ACTIVITY_INPUT')
+    if (!activityService) await agentReady.catch(() => {})
+    if (!activityService) return null
+    return activityService.detail(args[0], args[1])
+  }
+  if (method === 'activityWatch') {
+    const sid = args[0]
+    if (sid !== null && typeof sid !== 'string') throw Error('ACTIVITY_INPUT')
+    if (!activityService) await agentReady.catch(() => {})
+    await activityService?.watch(sid)
+    return undefined
   }
   if (method === 'dev') {
     if (typeof args[0] !== 'string') throw Error('DEV_SESSION')
@@ -1295,6 +1330,7 @@ app.whenReady().then(async () => {
 
 app.on('before-quit', () => {
   quitting = true
+  activityService?.dispose()
   devWorkspace.dispose()
   work?.dispose()
   worktrees?.stop()

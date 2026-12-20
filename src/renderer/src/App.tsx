@@ -204,6 +204,17 @@ function Shell({ api, host }: { api: AgyApi; host: HostState }): React.JSX.Eleme
     },
     [openTab]
   )
+  const openActivity = useCallback(
+    (itemId?: string): void => {
+      openTab({ key: 'activity', kind: 'activity', resource: itemId })
+    },
+    [openTab]
+  )
+  const closeActivity = (): void => {
+    closeTab('activity')
+    dock.patch({ hidden: true })
+    if (!railShown) toggleRail()
+  }
   // "View" on the composer's pending-comments note.
   useEffect(() => {
     const onOpen = (): void => openDiff()
@@ -595,6 +606,7 @@ function Shell({ api, host }: { api: AgyApi; host: HostState }): React.JSX.Eleme
                     catalogOptions={catalogOptions}
                     onDiff={openDiff}
                     onActivate={s.setActive}
+                    onCloseActivity={closeActivity}
                   >
                     {tool.kind === 'diff' && (
                       <DiffPane
@@ -631,6 +643,7 @@ function Shell({ api, host }: { api: AgyApi; host: HostState }): React.JSX.Eleme
                     api={api}
                     summary={summary}
                     onOpenDiff={openDiff}
+                    onOpenActivity={openActivity}
                     pr={pr.state?.pr ?? null}
                     row={activeRow}
                   />

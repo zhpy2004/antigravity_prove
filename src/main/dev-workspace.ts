@@ -503,6 +503,15 @@ export class DevWorkspace {
         .some((t) => t.code === undefined) ?? false
     )
   }
+  /** Read-only list of profile dev servers for the session (never allocates a new space). */
+  servers(id: string): import('../shared/dev-workspace').TerminalInfo[] {
+    const space = this.spaces.get(id)
+    if (!space) return []
+    return space.processes
+      .list()
+      .filter((t) => Boolean(t.profile))
+      .map((t) => (t.profile ? { ...t, profile: publicProfile(t.profile) } : t))
+  }
   afterTurn(id: string): void {
     this.spaces.get(id)?.browser.auto()
   }

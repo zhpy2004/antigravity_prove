@@ -1,6 +1,7 @@
 import type { AgyApi } from '../../../shared/ipc-contract'
 import type { ChangesSummary, PrInfo } from '../../../shared/git-types'
 import type { SessionSummary, SessionView } from '../../../shared/types'
+import { ActivityCard } from './ActivityCard'
 import { ChangesCard } from './ChangesCard'
 import { ContextCard } from './ContextCard'
 import { FilesCard, SessionCard } from './RailCards'
@@ -15,6 +16,7 @@ export function SessionRail({
   api,
   summary = null,
   onOpenDiff = () => {},
+  onOpenActivity = () => {},
   pr = null,
   row
 }: {
@@ -22,6 +24,7 @@ export function SessionRail({
   api: AgyApi
   summary?: ChangesSummary | null
   onOpenDiff?: (path?: string) => void
+  onOpenActivity?: (itemId?: string) => void
   /** The PR bound to the session's branch, shown at the bottom of the Changes card. */
   pr?: PrInfo | null
   /** The session's sidebar row (worktree annotation). */
@@ -31,6 +34,13 @@ export function SessionRail({
   return (
     <aside className="rail" aria-label={t('sessionRail')}>
       <ContextCard usage={view.usage} items={view.items} sessionId={view.sessionId} api={api} />
+      <ActivityCard
+        sessionId={view.sessionId}
+        api={api}
+        running={view.running}
+        onOpenOverview={() => onOpenActivity()}
+        onOpenItem={(item) => onOpenActivity(item.id)}
+      />
       <ChangesCard view={view} summary={summary} onOpenDiff={onOpenDiff} pr={pr} api={api} />
       <FilesCard view={view} sessionId={view.sessionId} api={api} />
       <SessionCard view={view} summary={summary} row={row} />

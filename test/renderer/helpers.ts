@@ -138,6 +138,14 @@ export function fakeApi(): AgyApi & { [K in keyof AgyApi]: ReturnType<typeof vi.
     changeMcp: vi.fn(async () => 'saved' as const),
     sessionFeatures: vi.fn(async () => []),
     setSessionFeature: vi.fn(async () => 'reloaded' as const),
+    activityList: vi.fn(async (sessionId: string) => ({
+      sessionId,
+      running: [],
+      completed: [],
+      updatedAt: 0
+    })),
+    activityDetail: vi.fn(async () => null),
+    activityWatch: vi.fn(async () => {}),
     onHost: vi.fn(() => () => {})
   } as never
 }

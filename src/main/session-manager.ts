@@ -24,6 +24,7 @@ import { branchName, ForkHistory, type ForkRecord, type SessionForks } from './s
 import { orderedConfigIds } from '../shared/config-order'
 import type { UsageEntry } from '../shared/usage-summary'
 import type { PluginSessionPort } from './plugins/feature-service'
+import { restoreTurnDurations } from './brain-activity'
 
 /** PromptResponse.usage keys (Phase 1 measured) copied into the usage log. */
 const TOKEN_KEYS = [
@@ -59,6 +60,8 @@ import type {
 export type { QueueOp, ManagerEvent }
 
 export interface SessionManagerDeps {
+  /** Home directory containing `~/.gemini/{antigravity-cli,antigravity}/brain` for read-only duration restore. */
+  home?: string
   forks?: SessionForks
   forkFolder?: (parent: string, cwd: string, name: string) => Promise<string>
   acp: AcpClient
@@ -440,6 +443,10 @@ export class SessionManager extends EventEmitter {
         )
       }
       const issues = new Map<string, string>()
+      const durationsPromise =
+        this.deps.home && !branch
+          ? restoreTurnDurations(this.deps.home, sessionId).catch(() => [])
+          : null
       const init = await (this.deps.mcp?.mount(ids, start, {
         cwd,
         skip: (id, code) => {
@@ -448,6 +455,12 @@ export class SessionManager extends EventEmitter {
           issues.set(id, code)
         }
       }) ?? start([]))
+      if (durationsPromise) {
+        const durations = await durationsPromise
+        if (durations.some((d) => d !== undefined)) {
+          this.emitHost(sessionId, { kind: 'turn_durations', durations })
+        }
+      }
       this.recordMount(sessionId, ids, issues)
       const tracked = this.sessions.get(sessionId)
       const configOptions = withFullAccess(init.configOptions, tracked?.fullAccess === true)

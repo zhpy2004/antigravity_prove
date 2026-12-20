@@ -16,6 +16,7 @@ export type Pane =
   | 'schedule'
   | 'review'
   | 'pr'
+  | 'activity'
 export interface ToolTab {
   key: string
   kind: Pane
@@ -32,6 +33,7 @@ type Layout = {
   current?: string
   hidden?: boolean
   big?: boolean
+  activityWide?: boolean
   server?: string
   width?: number
   browser?: string

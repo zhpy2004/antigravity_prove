@@ -248,6 +248,24 @@ export function applyHostEvent(v: SessionView, e: HostEvent): SessionView {
         items: [...ended.items, { type: 'notice', id: nextId(v, 'notice'), text: 'Interrupted' }]
       }
     }
+    case 'turn_durations': {
+      const userIndices: number[] = []
+      for (let i = 0; i < v.items.length; i++) {
+        if (v.items[i].type === 'user') userIndices.push(i)
+      }
+      if (userIndices.length !== e.durations.length) return v
+      let changed = false
+      const items = v.items.slice()
+      for (let i = 0; i < userIndices.length; i++) {
+        const idx = userIndices[i]
+        const item = items[idx]
+        const d = e.durations[i]
+        if (item.type !== 'user' || item.durationMs !== undefined || d === undefined) continue
+        items[idx] = { ...item, durationMs: d }
+        changed = true
+      }
+      return changed ? { ...v, items } : v
+    }
     case 'plan':
       return { ...v, plan: e.steps.map((s) => ({ ...s })) }
     case 'wrapup':
