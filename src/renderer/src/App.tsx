@@ -14,7 +14,7 @@ import { FilePreviewContext, type FileTarget } from './file-links'
 import { Composer } from './components/Composer'
 import { PlanBox } from './components/PlanBox'
 import { SessionRail } from './components/SessionRail'
-import { useActivitySnapshot } from './components/activity-state'
+import { resolveActivityItemId, useActivitySnapshot } from './components/activity-state'
 import { Sidebar } from './components/Sidebar'
 import { DevButtons } from './components/DevPanels'
 import { WorkspaceTools } from './components/WorkspaceTools'
@@ -384,7 +384,14 @@ function Shell({ api, host }: { api: AgyApi; host: HostState }): React.JSX.Eleme
                       ]}
                     />
                   )}
-                  {dock.id ? <DevButtons dock={dock} /> : null}
+                  {dock.id ? (
+                    <DevButtons
+                      dock={dock}
+                      runningCount={activitySnapshot.running.length}
+                      completedCount={activitySnapshot.completed.length}
+                      onOpenActivity={() => openActivity()}
+                    />
+                  ) : null}
                 </>
               }
               title={
@@ -552,6 +559,9 @@ function Shell({ api, host }: { api: AgyApi; host: HostState }): React.JSX.Eleme
                         restarting={s.restarting}
                         worktreeCleaned={worktreeCleaned}
                         runningSubagents={runningSubagents}
+                        onOpenActivity={(tool) =>
+                          openActivity(resolveActivityItemId(activitySnapshot, tool))
+                        }
                         onOpenActivityItem={(item) => openActivity(item.id)}
                       />
                     </FilePreviewContext.Provider>

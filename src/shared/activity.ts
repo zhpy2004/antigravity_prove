@@ -36,6 +36,7 @@ export interface ActivityItem {
   command?: string
   exitCode?: number
   taskId?: string
+  toolCallId?: string
   stepIndex?: number
   role?: string
   subagentType?: string

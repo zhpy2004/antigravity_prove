@@ -80,6 +80,7 @@ const api: AgyApi = {
   activityList: call('activityList'),
   activityDetail: call('activityDetail'),
   activityWatch: call('activityWatch'),
+  activityClear: call('activityClear'),
   // Sandboxed renderers no longer get File.path; Electron's webUtils gives the real path.
   pathForFile: (file) => webUtils.getPathForFile(file),
   onHost(cb) {

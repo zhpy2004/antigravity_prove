@@ -671,6 +671,7 @@ async function boot(settings: AppSettingsStore): Promise<void> {
   queue.load()
   activityService = new ActivityService({
     home: app.getPath('home'),
+    clearFilePath: join(app.getPath('userData'), 'activity-watermarks.json'),
     emit: (e) => {
       if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(IPC.host, e)
     },
@@ -699,6 +700,7 @@ async function boot(settings: AppSettingsStore): Promise<void> {
           sessionForks?.remove(id)
           archived?.delete(id)
           titles.delete(id)
+          activityService?.forgetSession(id)
           if (mainWindow && !mainWindow.isDestroyed())
             mainWindow.webContents.send(IPC.host, { type: 'sessions' })
         },
@@ -874,6 +876,15 @@ async function dispatch(method: string, args: unknown[]): Promise<unknown> {
     if (!activityService) await agentReady.catch(() => {})
     await activityService?.watch(sid)
     return undefined
+  }
+  if (method === 'activityClear') {
+    const [sid, itemId] = args
+    if (typeof sid !== 'string' || !sid || (itemId !== undefined && typeof itemId !== 'string'))
+      throw Error('ACTIVITY_INPUT')
+    if (!activityService) await agentReady.catch(() => {})
+    if (!activityService)
+      return { sessionId: sid, running: [], completed: [], updatedAt: Date.now() }
+    return activityService.clear(sid, itemId)
   }
   if (method === 'dev') {
     if (typeof args[0] !== 'string') throw Error('DEV_SESSION')

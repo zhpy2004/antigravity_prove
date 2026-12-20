@@ -1,4 +1,4 @@
-import { act, render, screen, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
 import { describe, expect, test, vi } from 'vitest'
@@ -7,6 +7,7 @@ import type { HostBroadcast } from '../../src/shared/ipc-contract'
 import { SessionRail } from '../../src/renderer/src/components/SessionRail'
 import { Chat } from '../../src/renderer/src/components/Chat'
 import { WorkspaceTools } from '../../src/renderer/src/components/WorkspaceTools'
+import App from '../../src/renderer/src/App'
 import { useDevDock } from '../../src/renderer/src/components/dev-dock'
 import { I18nProvider } from '../../src/renderer/src/I18nProvider'
 import { PluginProvider } from '../../src/renderer/src/plugins/PluginProvider'
@@ -421,5 +422,303 @@ describe('Chat live subagent visibility & shared snapshot', () => {
     expect(within(card).getByText('Rail Auditor')).toBeInTheDocument()
     expect(within(card).getByText(/research · 2 steps/)).toBeInTheDocument()
     expect(api.activityList).not.toHaveBeenCalled()
+  })
+})
+
+describe('Activity overview completed history & clearing', () => {
+  test('renders flat Running + Completed sections, dismisses one item without opening detail, bulk clears to quiet empty line, and hides Running when empty', async () => {
+    const api = fakeApi()
+    const bus = makeHostBus()
+    api.onHost.mockImplementation(bus.onHost)
+    const doneTask: ActivityItem = {
+      kind: 'task',
+      source: 'brain',
+      id: 'brain:9',
+      title: 'npm test -- test/main/git-service.test.ts',
+      status: 'completed',
+      exitCode: 0,
+      durationMs: 19_000,
+      finishedAt: 5000,
+      hasDetail: true
+    }
+    const idleSub: ActivityItem = {
+      kind: 'subagent',
+      source: 'brain',
+      id: 'subagent:abc',
+      title: 'Right Rail Auditor',
+      role: 'Right Rail Auditor',
+      subagentType: 'research',
+      stepCount: 4,
+      status: 'idle',
+      durationMs: 15_000,
+      finishedAt: 6000,
+      hasDetail: true
+    }
+    let stateSnap: ActivitySnapshot = {
+      sessionId: 's1',
+      running: [runningTask],
+      completed: [idleSub, doneTask],
+      updatedAt: 10
+    }
+    api.activityList.mockImplementation(async () => stateSnap)
+    api.activityClear.mockImplementation(async (_sid: string, itemId?: string) => {
+      stateSnap = {
+        ...stateSnap,
+        completed: itemId ? stateSnap.completed.filter((x) => x.id !== itemId) : [],
+        updatedAt: stateSnap.updatedAt + 1
+      }
+      bus.emit({ type: 'activity', sessionId: 's1' })
+      return stateSnap
+    })
+    api.activityDetail.mockResolvedValue({
+      item: doneTask,
+      log: '34/34 passed\n'
+    })
+
+    const { container } = render(
+      <I18nProvider initial="zh">
+        <DockHarness api={api} />
+      </I18nProvider>
+    )
+
+    const runningSec = await screen.findByRole('region', { name: '运行中' })
+    const completedSec = screen.getByRole('region', { name: '已完成' })
+    expect(
+      within(runningSec).getByRole('button', { name: /npm test -- git-service/ })
+    ).toBeVisible()
+    expect(within(completedSec).getByText('Right Rail Auditor')).toBeVisible()
+    expect(within(completedSec).getByText(/research · 空闲 · 4 步 · 15 秒/)).toBeVisible()
+    expect(
+      within(completedSec).getByText('npm test -- test/main/git-service.test.ts')
+    ).toBeVisible()
+    expect(within(completedSec).getByText(/退出码 0 · 19 秒/)).toBeVisible()
+
+    // No stop buttons, no disclaimer boxes, no "cannot clear" text.
+    expect(screen.queryByRole('button', { name: /stop|cancel|停止|取消/i })).toBeNull()
+    expect(container.textContent).not.toMatch(/cannot clear|不可清理|disk|磁盘/i)
+
+    // Dismissing a single completed item stops propagation (does NOT open detail).
+    await userEvent.click(
+      within(completedSec).getByRole('button', { name: '清理 Right Rail Auditor' })
+    )
+    expect(api.activityClear).toHaveBeenCalledWith('s1', 'subagent:abc')
+    expect(api.activityDetail).not.toHaveBeenCalled()
+    expect(within(completedSec).queryByText('Right Rail Auditor')).toBeNull()
+    expect(
+      within(completedSec).getByText('npm test -- test/main/git-service.test.ts')
+    ).toBeVisible()
+
+    // Clicking the completed row itself opens its detail view.
+    await userEvent.click(
+      within(completedSec).getByRole('button', {
+        name: /^npm test -- test\/main\/git-service\.test\.ts/
+      })
+    )
+    expect(await screen.findByText(/34\/34 passed/)).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: '返回活动列表' }))
+
+    // Bulk Clear removes all completed items and shows one quiet empty line.
+    const completedAgain = await screen.findByRole('region', { name: '已完成' })
+    await userEvent.click(within(completedAgain).getByRole('button', { name: '清理' }))
+    expect(api.activityClear).toHaveBeenCalledWith('s1')
+    expect(await within(completedAgain).findByText('暂无已完成记录')).toBeVisible()
+    expect(within(completedAgain).queryByRole('button', { name: '清理' })).toBeNull()
+
+    // Running section is hidden when running becomes empty.
+    stateSnap = { sessionId: 's1', running: [], completed: [], updatedAt: 99 }
+    await act(async () => {
+      bus.emit({ type: 'activity', sessionId: 's1' })
+    })
+    expect(screen.queryByRole('region', { name: '运行中' })).toBeNull()
+    expect(screen.getByRole('region', { name: '已完成' })).toBeVisible()
+  })
+
+  test('TitleBar Tools button shows running-first count badge, opens Activity overview, and keeps WorkspaceTools menu reachable', async () => {
+    const api = fakeApi()
+    const bus = makeHostBus()
+    api.onHost.mockImplementation(bus.onHost)
+    const doneTask: ActivityItem = {
+      kind: 'task',
+      source: 'brain',
+      id: 'brain:12',
+      title: 'npm run lint',
+      status: 'completed',
+      exitCode: 0,
+      durationMs: 4000,
+      finishedAt: 2000,
+      hasDetail: true
+    }
+    let snap: ActivitySnapshot = {
+      sessionId: 's1',
+      running: [runningTask, secondTask],
+      completed: [doneTask],
+      updatedAt: 1
+    }
+    api.listSessions.mockResolvedValue([
+      { sessionId: 's1', title: 'Main Session', cwd: 'C:\\work\\proj', source: 'app' }
+    ])
+    api.loadSession.mockResolvedValue({ sessionId: 's1', configOptions: [] })
+    api.activityList.mockImplementation(async () => snap)
+    await api.updateSettings({ lang: 'zh' })
+
+    render(<App api={api} />)
+    await userEvent.click(await screen.findByText('Main Session'))
+
+    const toolsBtn = await screen.findByRole('button', { name: '工具' })
+    // Prefers running.length (2) over completed.length (1).
+    await waitFor(() => expect(toolsBtn.querySelector('.tb-badge')).toHaveTextContent('2'))
+
+    // When running drops to 0, falls back to completed.length (1).
+    snap = { sessionId: 's1', running: [], completed: [doneTask], updatedAt: 2 }
+    await act(async () => {
+      bus.emit({ type: 'activity', sessionId: 's1' })
+    })
+    await waitFor(() => expect(toolsBtn.querySelector('.tb-badge')).toHaveTextContent('1'))
+
+    // Clicking Tools with badge > 0 opens Activity overview directly.
+    await userEvent.click(toolsBtn)
+    expect(await screen.findByRole('region', { name: '已完成' })).toBeVisible()
+    expect(screen.getByText('npm run lint')).toBeVisible()
+
+    // Existing WorkspaceTools menu items remain reachable from overview header menu.
+    await userEvent.click(screen.getByRole('button', { name: '更多工具' }))
+    await userEvent.click(screen.getByRole('menuitem', { name: '定时任务' }))
+    expect(await screen.findByRole('tab', { name: '定时任务' })).toBeVisible()
+  })
+
+  test('expanded Turn Trail links completed command and subagent steps into right Activity detail (falling back to overview when unmatched)', async () => {
+    const api = fakeApi()
+    const bus = makeHostBus()
+    api.onHost.mockImplementation(bus.onHost)
+    const cmdItem: ActivityItem = {
+      kind: 'task',
+      source: 'brain',
+      id: 'brain:7',
+      toolCallId: 'tc-cmd-1',
+      title: 'npm test -- git-service',
+      command: 'npm test -- git-service',
+      status: 'completed',
+      exitCode: 0,
+      durationMs: 12_000,
+      finishedAt: 5000,
+      hasDetail: true
+    }
+    const subItem: ActivityItem = {
+      kind: 'subagent',
+      source: 'brain',
+      id: 'subagent:scout-1',
+      title: 'Rail Scout',
+      role: 'Rail Scout',
+      subagentType: 'research',
+      status: 'idle',
+      stepCount: 2,
+      durationMs: 8000,
+      finishedAt: 6000,
+      hasDetail: true
+    }
+    let eventCb: ((e: import('../../src/shared/types').ManagerEvent) => void) | undefined
+    api.onEvent.mockImplementation((cb) => {
+      eventCb = cb
+      return () => {}
+    })
+    api.listSessions.mockResolvedValue([
+      { sessionId: 's1', title: 'Trail Wiring', cwd: 'C:\\work\\proj', source: 'app' }
+    ])
+    api.loadSession.mockImplementation(async (id: string) => {
+      eventCb?.({ sessionId: id, type: 'host', event: { kind: 'turn_start', text: 'check' } })
+      eventCb?.({
+        sessionId: id,
+        type: 'update',
+        update: {
+          sessionUpdate: 'tool_call',
+          toolCallId: 'tc-cmd-1',
+          name: 'run_command',
+          kind: 'execute',
+          status: 'completed',
+          title: 'Run tests',
+          rawInput: { CommandLine: 'npm test -- git-service' },
+          rawOutput: { exit_code: 0, output: 'ok' }
+        }
+      })
+      eventCb?.({
+        sessionId: id,
+        type: 'update',
+        update: {
+          sessionUpdate: 'tool_call',
+          toolCallId: 'tc-cmd-unmatched',
+          name: 'run_command',
+          kind: 'execute',
+          status: 'completed',
+          title: 'Quick echo',
+          rawInput: { CommandLine: 'echo quick' },
+          rawOutput: { exit_code: 0, output: 'quick' }
+        }
+      })
+      eventCb?.({
+        sessionId: id,
+        type: 'update',
+        update: {
+          sessionUpdate: 'tool_call',
+          toolCallId: 'tc-sub-1',
+          name: 'invoke_subagent',
+          kind: 'other',
+          status: 'completed',
+          title: 'Invoke Rail Scout',
+          rawInput: { Role: 'Rail Scout', TypeName: 'research' }
+        }
+      })
+      eventCb?.({
+        sessionId: id,
+        type: 'update',
+        update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Done.' } }
+      })
+      eventCb?.({
+        sessionId: id,
+        type: 'host',
+        event: { kind: 'turn_end', durationMs: 14_000, result: { stopReason: 'end_turn' } }
+      })
+      return { sessionId: id, configOptions: [] }
+    })
+    api.activityList.mockResolvedValue({
+      sessionId: 's1',
+      running: [],
+      completed: [subItem, cmdItem],
+      updatedAt: 10
+    })
+    api.activityDetail.mockImplementation(async (_sid: string, itemId: string) => {
+      if (itemId === 'brain:7') return { item: cmdItem, log: 'MATCHED_TASK_LOG\n' }
+      if (itemId === 'subagent:scout-1') {
+        return { item: subItem, prompt: 'Scout the rail', steps: [], reply: 'SCOUT_REPLY' }
+      }
+      return null
+    })
+    await api.updateSettings({ lang: 'zh' })
+
+    render(<App api={api} />)
+    await userEvent.click(await screen.findByText('Trail Wiring'))
+
+    // Expand completed Turn Trail -> completed command group -> open matched task detail.
+    await userEvent.click(await screen.findByRole('button', { name: '已工作 14 秒' }))
+    await userEvent.click(screen.getByRole('button', { name: '运行了 2 条命令' }))
+    const detailBtns = screen.getAllByRole('button', { name: '在右侧查看详情' })
+    await userEvent.click(detailBtns[0])
+    expect(await screen.findByText(/MATCHED_TASK_LOG/)).toBeInTheDocument()
+
+    // Navigate back with < to overview.
+    await userEvent.click(screen.getByRole('button', { name: '返回活动列表' }))
+    expect(await screen.findByRole('region', { name: '已完成' })).toBeVisible()
+
+    // Unmatched command falls back cleanly to Activity overview.
+    await userEvent.click(detailBtns[1])
+    expect(await screen.findByRole('region', { name: '已完成' })).toBeVisible()
+
+    // Completed invoke_subagent step resolves directly to its subagent detail view.
+    await userEvent.click(screen.getByRole('button', { name: 'Invoke Rail Scout' }))
+    const subDetailBtn = screen
+      .getByRole('button', { name: 'Invoke Rail Scout' })
+      .closest('.activity-step')!
+      .querySelector('button.inline-action') as HTMLElement
+    await userEvent.click(subDetailBtn)
+    expect(await screen.findByText(/SCOUT_REPLY/)).toBeInTheDocument()
   })
 })

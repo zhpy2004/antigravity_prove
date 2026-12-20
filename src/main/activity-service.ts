@@ -5,6 +5,7 @@ import type { TerminalInfo } from '../shared/dev-workspace'
 import type { HostBroadcast } from '../shared/ipc-contract'
 import type { AcpToolCall, ManagerEvent } from '../shared/types'
 import type { WorkRun } from '../shared/work'
+import { ActivityClearStore } from './activity-clear-store'
 import {
   findBrainSystemDir,
   readBrainSubagentDetail,
@@ -23,6 +24,8 @@ const MAX_OUTPUT_CHARS = 256 * 1024
 
 export interface ActivityServiceDeps {
   home?: string
+  clearFilePath?: string
+  clearStore?: ActivityClearStore
   emit: (event: HostBroadcast) => void
   workRuns?: (sessionId: string) => WorkRun[]
   devServers?: (sessionId: string) => TerminalInfo[]
@@ -82,6 +85,7 @@ export class ActivityService {
   private readonly syncDebounceMs: number
   private readonly pollIntervalMs: number
   private readonly watchDir: NonNullable<ActivityServiceDeps['watchDir']>
+  private readonly clearStore: ActivityClearStore
   private acpCommands = new Map<string, Map<string, AcpCommandRecord>>()
   private brainCache = new Map<string, BrainTaskEntry[]>()
   private subagentCache = new Map<string, BrainSubagentEntry[]>()
@@ -97,6 +101,7 @@ export class ActivityService {
     this.syncDebounceMs = deps.syncCommandDebounceMs ?? DEFAULT_SYNC_DEBOUNCE_MS
     this.pollIntervalMs = deps.pollIntervalMs ?? DEFAULT_POLL_INTERVAL_MS
     this.watchDir = deps.watchDir ?? ((dir, opts, cb) => watch(dir, opts, cb))
+    this.clearStore = deps.clearStore ?? new ActivityClearStore(deps.clearFilePath)
   }
 
   activeWatchCount(): number {
@@ -259,9 +264,47 @@ export class ActivityService {
     return snap
   }
 
+  async clear(sessionId: string, itemId?: string): Promise<ActivitySnapshot> {
+    if (this.home) {
+      const [tasks, subagents] = await Promise.all([
+        readBrainTasks(this.home, sessionId),
+        readBrainSubagents(this.home, sessionId)
+      ])
+      this.brainCache.set(sessionId, tasks)
+      this.subagentCache.set(sessionId, subagents)
+    }
+    const raw = this.projectRaw(sessionId)
+    const changed = itemId
+      ? this.clearStore.dismissItem(sessionId, itemId, raw.running, raw.completed)
+      : this.clearStore.clearAll(sessionId, raw.completed)
+    const snap = this.filterSnapshot(raw)
+    this.lastFingerprint.set(sessionId, fingerprint(snap.running, snap.completed))
+    if (changed) this.deps.emit({ type: 'activity', sessionId })
+    return snap
+  }
+
+  forgetSession(sessionId: string): void {
+    if (this.disposed) return
+    try {
+      this.clearStore.removeSession(sessionId)
+    } catch {
+      /* do not fail conversation deletion if watermark file is locked */
+    }
+  }
+
   async detail(sessionId: string, itemId: string): Promise<ActivityDetail | null> {
-    const snap = await this.list(sessionId)
-    const item = [...snap.running, ...snap.completed].find((it) => it.id === itemId)
+    if (this.home) {
+      const [tasks, subagents] = await Promise.all([
+        readBrainTasks(this.home, sessionId),
+        readBrainSubagents(this.home, sessionId)
+      ])
+      this.brainCache.set(sessionId, tasks)
+      this.subagentCache.set(sessionId, subagents)
+    }
+    const raw = this.projectRaw(sessionId)
+    const filtered = this.filterSnapshot(raw)
+    this.lastFingerprint.set(sessionId, fingerprint(filtered.running, filtered.completed))
+    const item = [...raw.running, ...raw.completed].find((it) => it.id === itemId)
     if (!item) return null
 
     if (item.kind === 'subagent' && (item.source === 'brain' || item.source === 'swarm')) {
@@ -323,7 +366,18 @@ export class ActivityService {
     return { item, log: '', emptyReason: 'missing' }
   }
 
+  private filterSnapshot(raw: ActivitySnapshot): ActivitySnapshot {
+    return {
+      ...raw,
+      completed: this.clearStore.filterCompleted(raw.sessionId, raw.completed)
+    }
+  }
+
   private project(sessionId: string): ActivitySnapshot {
+    return this.filterSnapshot(this.projectRaw(sessionId))
+  }
+
+  private projectRaw(sessionId: string): ActivitySnapshot {
     const running: ActivityItem[] = []
     const completed: ActivityItem[] = []
 
@@ -347,6 +401,7 @@ export class ActivityService {
         ...(task.durationMs !== undefined ? { durationMs: task.durationMs } : {}),
         ...(task.exitCode !== undefined ? { exitCode: task.exitCode } : {}),
         taskId: task.taskId,
+        ...(task.toolCallId ? { toolCallId: task.toolCallId } : {}),
         stepIndex: task.stepIndex,
         hasDetail: true
       }

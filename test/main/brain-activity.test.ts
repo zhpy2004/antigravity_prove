@@ -1,4 +1,13 @@
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync, symlinkSync } from 'node:fs'
+import {
+  existsSync,
+  mkdtempSync,
+  mkdirSync,
+  readFileSync,
+  statSync,
+  writeFileSync,
+  rmSync,
+  symlinkSync
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { describe, expect, test, vi } from 'vitest'
@@ -9,6 +18,7 @@ import {
   readBrainTasks,
   restoreTurnDurations
 } from '../../src/main/brain-activity'
+import { ActivityClearStore } from '../../src/main/activity-clear-store'
 import { ActivityService } from '../../src/main/activity-service'
 import { AcpClient } from '../../src/main/agy/acp-client'
 import { HostBridgeServer } from '../../src/main/bridge/bridge-server'
@@ -1007,6 +1017,273 @@ describe('ActivityService orchestration', () => {
     } finally {
       service.dispose()
       rmSync(home, { recursive: true, force: true, maxRetries: 3 })
+    }
+  })
+
+  test('dismisses individual completed items, shrinks state on bulk clear, refuses clearing running items, and broadcasts changes', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'agy-clear-'))
+    const watermarkFile = join(dir, 'activity-watermarks.json')
+    const broadcasts: HostBroadcast[] = []
+    const service = new ActivityService({
+      emit: (e) => broadcasts.push(e),
+      clearFilePath: watermarkFile,
+      workRuns: (id) => [
+        {
+          id: 'run-live',
+          parent: id,
+          title: 'Active worker',
+          prompt: 'go',
+          output: '',
+          status: 'running',
+          time: 1000
+        },
+        {
+          id: 'done-old',
+          parent: id,
+          title: 'Older finished run',
+          prompt: 'old',
+          output: 'old ok',
+          status: 'done',
+          time: 2000,
+          end: 3000
+        },
+        {
+          id: 'done-new',
+          parent: id,
+          title: 'Newer finished run',
+          prompt: 'new',
+          output: 'new ok',
+          status: 'done',
+          time: 4000,
+          end: 5000
+        }
+      ]
+    })
+    try {
+      let snap = await service.list(SID)
+      expect(snap.running.map((x) => x.id)).toEqual(['desktop:run-live'])
+      expect(snap.completed.map((x) => x.id)).toEqual(['desktop:done-new', 'desktop:done-old'])
+
+      // Running items can NEVER be cleared.
+      snap = await service.clear(SID, 'desktop:run-live')
+      expect(snap.running.map((x) => x.id)).toEqual(['desktop:run-live'])
+      expect(snap.completed.map((x) => x.id)).toEqual(['desktop:done-new', 'desktop:done-old'])
+      expect(existsSync(watermarkFile)).toBe(false)
+      expect(broadcasts).toEqual([])
+
+      // Single-item dismiss hides ONLY the newer item; older unrelated item stays visible.
+      snap = await service.clear(SID, 'desktop:done-new')
+      expect(snap.running.map((x) => x.id)).toEqual(['desktop:run-live'])
+      expect(snap.completed.map((x) => x.id)).toEqual(['desktop:done-old'])
+      expect(broadcasts).toEqual([{ type: 'activity', sessionId: SID }])
+
+      const afterSingle = JSON.parse(readFileSync(watermarkFile, 'utf8'))
+      expect(afterSingle.sessions[SID].dismissed).toEqual({ 'desktop:done-new': 5000 })
+
+      // Bulk clear advances watermark to max completed timestamp and clears dismissed map.
+      snap = await service.clear(SID)
+      expect(snap.running.map((x) => x.id)).toEqual(['desktop:run-live'])
+      expect(snap.completed).toEqual([])
+      expect(broadcasts).toHaveLength(2)
+
+      const afterBulk = JSON.parse(readFileSync(watermarkFile, 'utf8'))
+      expect(afterBulk.sessions[SID].clearedBefore).toBe(5000)
+      expect(afterBulk.sessions[SID].dismissed).toBeUndefined()
+    } finally {
+      service.dispose()
+      rmSync(dir, { recursive: true, force: true, maxRetries: 3 })
+    }
+  })
+
+  test('re-surfaces cleared idle SUBAGENT_STATE_ALIVE subagent on awakening, persists across restart, keeps brain files untouched, and protects unreadable watermark files', async () => {
+    const home = mkdtempSync(join(tmpdir(), 'agy-reawake-home-'))
+    const dir = mkdtempSync(join(tmpdir(), 'agy-reawake-store-'))
+    const watermarkFile = join(dir, 'activity-watermarks.json')
+    const childId = 'e5555555-5555-5555-5555-555555555555'
+    try {
+      const sys = makeBrain(home)
+      mkdirSync(join(sys, 'subagents'), { recursive: true })
+      const descPath = join(sys, 'subagents', `${childId}.json`)
+      writeFileSync(
+        descPath,
+        JSON.stringify({
+          conversationId: childId,
+          subagentDescriptor: { typeName: 'research', role: 'Awakening Scout' },
+          state: 'SUBAGENT_STATE_ALIVE',
+          spawnStepIndex: 1
+        })
+      )
+      const idleMsgPath = join(sys, 'messages', 'idle-1.json')
+      writeFileSync(
+        idleMsgPath,
+        JSON.stringify({
+          id: 'idle-1',
+          recipient: SID,
+          sender: 'system',
+          timestamp: '2026-12-20T05:21:35.000Z',
+          content: `Subagent ${childId} has gone idle. This was the subagent's most recent response: FIRST_REPLY`,
+          sourceMetadata: { conversationId: childId, stepIndex: 1, rootConversationId: SID }
+        })
+      )
+      const taskLogPath = join(sys, 'tasks', 'task-4.log')
+      writeFileSync(taskLogPath, 'TASK_OUTPUT_RETAINED\n')
+      const taskDonePath = join(sys, 'messages', 'task-4.json')
+      writeFileSync(
+        taskDonePath,
+        JSON.stringify({
+          id: 'task-4',
+          recipient: SID,
+          sender: `${SID}/task-4`,
+          timestamp: '2026-12-20T05:21:30.000Z',
+          content: `Task id "${SID}/task-4" finished with result:\nDuration: 5s\nCommand exited with code 0.`
+        })
+      )
+      const beforeTaskLog = readFileSync(taskLogPath, 'utf8')
+      const beforeTaskMtime = statSync(taskLogPath).mtimeMs
+      const beforeDesc = readFileSync(descPath, 'utf8')
+      const beforeIdle = readFileSync(idleMsgPath, 'utf8')
+
+      const service1 = new ActivityService({
+        home,
+        clearFilePath: watermarkFile,
+        emit: () => {},
+        pollIntervalMs: 5000
+      })
+      let snap = await service1.list(SID)
+      expect(snap.completed.map((x) => x.id)).toEqual([`subagent:${childId}`, 'brain:4'])
+
+      // Bulk clear hides both completed task and idle subagent without touching brain/ files.
+      snap = await service1.clear(SID)
+      expect(snap.completed).toEqual([])
+      expect(readFileSync(taskLogPath, 'utf8')).toBe(beforeTaskLog)
+      expect(statSync(taskLogPath).mtimeMs).toBe(beforeTaskMtime)
+      expect(readFileSync(descPath, 'utf8')).toBe(beforeDesc)
+      expect(readFileSync(idleMsgPath, 'utf8')).toBe(beforeIdle)
+
+      // Explicit detail() read still accesses read-only brain task log after clear.
+      expect((await service1.detail(SID, 'brain:4'))?.log).toContain('TASK_OUTPUT_RETAINED')
+      service1.dispose()
+
+      // Watermark persists across ActivityService restart.
+      const service2 = new ActivityService({
+        home,
+        clearFilePath: watermarkFile,
+        emit: () => {},
+        pollIntervalMs: 5000
+      })
+      snap = await service2.list(SID)
+      expect(snap.completed).toEqual([])
+
+      // Re-awaken idle subagent with a newer child transcript step.
+      const childSys = makeBrain(home, childId)
+      writeFileSync(
+        join(childSys, 'logs', 'transcript.jsonl'),
+        [
+          {
+            step_index: 0,
+            source: 'USER_EXPLICIT',
+            type: 'USER_INPUT',
+            status: 'DONE',
+            created_at: '2026-12-20T05:21:31.000Z',
+            content: 'Initial task'
+          },
+          {
+            step_index: 1,
+            source: 'MODEL',
+            type: 'PLANNER_RESPONSE',
+            status: 'DONE',
+            created_at: '2026-12-20T05:21:34.000Z',
+            content: 'FIRST_REPLY'
+          },
+          {
+            step_index: 2,
+            source: 'SYSTEM',
+            type: 'SYSTEM_MESSAGE',
+            status: 'DONE',
+            created_at: '2026-12-20T05:22:10.000Z',
+            content: 'Follow-up check'
+          }
+        ]
+          .map((r) => JSON.stringify(r))
+          .join('\n')
+      )
+      snap = await service2.list(SID)
+      expect(snap.running.map((x) => x.id)).toEqual([`subagent:${childId}`])
+
+      // When it goes idle again with a newer timestamp, it re-surfaces in completed automatically.
+      writeFileSync(
+        join(sys, 'messages', 'idle-2.json'),
+        JSON.stringify({
+          id: 'idle-2',
+          recipient: SID,
+          sender: 'system',
+          timestamp: '2026-12-20T05:22:20.000Z',
+          content: `Subagent ${childId} has gone idle. This was the subagent's most recent response: SECOND_REPLY`,
+          sourceMetadata: { conversationId: childId, stepIndex: 2, rootConversationId: SID }
+        })
+      )
+      snap = await service2.list(SID)
+      expect(snap.running).toEqual([])
+      expect(snap.completed.map((x) => x.id)).toEqual([`subagent:${childId}`])
+      expect((await service2.detail(SID, `subagent:${childId}`))?.reply).toBe('SECOND_REPLY')
+      service2.dispose()
+
+      // Bounded session cap (<= 100) and pruneSessions.
+      const boundFile = join(dir, 'bounded.json')
+      const boundStore = new ActivityClearStore(boundFile)
+      for (let i = 0; i < 120; i++) {
+        boundStore.clearAll(
+          `s-${i}`,
+          [
+            {
+              kind: 'task',
+              source: 'acp',
+              id: 'a',
+              title: 't',
+              status: 'completed',
+              finishedAt: 100 + i,
+              hasDetail: true
+            }
+          ],
+          1000 + i
+        )
+      }
+      const boundedDisk = JSON.parse(readFileSync(boundFile, 'utf8'))
+      expect(Object.keys(boundedDisk.sessions)).toHaveLength(100)
+      expect(boundedDisk.sessions['s-0']).toBeUndefined()
+      expect(boundedDisk.sessions['s-119']).toBeDefined()
+      expect(boundStore.pruneSessions(new Set(['s-119']))).toBe(99)
+      expect(Object.keys(JSON.parse(readFileSync(boundFile, 'utf8')).sessions)).toEqual(['s-119'])
+
+      // Unreadable watermark file must never be overwritten.
+      const lockedFile = join(dir, 'locked.json')
+      const writeSpy = vi.fn()
+      const lockedStore = new ActivityClearStore(lockedFile, {
+        existsSync: () => true,
+        readFileSync: () => {
+          const err = new Error('locked') as NodeJS.ErrnoException
+          err.code = 'EBUSY'
+          throw err
+        },
+        writeFileSync: writeSpy
+      })
+      expect(() =>
+        lockedStore.clearAll(SID, [
+          {
+            kind: 'task',
+            source: 'acp',
+            id: 'a',
+            title: 't',
+            status: 'completed',
+            finishedAt: 100,
+            hasDetail: true
+          }
+        ])
+      ).toThrow(/Cannot read the activity watermark file/)
+      expect(writeSpy).not.toHaveBeenCalled()
+    } finally {
+      rmSync(home, { recursive: true, force: true, maxRetries: 3 })
+      rmSync(dir, { recursive: true, force: true, maxRetries: 3 })
     }
   })
 })

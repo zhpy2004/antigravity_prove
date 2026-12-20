@@ -9,17 +9,39 @@ import { reference, type Dock } from './dev-dock'
 import { useI18n } from '../i18n'
 import './dev-panels.css'
 
-export function DevButtons({ dock: d }: { dock: Dock }): React.JSX.Element {
-  const zh = useI18n().lang === 'zh'
+export function DevButtons({
+  dock: d,
+  runningCount = 0,
+  completedCount = 0,
+  onOpenActivity
+}: {
+  dock: Dock
+  runningCount?: number
+  completedCount?: number
+  onOpenActivity?: () => void
+}): React.JSX.Element {
+  const { t, lang } = useI18n()
+  const zh = lang === 'zh'
   const label = zh ? '工具' : 'Tools'
+  const badge = runningCount > 0 ? runningCount : completedCount > 0 ? completedCount : 0
+  const badgeTitle =
+    runningCount > 0
+      ? t('activityToolsBadgeRunning', { count: runningCount })
+      : completedCount > 0
+        ? t('activityToolsBadgeCompleted', { count: completedCount })
+        : undefined
   return (
     <div className="dev-buttons">
       <button
         type="button"
         aria-label={label}
         aria-pressed={!!d.active}
-        title={label + '  Ctrl + \u0060'}
-        onClick={() => d.toggle()}
+        title={badgeTitle ? `${label} · ${badgeTitle}  Ctrl + \u0060` : label + '  Ctrl + \u0060'}
+        onClick={() => {
+          if (d.active) d.toggle()
+          else if (badge > 0 && onOpenActivity) onOpenActivity()
+          else d.toggle()
+        }}
       >
         <svg
           width="16"
@@ -34,6 +56,11 @@ export function DevButtons({ dock: d }: { dock: Dock }): React.JSX.Element {
           <path d="M11 3v14" />
         </svg>
         <span>{label}</span>
+        {badge > 0 && (
+          <span className="tb-badge" title={badgeTitle}>
+            {badge}
+          </span>
+        )}
       </button>
     </div>
   )

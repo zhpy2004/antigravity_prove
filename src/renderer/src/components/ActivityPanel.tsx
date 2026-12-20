@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import type {
   ActivityDetail,
   ActivityItem,
@@ -8,7 +8,7 @@ import type {
 import type { AgyApi } from '../../../shared/ipc-contract'
 import { useI18n, type Translate } from '../i18n'
 import { LiveDuration } from './ActivityCard'
-import { activitySubtitle, useActivitySnapshot } from './activity-state'
+import { activityCompletedSummary, activitySubtitle, useActivitySnapshot } from './activity-state'
 import { Icon } from './Icon'
 import { formatElapsed } from './useElapsed'
 import './activity-panel.css'
@@ -240,7 +240,8 @@ export function ActivityPanel({
   onBack,
   onSelect,
   onToggleWide,
-  onClose
+  onClose,
+  headerMenu
 }: {
   sessionId: string
   api: AgyApi
@@ -250,6 +251,7 @@ export function ActivityPanel({
   onSelect: (itemId: string) => void
   onToggleWide: () => void
   onClose: () => void
+  headerMenu?: ReactNode
 }): React.JSX.Element {
   const { t } = useI18n()
   const snapshot = useActivitySnapshot(api, sessionId)
@@ -316,6 +318,7 @@ export function ActivityPanel({
         <div className="activity-dock-title" title={headerTitle}>
           {headerTitle}
         </div>
+        {!selectedItemId && headerMenu}
         <button
           type="button"
           className="activity-dock-icon-btn"
@@ -343,40 +346,97 @@ export function ActivityPanel({
             <TaskDetailView item={selectedItem} detail={detail} />
           )
         ) : (
-          <section className="act-section" aria-label={t('activityRunningSection')}>
-            <div className="act-head">
-              <span>{t('activityRunningSection')}</span>
-            </div>
-            {snapshot.running.length === 0 ? (
-              <div className="act-empty">{t('activityEmptyRunning')}</div>
-            ) : (
-              snapshot.running.map((item) => (
-                <button
-                  key={item.id}
-                  type="button"
-                  className="act-row"
-                  onClick={() => onSelect(item.id)}
-                >
-                  <span className="act-row-icon">
-                    <span className="act-spin" aria-hidden="true" />
-                  </span>
-                  <span className="act-row-main">
-                    <b>{item.kind === 'task' ? <code>{item.title}</code> : item.title}</b>
-                    <span>
-                      {activitySubtitle(item, t)}
-                      {item.startedAt !== undefined && (
-                        <>
-                          {' · '}
-                          <LiveDuration startedAt={item.startedAt} />
-                        </>
-                      )}
+          <>
+            {snapshot.running.length > 0 && (
+              <section className="act-section" aria-label={t('activityRunningSection')}>
+                <div className="act-head">
+                  <span>{t('activityRunningSection')}</span>
+                </div>
+                {snapshot.running.map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    className="act-row"
+                    onClick={() => onSelect(item.id)}
+                  >
+                    <span className="act-row-icon">
+                      <span className="act-spin" aria-hidden="true" />
                     </span>
-                  </span>
-                  <Icon name="chevronRight" size={13} className="act-row-chev" />
-                </button>
-              ))
+                    <span className="act-row-main">
+                      <b>{item.kind === 'task' ? <code>{item.title}</code> : item.title}</b>
+                      <span>
+                        {activitySubtitle(item, t)}
+                        {item.startedAt !== undefined && (
+                          <>
+                            {' · '}
+                            <LiveDuration startedAt={item.startedAt} />
+                          </>
+                        )}
+                      </span>
+                    </span>
+                    <Icon name="chevronRight" size={13} className="act-row-chev" />
+                  </button>
+                ))}
+              </section>
             )}
-          </section>
+            <section className="act-section" aria-label={t('activityCompletedSection')}>
+              <div className="act-head">
+                <span>{t('activityCompletedSection')}</span>
+                {snapshot.completed.length > 0 && (
+                  <button
+                    type="button"
+                    className="act-clear"
+                    onClick={() => {
+                      void api.activityClear(sessionId).catch(() => {})
+                    }}
+                  >
+                    {t('activityClear')}
+                  </button>
+                )}
+              </div>
+              {snapshot.completed.length === 0 ? (
+                <div className="act-empty">{t('activityEmptyCompleted')}</div>
+              ) : (
+                snapshot.completed.map((item) => (
+                  <div key={item.id} className="act-row-wrap">
+                    <button type="button" className="act-row" onClick={() => onSelect(item.id)}>
+                      <span
+                        className={`act-row-icon ${item.status === 'failed' ? 'failed' : item.kind === 'task' ? 'ok' : 'idle'}`}
+                      >
+                        <Icon
+                          name={
+                            item.status === 'failed'
+                              ? 'alert'
+                              : item.kind === 'task'
+                                ? 'check'
+                                : 'bot'
+                          }
+                          size={14}
+                        />
+                      </span>
+                      <span className="act-row-main">
+                        <b>{item.kind === 'task' ? <code>{item.title}</code> : item.title}</b>
+                        <span>{activityCompletedSummary(item, t)}</span>
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      className="act-row-x"
+                      aria-label={t('activityDismissItem', { title: item.title })}
+                      title={t('activityClear')}
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        void api.activityClear(sessionId, item.id).catch(() => {})
+                      }}
+                    >
+                      <Icon name="x" size={12} />
+                    </button>
+                    <Icon name="chevronRight" size={13} className="act-row-chev" />
+                  </div>
+                ))
+              )}
+            </section>
+          </>
         )}
       </div>
     </>

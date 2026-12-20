@@ -571,3 +571,26 @@ test('turn trail direct step labels and raw toggle render in Chinese', async () 
   await user.click(rawBtns[1])
   expect(screen.getByRole('button', { name: '收起原始参数' })).toBeVisible()
 })
+
+test('completed invoke_subagent step inside expanded Turn Trail exposes detail link when onOpenActivity is provided', async () => {
+  const onOpenActivity = vi.fn()
+  const user = userEvent.setup()
+  const view = emptyView('s', {
+    items: [
+      prompt,
+      tool('sub-call', {
+        kind: 'other',
+        name: 'invoke_subagent',
+        title: 'Run Rail Auditor',
+        paths: [],
+        rawInput: { Role: 'Rail Auditor', TypeName: 'research', Prompt: 'Audit the rail' }
+      }),
+      answer
+    ]
+  })
+  render(<Chat view={view} api={fakeApi()} onOpenActivity={onOpenActivity} />)
+  await user.click(screen.getByRole('button', { name: 'Work details' }))
+  await user.click(screen.getByRole('button', { name: 'Run Rail Auditor' }))
+  await user.click(screen.getByRole('button', { name: /Open detail/ }))
+  expect(onOpenActivity).toHaveBeenCalledWith(expect.objectContaining({ id: 'sub-call' }))
+})
