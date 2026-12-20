@@ -1,9 +1,11 @@
 import { ForkActions, Origin } from './SessionForks'
 import { useReturnPoint } from './fork-context'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import type { ActivityItem } from '../../../shared/activity'
 import type { AgyApi } from '../../../shared/ipc-contract'
 import type { Attachment, SessionView, ToolItem, TranscriptItem } from '../../../shared/types'
 import { AskCard } from './AskCard'
+import { LiveSubagentRows } from './LiveSubagentRows'
 import { McpAppCards } from './SkillWidget'
 import { Markdown } from './Markdown'
 import { PermissionCard } from './PermissionCard'
@@ -322,7 +324,9 @@ export function Chat({
   onRestart,
   restarting = false,
   worktreeCleaned = false,
-  onOpenActivity
+  onOpenActivity,
+  runningSubagents = [],
+  onOpenActivityItem
 }: {
   view: SessionView
   api: AgyApi
@@ -331,6 +335,8 @@ export function Chat({
   /** The session's worktree was cleaned up: a note on top, and no composer below. */
   worktreeCleaned?: boolean
   onOpenActivity?: (item: ToolItem) => void
+  runningSubagents?: ActivityItem[]
+  onOpenActivityItem?: (item: ActivityItem) => void
 }): React.JSX.Element {
   const { t } = useI18n()
   const endRef = useRef<HTMLDivElement>(null)
@@ -346,7 +352,7 @@ export function Chat({
     [view.items, view.running, enabled]
   )
   const last = view.items.at(-1)
-  let showingProgress = false
+  let showingProgress = runningSubagents.length > 0
   const activeToolIds = new Set<string>()
   if (view.running) {
     for (let i = rows.length - 1; i >= 0; i--) {
@@ -549,6 +555,7 @@ export function Chat({
               {t('loadingSession')}
             </div>
           )}
+          <LiveSubagentRows items={runningSubagents} onOpen={onOpenActivityItem} />
           {view.running && (
             <Working
               hidden={showingProgress}

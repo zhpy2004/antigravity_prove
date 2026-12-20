@@ -686,7 +686,27 @@ const en = {
   activityLog: 'Command log',
   activityLogEmpty: 'No output yet.',
   activityLogMissing: 'Log unavailable.',
-  activityLogTruncated: 'Latest output'
+  activityLogTruncated: 'Latest output',
+  activitySubagentSubtitle: 'Subagent',
+  activitySwarmSubtitle: 'Swarm',
+  activitySubagentSteps: '{count} steps',
+  activitySubagentOneStep: '1 step',
+  activitySubagentModel: 'Model {model}',
+  activitySubagentWorking: 'Working…',
+  activityPromptShowMore: 'Show more',
+  activityPromptCollapse: 'Collapse',
+  activitySubagentEmpty: 'No activity details yet.',
+  activityStepReadOne: 'Read 1 file',
+  activityStepReadMany: 'Read {count} files',
+  activityStepEditOne: 'Edited 1 file',
+  activityStepEditMany: 'Edited {count} files',
+  activityStepSearchOne: 'Searched 1 time',
+  activityStepSearchMany: 'Searched {count} times',
+  activityStepExecOne: 'Ran 1 command',
+  activityStepExecMany: 'Ran {count} commands',
+  activityStepOtherOne: 'Used 1 tool',
+  activityStepOtherMany: 'Used {count} tools',
+  activityListSep: ', '
 }
 
 export type MessageKey = keyof typeof en
@@ -1331,7 +1351,27 @@ const zh: Record<MessageKey, string> = {
   activityLog: '命令日志',
   activityLogEmpty: '暂无输出。',
   activityLogMissing: '日志不可用。',
-  activityLogTruncated: '最新输出'
+  activityLogTruncated: '最新输出',
+  activitySubagentSubtitle: '子代理',
+  activitySwarmSubtitle: '协作',
+  activitySubagentSteps: '{count} 步',
+  activitySubagentOneStep: '1 步',
+  activitySubagentModel: '模型 {model}',
+  activitySubagentWorking: '正在执行…',
+  activityPromptShowMore: '显示更多',
+  activityPromptCollapse: '收起',
+  activitySubagentEmpty: '暂无执行明细。',
+  activityStepReadOne: '已读取 1 个文件',
+  activityStepReadMany: '已读取 {count} 个文件',
+  activityStepEditOne: '已编辑 1 个文件',
+  activityStepEditMany: '已编辑 {count} 个文件',
+  activityStepSearchOne: '搜索了 1 次',
+  activityStepSearchMany: '搜索了 {count} 次',
+  activityStepExecOne: '运行了 1 条命令',
+  activityStepExecMany: '运行了 {count} 条命令',
+  activityStepOtherOne: '调用了 1 次工具',
+  activityStepOtherMany: '调用了 {count} 次工具',
+  activityListSep: '，'
 }
 
 export type Lang = 'en' | 'zh'

@@ -1,6 +1,6 @@
 import { ForkProvider } from './components/SessionForks'
 import { ScheduleContext } from './components/schedule-context'
-import { useCallback, useContext, useEffect, useRef, useState } from 'react'
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { UxStudyContext } from './ux-study-context'
 import { CommandMenu } from './components/CommandMenu'
 import type { AgyApi, CatalogSurface } from '../../shared/ipc-contract'
@@ -14,6 +14,7 @@ import { FilePreviewContext, type FileTarget } from './file-links'
 import { Composer } from './components/Composer'
 import { PlanBox } from './components/PlanBox'
 import { SessionRail } from './components/SessionRail'
+import { useActivitySnapshot } from './components/activity-state'
 import { Sidebar } from './components/Sidebar'
 import { DevButtons } from './components/DevPanels'
 import { WorkspaceTools } from './components/WorkspaceTools'
@@ -209,6 +210,11 @@ function Shell({ api, host }: { api: AgyApi; host: HostState }): React.JSX.Eleme
       openTab({ key: 'activity', kind: 'activity', resource: itemId })
     },
     [openTab]
+  )
+  const activitySnapshot = useActivitySnapshot(api, view?.sessionId ?? '', view?.running)
+  const runningSubagents = useMemo(
+    () => activitySnapshot.running.filter((item) => item.kind === 'subagent'),
+    [activitySnapshot.running]
   )
   const closeActivity = (): void => {
     closeTab('activity')
@@ -545,6 +551,8 @@ function Shell({ api, host }: { api: AgyApi; host: HostState }): React.JSX.Eleme
                         onRestart={() => void s.restart()}
                         restarting={s.restarting}
                         worktreeCleaned={worktreeCleaned}
+                        runningSubagents={runningSubagents}
+                        onOpenActivityItem={(item) => openActivity(item.id)}
                       />
                     </FilePreviewContext.Provider>
                     <div className="dock">
@@ -644,6 +652,7 @@ function Shell({ api, host }: { api: AgyApi; host: HostState }): React.JSX.Eleme
                     summary={summary}
                     onOpenDiff={openDiff}
                     onOpenActivity={openActivity}
+                    activitySnapshot={activitySnapshot}
                     pr={pr.state?.pr ?? null}
                     row={activeRow}
                   />

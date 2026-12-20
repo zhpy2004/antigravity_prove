@@ -1,3 +1,4 @@
+import type { ActivitySnapshot } from '../../../shared/activity'
 import type { AgyApi } from '../../../shared/ipc-contract'
 import type { ChangesSummary, PrInfo } from '../../../shared/git-types'
 import type { SessionSummary, SessionView } from '../../../shared/types'
@@ -17,6 +18,7 @@ export function SessionRail({
   summary = null,
   onOpenDiff = () => {},
   onOpenActivity = () => {},
+  activitySnapshot,
   pr = null,
   row
 }: {
@@ -25,6 +27,7 @@ export function SessionRail({
   summary?: ChangesSummary | null
   onOpenDiff?: (path?: string) => void
   onOpenActivity?: (itemId?: string) => void
+  activitySnapshot?: ActivitySnapshot
   /** The PR bound to the session's branch, shown at the bottom of the Changes card. */
   pr?: PrInfo | null
   /** The session's sidebar row (worktree annotation). */
@@ -38,6 +41,7 @@ export function SessionRail({
         sessionId={view.sessionId}
         api={api}
         running={view.running}
+        snapshot={activitySnapshot}
         onOpenOverview={() => onOpenActivity()}
         onOpenItem={(item) => onOpenActivity(item.id)}
       />

@@ -305,3 +305,173 @@
 .task-log-empty {
   color: var(--faint);
 }
+
+/* Subagent detail — Claude-style soft prompt + quiet model line + flat borderless stream */
+.sub-prompt {
+  position: relative;
+  padding: 12px 14px 10px;
+  border-radius: 12px;
+  background: var(--surface);
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--text);
+}
+.sub-prompt-text {
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.sub-prompt.clamped .sub-prompt-text {
+  max-height: 106px;
+  overflow: hidden;
+  -webkit-mask-image: linear-gradient(180deg, #000 58%, transparent 100%);
+  mask-image: linear-gradient(180deg, #000 58%, transparent 100%);
+}
+.sub-prompt-toggle {
+  border: 0;
+  background: none;
+  padding: 0;
+  font: inherit;
+  margin-top: 6px;
+  font-size: 12px;
+  color: var(--muted);
+  cursor: pointer;
+}
+.sub-prompt-toggle:hover {
+  color: var(--text);
+}
+.sub-prompt-toggle:focus-visible,
+.sub-disc-toggle:focus-visible,
+.live-subagent-row:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.sub-model {
+  font-size: 12px;
+  color: var(--faint);
+  padding: 0 2px;
+  margin-top: -4px;
+  font-variant-numeric: tabular-nums;
+}
+.sub-stream {
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--text);
+}
+.sub-stream p {
+  margin: 0;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.sub-disc {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.sub-disc-toggle {
+  border: 0;
+  background: none;
+  font: inherit;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 12.5px;
+  width: fit-content;
+  max-width: 100%;
+  text-align: left;
+  padding: 2px 4px;
+  margin-left: -4px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.sub-disc-toggle:hover {
+  color: var(--text);
+  background: var(--hover);
+}
+.sub-disc-toggle .delta {
+  color: var(--ok);
+  font-family: var(--mono);
+  font-size: 12px;
+}
+.sub-disc-toggle .chev {
+  transition: transform 0.14s ease;
+  color: var(--faint);
+}
+.sub-disc-toggle[aria-expanded='true'] .chev {
+  transform: rotate(90deg);
+}
+.sub-disc-body {
+  margin-left: 4px;
+  padding: 4px 0 4px 12px;
+  border-left: 1px solid var(--border);
+  color: var(--muted);
+  font-size: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-family: var(--mono);
+  word-break: break-word;
+}
+.sub-live-line {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--accent);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Chat live zone subagent rows */
+.live-subagent-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 6px 0;
+}
+.live-subagent-row {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  padding: 8px 12px;
+  border-radius: 10px;
+  border: 1px solid color-mix(in srgb, var(--accent) 28%, var(--border));
+  background: color-mix(in srgb, var(--accent) 9%, var(--surface));
+  color: var(--text);
+  font: inherit;
+  font-size: 12.5px;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background 0.12s,
+    border-color 0.12s;
+}
+.live-subagent-row:hover {
+  background: color-mix(in srgb, var(--accent) 14%, var(--surface));
+  border-color: color-mix(in srgb, var(--accent) 44%, var(--border));
+}
+.live-subagent-lbl {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 500;
+}
+.live-subagent-meta {
+  font-size: 11.5px;
+  color: var(--muted);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.live-subagent-open {
+  font-size: 11.5px;
+  color: var(--accent);
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
