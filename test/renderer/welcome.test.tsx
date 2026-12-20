@@ -101,6 +101,24 @@ test('without known options the welcome shows no mode/model pills', () => {
   expect(screen.queryByRole('button', { name: /^Model/ })).toBeNull()
 })
 
+test('a retired saved default model falls back to the live currentValue on Welcome', () => {
+  const withSecondDefault = OPTIONS.map(
+    (o: { id: string; options: { value: string; name: string }[] }) =>
+      o.id === 'model' ? { ...o, currentValue: o.options[1].value } : o
+  )
+  const modelOption = withSecondDefault.find((o: { id: string }) => o.id === 'model')
+  const liveDefault = modelOption.options[1]
+  render(
+    <Welcome
+      api={fakeApi()}
+      onCreated={vi.fn()}
+      configOptions={withSecondDefault}
+      defaults={{ model: 'retired-model' }}
+    />
+  )
+  expect(screen.getByRole('button', { name: /^Model/ })).toHaveTextContent(liveDefault.name)
+})
+
 /** A promise to resolve by hand, for holding agy's session/new open. */
 function held<T>(): { promise: Promise<T>; resolve(v: T): void; reject(e: Error): void } {
   let resolve!: (v: T) => void
@@ -152,4 +170,104 @@ test('when the session cannot start, the welcome comes back with the draft and t
   expect(await screen.findByRole('alert')).toHaveTextContent('agy is not signed in')
   expect(screen.queryByRole('log', { name: 'Starting the session' })).toBeNull()
   expect(screen.getByRole('textbox', { name: 'Message' })).toHaveValue('read the parser')
+})
+
+test('welcome hides More options when no unknown dimensions exist', () => {
+  render(<Welcome api={fakeApi()} onCreated={vi.fn()} configOptions={OPTIONS} />)
+  expect(screen.queryByRole('button', { name: /^More options/ })).toBeNull()
+})
+
+test('welcome groups unknown dimensions in More options, saves defaults, and applies all configs in deterministic order', async () => {
+  const api = fakeApi()
+  const calls: string[] = []
+  const extendedOptions = [
+    ...OPTIONS.map((o: { id: string; options: { value: string; name: string }[] }) =>
+      o.id === 'thought_level'
+        ? {
+            ...o,
+            options: [{ value: 'none', name: 'none' }, ...o.options, { value: 'max', name: 'max' }]
+          }
+        : o
+    ),
+    {
+      id: 'speed',
+      name: 'speed',
+      currentValue: 'standard',
+      options: [
+        { value: 'standard', name: 'standard' },
+        { value: 'fast', name: 'fast' }
+      ]
+    },
+    {
+      id: 'reasoning_budget',
+      name: 'reasoning_budget',
+      currentValue: 'auto',
+      options: [
+        { value: 'auto', name: 'auto' },
+        { value: '16k', name: '16k' }
+      ]
+    }
+  ]
+  api.newSession.mockImplementation(async () => {
+    calls.push('new')
+    return { sessionId: 'n-extra', configOptions: extendedOptions }
+  })
+  api.setConfig.mockImplementation(async (_id: string, k: string, v: string) => {
+    calls.push(`set ${k}=${v}`)
+  })
+  api.send.mockImplementation(async (_id: string, t: string) => {
+    calls.push(`send ${t}`)
+    return 'sent'
+  })
+  localStorage.setItem('welcome.lastFolder', 'C:\\proj')
+  const onDefaultsChange = vi.fn()
+  const defaults = {
+    speed: 'fast',
+    mode: 'plan',
+    removed_dim: 'gone',
+    reasoning_budget: '16k',
+    thought_level: 'max',
+    model: 'gemini-3.8-flash'
+  }
+  const { rerender } = render(
+    <Welcome
+      api={api}
+      onCreated={vi.fn()}
+      configOptions={extendedOptions}
+      defaults={defaults}
+      onDefaultsChange={onDefaultsChange}
+    />
+  )
+
+  const moreBtn = screen.getByRole('button', { name: /^More options/ })
+  expect(moreBtn).not.toHaveTextContent(/\d/)
+  expect(moreBtn).not.toHaveAttribute('data-tone', 'has-extra')
+  expect(screen.getByRole('button', { name: /^Model/ })).toHaveTextContent('max')
+
+  // Selecting an unknown option persists it via onDefaultsChange.
+  await userEvent.click(moreBtn)
+  await userEvent.click(screen.getByRole('menuitemradio', { name: /^standard/ }))
+  expect(onDefaultsChange).toHaveBeenCalledWith({ ...defaults, speed: 'standard' })
+
+  // Rerender with updated defaults still including reasoning_budget=16k and speed=fast to verify start order.
+  rerender(
+    <Welcome
+      api={api}
+      onCreated={vi.fn()}
+      configOptions={extendedOptions}
+      defaults={defaults}
+      onDefaultsChange={onDefaultsChange}
+    />
+  )
+  await userEvent.type(screen.getByRole('textbox', { name: 'Message' }), 'go{Enter}')
+  await waitFor(() => expect(calls).toContain('send go'))
+  expect(calls).toEqual([
+    'new',
+    'set model=gemini-3.8-flash',
+    'set thought_level=max',
+    'set mode=plan',
+    'set reasoning_budget=16k',
+    'set speed=fast',
+    'send go'
+  ])
 })

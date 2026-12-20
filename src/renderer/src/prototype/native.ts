@@ -65,7 +65,33 @@ export function saveLocal(key: string, value: unknown): void {
 }
 // Mirrors Electron nativeTheme for the bundled renderer stylesheet, preserving all media branches.
 const themeRules = new Map<CSSMediaRule, string>()
-export function theme(value: 'dark' | 'light' | 'system'): void {
+type Mode = 'dark' | 'light'
+let themeSource: Mode | 'system' = 'system'
+const schemes: MediaQueryList[] = []
+
+/** In Electron a set theme also decides what matchMedia reports; the app's scripts rely on it. */
+function scheme(mode: Mode, system: MediaQueryList): MediaQueryList {
+  const list = Object.defineProperties(new EventTarget(), {
+    media: { value: system.media },
+    matches: { get: () => (themeSource === 'system' ? system.matches : themeSource === mode) }
+  }) as MediaQueryList
+  system.addEventListener('change', () => {
+    if (themeSource === 'system') list.dispatchEvent(new Event('change'))
+  })
+  schemes.push(list)
+  return list
+}
+if (window.matchMedia) {
+  const native = window.matchMedia.bind(window)
+  const lists: Record<string, MediaQueryList> = {}
+  for (const mode of ['dark', 'light'] as const) {
+    const query = `(prefers-color-scheme: ${mode})`
+    lists[query] = scheme(mode, native(query))
+  }
+  window.matchMedia = (query) => lists[query] ?? native(query)
+}
+
+export function theme(value: Mode | 'system'): void {
   for (const sheet of document.styleSheets) {
     for (const rule of sheet.cssRules) {
       if (!(rule instanceof CSSMediaRule)) continue
@@ -80,6 +106,9 @@ export function theme(value: 'dark' | 'light' | 'system'): void {
             )
     }
   }
+  const before = schemes.map((s) => s.matches)
+  themeSource = value
+  schemes.forEach((s, i) => s.matches !== before[i] && s.dispatchEvent(new Event('change')))
 }
 export function sampleImage(title: string): string {
   const canvas = document.createElement('canvas')

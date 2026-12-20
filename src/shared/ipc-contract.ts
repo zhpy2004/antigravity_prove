@@ -26,16 +26,27 @@ import type {
 import type { PluginInfo, SessionFeatureInfo } from './plugin-api'
 import type {
   AgentInfo,
+  AgyUpgradeInfo,
+  AgyVersionNotice,
   AskAnswers,
   Attachment,
   ConfigOption,
   ManagerEvent,
   QueueOp,
   QueuedPrompt,
+  RuntimeCatalog,
   SessionInit,
   ForkResult,
   SessionSummary
 } from './types'
+
+export type CatalogSurface = 'welcome' | 'settings' | 'session'
+
+export interface RefreshCatalogResult {
+  catalog: RuntimeCatalog | null
+  usage: AgyCliResult
+  ok: boolean
+}
 
 export const IPC = { invoke: 'agy:invoke', event: 'agy:event', host: 'agy:host' } as const
 
@@ -44,6 +55,12 @@ export type HostBroadcast =
   | { type: 'settings'; settings: AppSettings }
   | { type: 'cli'; result: AgyCliResult }
   | { type: 'agent'; info: AgentInfo | null; loggedOut: boolean }
+  /** Updated shared Runtime Catalog (options, tier, commands, fetchedAt). */
+  | { type: 'catalog'; catalog: RuntimeCatalog }
+  /** Confirmed agy Core upgrade waiting for manual reload while sessions are open/active. */
+  | { type: 'upgrade'; upgrade: AgyUpgradeInfo | null }
+  /** One-time notice for a previously unseen strictly newer agy Core version. */
+  | { type: 'version-notice'; notice: AgyVersionNotice | null }
   /** A system notification was clicked: bring that session to front. */
   | { type: 'activate'; sessionId: string }
   /** Google login in its own window: waiting, then done / failed (window closed) / timeout. */
@@ -122,6 +139,11 @@ export type AgyMethod =
   | 'openExternal'
   | 'authSelected'
   | 'appInfo'
+  | 'runtimeCatalog'
+  | 'refreshRuntimeCatalog'
+  | 'setCatalogSurface'
+  | 'agyUpgradeState'
+  | 'acknowledgeAgyVersion'
   | 'saveAttachment'
   | 'pickFiles'
   | 'searchFiles'
@@ -187,6 +209,11 @@ const METHODS: ReadonlySet<string> = new Set<AgyMethod>([
   'openExternal',
   'authSelected',
   'appInfo',
+  'runtimeCatalog',
+  'refreshRuntimeCatalog',
+  'setCatalogSurface',
+  'agyUpgradeState',
+  'acknowledgeAgyVersion',
   'saveAttachment',
   'pickFiles',
   'searchFiles',
@@ -275,6 +302,15 @@ export interface AgyApi {
   /** agy's configured login method id (from its settings.json), or null. */
   authSelected(): Promise<string | null>
   appInfo(): Promise<{ appVersion: string; agyPath: string }>
+  runtimeCatalog(): Promise<RuntimeCatalog | null>
+  /** Forces both a fresh ACP Runtime Catalog probe and a forced /usage CLI refresh. */
+  refreshRuntimeCatalog(): Promise<RefreshCatalogResult>
+  setCatalogSurface(surface: CatalogSurface): Promise<void>
+  agyUpgradeState(): Promise<{
+    upgrade: AgyUpgradeInfo | null
+    versionNotice: AgyVersionNotice | null
+  }>
+  acknowledgeAgyVersion(version: string): Promise<void>
   /** Stores pasted bytes (base64) as a file for a message attachment. */
   saveAttachment(name: string, mimeType: string, base64: string): Promise<Attachment>
   /** Native multi-file picker; [] when cancelled. */

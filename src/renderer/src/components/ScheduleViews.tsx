@@ -1,6 +1,12 @@
 import { ScheduleContext } from './schedule-context'
-import { useContext, useId, useLayoutEffect, useRef, type ReactNode } from 'react'
-import type { Schedule, ScheduleInput, WorkState } from '../../../shared/work'
+import { useContext, useId, useLayoutEffect, useRef, type ReactNode, type RefObject } from 'react'
+import {
+  WORK_MODEL_UNAVAILABLE,
+  parseUnavailableModelError,
+  type Schedule,
+  type ScheduleInput,
+  type WorkState
+} from '../../../shared/work'
 import type { ConfigOption, SessionSummary } from '../../../shared/types'
 import type { Run } from './WorkPanel'
 import { Icon } from './Icon'
@@ -28,6 +34,8 @@ type ListProps = {
   begin(row?: Schedule): void
   onActivate(id: string): void
   run: Run
+  isModelUnavailable(model?: string): boolean
+  reselectModel(row: Schedule): void
 }
 
 // The extra glyphs follow Icon's 24-unit stroke grid.
@@ -89,8 +97,11 @@ function History({
   row,
   zh,
   state,
-  onActivate
-}: Pick<ListProps, 'zh' | 'state' | 'onActivate'> & { row: Schedule }): React.JSX.Element | null {
+  onActivate,
+  reselectModel
+}: Pick<ListProps, 'zh' | 'state' | 'onActivate' | 'reselectModel'> & {
+  row: Schedule
+}): React.JSX.Element | null {
   const context = useContext(ScheduleContext)
   const saved = (id: string): SessionSummary | undefined =>
     context?.rows.find((r) => r.sessionId === id && !r.archivedAt && r.worktree !== 'removed')
@@ -111,28 +122,60 @@ function History({
         <span>{row.history.length}</span>
         <Icon name="chevronDown" className="sc-caret" size={15} />
       </summary>
-      {row.history.map(({ time, session, status }, index) => (
-        <div className="sc-event" key={session ?? index}>
-          <span className="sc-result" data-state={status}>
-            {zh ? (statuses[status] ?? status) : status}
-          </span>
-          <time dateTime={new Date(time).toISOString()}>{dateLabel(time, zh)}</time>
-          {session && (state.sessions.some((s) => s.id === session) || saved(session)) && (
-            <button
-              type="button"
-              className="sc-link"
-              onClick={() => {
-                const row = saved(session)
-                if (row && context) context.select(row)
-                else onActivate(session)
-              }}
-            >
-              {zh ? '查看会话' : 'View session'}
-              <Icon name="external" size={14} />
-            </button>
-          )}
-        </div>
-      ))}
+      {row.history.map((r, index) => {
+        const missingModel =
+          r.error === WORK_MODEL_UNAVAILABLE
+            ? (r.model ?? row.model ?? '')
+            : parseUnavailableModelError(r.error)
+        if (missingModel !== null)
+          return (
+            <div className="sched-history-row failed" key={r.session ?? index}>
+              <Icon name="alert" size={14} />
+              <div className="sched-history-body">
+                <div className="sched-history-title">
+                  <strong>{zh ? '运行已中止：模型不可用' : 'Aborted: model unavailable'}</strong>
+                  <span className="sched-history-time">{dateLabel(r.time, zh)}</span>
+                </div>
+                <div className="sched-history-err">
+                  {zh
+                    ? `指定模型 ${missingModel} 已下线或更名，未消耗配额，请重新选择可用模型。`
+                    : `Configured model ${missingModel} was retired or renamed (zero quota spent). Please select an available model.`}
+                </div>
+                <div className="sched-history-code">
+                  {missingModel
+                    ? `${WORK_MODEL_UNAVAILABLE}: ${missingModel}`
+                    : WORK_MODEL_UNAVAILABLE}
+                </div>
+              </div>
+              <button type="button" onClick={() => reselectModel(row)}>
+                {zh ? '重选模型' : 'Reselect model'}
+              </button>
+            </div>
+          )
+        const { time, session, status } = r
+        return (
+          <div className="sc-event" key={session ?? index}>
+            <span className="sc-result" data-state={status}>
+              {zh ? (statuses[status] ?? status) : status}
+            </span>
+            <time dateTime={new Date(time).toISOString()}>{dateLabel(time, zh)}</time>
+            {session && (state.sessions.some((s) => s.id === session) || saved(session)) && (
+              <button
+                type="button"
+                className="sc-link"
+                onClick={() => {
+                  const found = saved(session)
+                  if (found && context) context.select(found)
+                  else onActivate(session)
+                }}
+              >
+                {zh ? '查看会话' : 'View session'}
+                <Icon name="external" size={14} />
+              </button>
+            )}
+          </div>
+        )
+      })}
     </details>
   )
 }
@@ -144,7 +187,9 @@ function Task({
   begin,
   run,
   state,
-  onActivate
+  onActivate,
+  isModelUnavailable,
+  reselectModel
 }: ListProps & { row: Schedule }): React.JSX.Element {
   const heading = useId()
   const running = row.history.some((h) => h.status === 'running' || h.status === 'starting')
@@ -160,6 +205,12 @@ function Task({
             <span className="sc-status" data-on={row.enabled}>
               {row.enabled ? (zh ? '已启用' : 'Enabled') : zh ? '已暂停' : 'Paused'}
             </span>
+            {isModelUnavailable(row.model) && (
+              <span className="sched-tag bad">
+                <Icon name="alert" size={12} />
+                <span>{zh ? '模型不可用' : 'Model unavailable'}</span>
+              </span>
+            )}
           </div>
           <p className="sc-prompt">{row.prompt}</p>
         </div>
@@ -217,7 +268,7 @@ function Task({
           <Icon name="trash" size={16} />
         </button>
       </div>
-      <History {...{ row, zh, state, onActivate }} />
+      <History {...{ row, zh, state, onActivate, reselectModel }} />
     </section>
   )
 }
@@ -282,6 +333,8 @@ type EditorProps = {
   mounts: string[]
   expanded: boolean
   expand(value: boolean): void
+  invalidModel: boolean
+  modelSelectRef: RefObject<HTMLSelectElement | null>
   cancel(): void
   submit(): Promise<void>
 }
@@ -470,9 +523,12 @@ function Extensions({
   mounts,
   models,
   expanded,
-  expand
+  expand,
+  invalidModel,
+  modelSelectRef
 }: EditorProps): React.JSX.Element {
   const modes = zh ? ['默认', '计划', '自动接受编辑'] : ['Default', 'Plan', 'Accept edits']
+  const errorId = useId()
   return (
     <details
       className="sc-options"
@@ -489,18 +545,56 @@ function Extensions({
         <Icon name="chevronDown" size={16} className="sc-caret" />
       </summary>
       <div className="sc-options-body">
-        <Select
-          name={zh ? '模型' : 'Model'}
-          value={form.model ?? ''}
-          choose={(model) => change({ model: model || undefined })}
-        >
-          <option value="">{zh ? '默认模型' : 'Default model'}</option>
-          {models.map((m) => (
-            <option key={m.value} value={m.value}>
-              {m.name}
-            </option>
-          ))}
-        </Select>
+        <label className={`sc-field sched-model-field${invalidModel ? ' invalid' : ''}`}>
+          <span className="sched-label-row">
+            <span>{zh ? '模型' : 'Model'}</span>
+            {invalidModel ? (
+              <span className="sched-tag bad">
+                <Icon name="alert" size={12} />
+                <span>{zh ? '已下线' : 'Retired'}</span>
+              </span>
+            ) : form.model && models.length > 0 ? (
+              <span className="sched-tag ok">
+                <Icon name="check" size={12} />
+                <span>{zh ? '可用' : 'Available'}</span>
+              </span>
+            ) : null}
+          </span>
+          <span className="sc-select">
+            <select
+              ref={modelSelectRef}
+              value={form.model ?? ''}
+              aria-invalid={invalidModel}
+              aria-describedby={invalidModel ? errorId : undefined}
+              onChange={(e) => change({ model: e.target.value || undefined })}
+            >
+              <option value="">{zh ? '默认模型' : 'Default model'}</option>
+              {invalidModel && form.model && (
+                <option value={form.model}>
+                  {form.model}
+                  {zh ? '（已不可用）' : ' (unavailable)'}
+                </option>
+              )}
+              {models.map((m) => (
+                <option key={m.value} value={m.value}>
+                  {m.name}
+                </option>
+              ))}
+            </select>
+            <Icon name="chevronDown" size={15} />
+          </span>
+        </label>
+        {invalidModel && form.model && (
+          <div className="sched-field-error" id={errorId} role="alert">
+            <Icon name="alert" size={14} />
+            <span>
+              <strong>{form.model}</strong>{' '}
+              {zh
+                ? '已不在当前 agy 核心提供的模型列表中。定时任务不会静默切换模型，请重新选择一个可用模型（或选“默认”）后再运行。'
+                : 'is no longer offered by agy Core. Scheduled tasks never switch models silently — reselect a live model (or Default) before running.'}
+            </span>
+          </div>
+        )}
         <Select
           name={zh ? '权限' : 'Permissions'}
           value={form.mode}
@@ -587,6 +681,12 @@ export function ScheduleEditor(props: EditorProps): React.JSX.Element {
               ? 'Edit scheduled task'
               : 'New scheduled task'}
         </h3>
+        {props.invalidModel && (
+          <span className="sched-tag bad">
+            <Icon name="alert" size={13} />
+            <span>{zh ? '模型不可用' : 'Model unavailable'}</span>
+          </span>
+        )}
       </header>
       <label className="sc-field">
         {zh ? '任务名称' : 'Name'}

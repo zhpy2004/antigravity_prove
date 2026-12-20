@@ -434,3 +434,106 @@
 .tools-content .dev-popup button {
   justify-content: flex-start;
 }
+.work-panel .sched-head,
+.work-panel .sched-row-head,
+.work-panel .sched-label-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.work-panel .sched-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.work-panel .sched-tag.bad {
+  color: var(--danger);
+}
+.work-panel .sched-tag.ok {
+  color: var(--ok);
+}
+.work-panel .sched-model-field.invalid select {
+  border-color: var(--danger);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--danger) 40%, transparent);
+  background: color-mix(in srgb, var(--danger) 7%, var(--surface));
+}
+.work-panel .sched-field-error {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  margin: 6px 0 10px;
+  padding: 7px 9px;
+  border-radius: 8px;
+  border: 1px solid color-mix(in srgb, var(--danger) 48%, transparent);
+  background: color-mix(in srgb, var(--danger) 10%, var(--surface));
+  color: var(--text);
+  font-size: 12px;
+  line-height: 1.45;
+}
+.work-panel .sched-field-error > .icon {
+  color: var(--danger);
+  margin-top: 2px;
+  flex: none;
+}
+.work-panel .sched-field-error strong {
+  color: var(--danger);
+}
+.work-panel .sched-history-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 6px 0;
+  padding: 8px 9px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  font-size: 12.5px;
+}
+.work-panel .sched-history-row.failed {
+  border-color: color-mix(in srgb, var(--danger) 46%, transparent);
+  background: color-mix(in srgb, var(--danger) 9%, var(--surface));
+}
+.work-panel .sched-history-row.failed > .icon {
+  color: var(--danger);
+  margin-top: 2px;
+  flex: none;
+}
+.work-panel .sched-history-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.work-panel .sched-history-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px;
+}
+.work-panel .sched-history-time {
+  font-size: 11.5px;
+  color: var(--muted);
+  font-family: var(--mono);
+}
+.work-panel .sched-history-err {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.45;
+}
+.work-panel .sched-history-code {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--danger);
+}
+@media (forced-colors: active) {
+  .work-panel .sched-model-field.invalid select,
+  .work-panel .sched-field-error,
+  .work-panel .sched-history-row.failed {
+    border: 1px solid CanvasText;
+  }
+}

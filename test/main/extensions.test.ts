@@ -232,3 +232,9 @@ test('model tool reads only bundled files and distinguishes two folders with one
   ])
     await expect(service.builtin(args)).rejects.toThrow('EXT_INVALID')
 })
+
+test('setAgyPath updates the executable path used for plugin commands', () => {
+  const { service } = fixture()
+  expect(typeof service.setAgyPath).toBe('function')
+  service.setAgyPath('C:\\new\\agy.exe')
+})

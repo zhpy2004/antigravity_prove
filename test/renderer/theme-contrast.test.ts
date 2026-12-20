@@ -140,6 +140,40 @@ describe('theme tokens', () => {
   })
 })
 
+const themes = readFileSync(resolve(process.cwd(), 'src/renderer/src/design/themes.css'), 'utf8')
+
+/** Every declaration block for `html[data-visual='on'][data-look=<look>]` itself, in file order. */
+function lookTokens(look: string): Tokens[] {
+  const rule = new RegExp(`html\\[data-visual='on'\\]\\[data-look='${look}'\\] \\{([^}]*)\\}`, 'g')
+  return [...themes.matchAll(rule)].map((m) => parseDecls(m[1]))
+}
+
+describe('Dawn and the Minimal themes', () => {
+  const [dawnOnly] = lookTokens('sky')
+  const [plainDark, plainLightOnly] = lookTokens('plain')
+  // The brightest and darkest places text sits on: for Dawn, the sky itself as well as panels.
+  const cases: [name: string, tokens: Tokens, surfaces: string[]][] = [
+    ['Dawn', dawnOnly, ['#b6cbfd', '#e4d8f4', '#ffc99a', dawnOnly['--night-panel']]],
+    ['Minimal dark', plainDark, ['--sidebar', '--bg', '--panel-solid', '--surface-2']],
+    [
+      'Minimal light',
+      { ...plainDark, ...plainLightOnly },
+      ['--sidebar', '--bg', '--panel-solid', '--surface-2']
+    ]
+  ]
+  test.each(cases)('%s keeps text, muted and faint text readable', (_name, tokens, surfaces) => {
+    for (const surface of surfaces) {
+      const t = { ...tokens, surface: surface.startsWith('--') ? tokens[surface] : surface }
+      for (const fg of ['--text', '--muted', '--faint'])
+        expect(contrast(fg, 'surface', t), `${fg} on ${surface}`).toBeGreaterThanOrEqual(4.5)
+      for (const fg of ['--ok', '--danger', '--warn', '--accent'])
+        expect(contrast(fg, 'surface', t), `${fg} on ${surface}`).toBeGreaterThanOrEqual(3)
+    }
+    const button = { ...tokens, white: '#ffffff' }
+    expect(contrast('white', '--accent-strong', button)).toBeGreaterThanOrEqual(4.5)
+  })
+})
+
 describe('no stale styling', () => {
   test('no leftover warm palette or stray fallbacks', () => {
     for (const s of ['#d97757', '217, 119, 87', '#262624', '#30302e', '#1f1e1d', '#3b82f6'])

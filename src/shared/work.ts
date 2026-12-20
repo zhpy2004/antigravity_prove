@@ -1,3 +1,29 @@
+export const WORK_MODEL_UNAVAILABLE = 'WORK_MODEL_UNAVAILABLE'
+export function formatUnavailableModelError(model: string): string {
+  return `${WORK_MODEL_UNAVAILABLE}:${model}`
+}
+export function parseUnavailableModelError(error: unknown): string | null {
+  if (
+    error &&
+    typeof error === 'object' &&
+    'code' in error &&
+    error.code === WORK_MODEL_UNAVAILABLE &&
+    'model' in error &&
+    typeof error.model === 'string' &&
+    error.model.trim()
+  )
+    return error.model.trim()
+  const message = error instanceof Error ? error.message : String(error)
+  const match = message.match(/WORK_MODEL_UNAVAILABLE:\s*([^\r\n]+)/)
+  return match?.[1].trim() || null
+}
+export interface ScheduleHistoryEntry {
+  time: number
+  session?: string
+  status: string
+  error?: string
+  model?: string
+}
 export interface ScheduleInput {
   name: string
   prompt: string
@@ -17,7 +43,7 @@ export interface Schedule extends ScheduleInput {
   cwd: string
   parent: string
   next?: number
-  history: { time: number; session?: string; status: string }[]
+  history: ScheduleHistoryEntry[]
 }
 export interface Finding {
   file: string

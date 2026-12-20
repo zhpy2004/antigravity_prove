@@ -38,6 +38,14 @@
     grid-column: 1 / -1;
     margin-bottom: 20px;
   }
+  [data-layout='on'] .ov-head:has(+ .catalog-status-bar) {
+    margin-bottom: 10px;
+  }
+  [data-layout='on'] .catalog-status-bar {
+    grid-column: 1 / -1;
+    margin: 0 0 18px;
+    align-self: start;
+  }
   [data-layout='on'] .ov-foot {
     grid-template-columns: 1fr;
     align-content: start;

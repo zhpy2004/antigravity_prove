@@ -14,3 +14,10 @@ dist/
 *.pem
 *.key
 private-plugins/
+
+# Working notes stay on your own machine; only these docs are published.
+/CLAUDE.md
+/docs/*
+!/docs/plugins.md
+!/docs/images/
+!/docs/adr/

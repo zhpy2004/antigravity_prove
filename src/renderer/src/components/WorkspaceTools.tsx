@@ -1,5 +1,5 @@
 import { useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import type { SessionView } from '../../../shared/types'
+import type { ConfigOption, SessionView } from '../../../shared/types'
 import type { ShellName } from '../../../shared/dev-workspace'
 import { FilePreviewContext } from '../file-links'
 import { useWorkspace } from './use-workspace'
@@ -39,12 +39,14 @@ const tabIcons: Record<Pane, IconName> = {
 export function WorkspaceTools({
   dock: d,
   view,
+  catalogOptions,
   onDiff,
   onActivate,
   children
 }: {
   dock: Dock
   view: SessionView
+  catalogOptions?: ConfigOption[]
   onDiff: (path?: string) => void
   onActivate: (id: string) => void
   children: ReactNode
@@ -412,6 +414,7 @@ export function WorkspaceTools({
               key={active.kind}
               dock={d}
               view={view}
+              catalogOptions={catalogOptions}
               kind={active.kind}
               dev={state}
               act={act}

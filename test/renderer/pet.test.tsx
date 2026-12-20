@@ -189,6 +189,8 @@ describe('settings', () => {
         ...DEFAULT_SETTINGS,
         appearance: { ...DEFAULT_SETTINGS.appearance, ...appearance }
       },
+      catalogRefresh: { state: 'idle' },
+      refreshCatalog: vi.fn(async () => ({ catalog: null, usage: {} as never, ok: true })),
       updateSettings: vi.fn(async () => {})
     }) as never
   test('picking a coat saves it', async () => {
@@ -209,6 +211,8 @@ describe('tray setting', () => {
   test('the checkbox shows the setting and saves a change', async () => {
     const h = {
       settings: { ...DEFAULT_SETTINGS, closeToTray: true },
+      catalogRefresh: { state: 'idle' },
+      refreshCatalog: vi.fn(async () => ({ catalog: null, usage: {} as never, ok: true })),
       updateSettings: vi.fn(async () => {})
     } as never
     render(<GeneralSection host={h} api={fakeApi()} configOptions={[]} />)

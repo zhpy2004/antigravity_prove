@@ -1,18 +1,21 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { ScheduleEditor, ScheduleList } from './ScheduleViews'
 import { ConfirmDialog } from './ConfirmDialog'
 import { newDraft, upcoming, type ScheduleDraft } from './schedule-fields'
 import type { Schedule, ScheduleInput, WorkState } from '../../../shared/work'
-import type { SessionView } from '../../../shared/types'
+import type { ConfigOption, SessionView } from '../../../shared/types'
 import type { Dock } from './dev-dock'
 import type { Run } from './WorkPanel'
+
 function localTime(time: number): string {
   const date = new Date(time)
   return new Date(time - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16)
 }
+
 export function SchedulesPanel({
   dock,
   view,
+  catalogOptions,
   state,
   run,
   busy,
@@ -21,6 +24,7 @@ export function SchedulesPanel({
 }: {
   dock: Dock
   view: SessionView
+  catalogOptions?: ConfigOption[]
   state: WorkState
   run: Run
   busy: boolean
@@ -29,7 +33,25 @@ export function SchedulesPanel({
 }): React.JSX.Element {
   const [mounts, setMounts] = useState<string[]>([])
   const [skills, setSkills] = useState<string[]>([])
-  const models = view.configOptions.find((o) => o.id === 'model')?.options ?? []
+  const [focusTick, setFocusTick] = useState(0)
+  const modelSelectRef = useRef<HTMLSelectElement>(null)
+  const focusPending = useRef(false)
+  const catalogModels = catalogOptions?.find((o) => o.id === 'model')?.options
+  const models =
+    catalogModels && catalogModels.length > 0
+      ? catalogModels
+      : (view.configOptions.find((o) => o.id === 'model')?.options ?? [])
+  const isModelUnavailable = (model?: string): boolean =>
+    !!model && models.length > 0 && !models.some((m) => m.value === model)
+  const { scheduleDraft: draft, scheduleRequest: replace } = dock.layout
+  const invalidModel = isModelUnavailable(draft?.form.model)
+
+  useEffect(() => {
+    if (!draft || !focusPending.current) return
+    focusPending.current = false
+    modelSelectRef.current?.focus()
+  }, [draft, focusTick])
+
   const { api, id } = dock
   useEffect(() => {
     void api
@@ -44,9 +66,22 @@ export function SchedulesPanel({
       .catch(() => {})
   }, [api, id])
 
-  const { scheduleDraft: draft, scheduleRequest: replace } = dock.layout
-  const begin = (row?: Schedule): void => dock.patch({ scheduleDraft: newDraft(row) })
-  if (!draft) return <ScheduleList {...{ zh, state, busy, begin, run, onActivate }} />
+  const begin = (row?: Schedule): void =>
+    dock.patch({
+      scheduleDraft: { ...newDraft(row), expanded: isModelUnavailable(row?.model) }
+    })
+  const reselectModel = (row: Schedule): void => {
+    dock.patch({ scheduleDraft: { ...newDraft(row), expanded: true } })
+    focusPending.current = true
+    setFocusTick((n) => n + 1)
+  }
+
+  if (!draft)
+    return (
+      <ScheduleList
+        {...{ zh, state, busy, begin, run, onActivate, isModelUnavailable, reselectModel }}
+      />
+    )
   const { form, key, instance, freq, time, day, expanded } = draft
   // Keep drafts in this session's dock, including while switching tabs or conversations.
   const update = (patch: Partial<ScheduleDraft>): void =>
@@ -100,9 +135,11 @@ export function SchedulesPanel({
           skills,
           mounts,
           submit,
-          expanded,
+          invalidModel,
+          modelSelectRef,
           cancel
         }}
+        expanded={expanded || invalidModel}
         choose={(freq) => update({ freq })}
         setTime={(time) => update({ time })}
         setDay={(day) => update({ day })}

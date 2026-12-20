@@ -1,7 +1,12 @@
 import { retryFileOp } from './file-retry'
 import { readFileSync, writeFileSync, renameSync, existsSync, realpathSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
-import type { Schedule, ScheduleInput } from '../shared/work'
+import {
+  WORK_MODEL_UNAVAILABLE,
+  parseUnavailableModelError,
+  type Schedule,
+  type ScheduleInput
+} from '../shared/work'
 import { nextTime, validateSchedule } from '../shared/schedule-rules'
 export { nextTime, validateSchedule } from '../shared/schedule-rules'
 
@@ -133,6 +138,11 @@ export class Schedules {
       if (!entry.session) started(session)
     } catch (e) {
       entry.status = 'failed'
+      const unavailableModel = parseUnavailableModelError(e)
+      if (unavailableModel) {
+        entry.error = WORK_MODEL_UNAVAILABLE
+        entry.model = unavailableModel
+      }
       throw e
     } finally {
       this.busy.delete(row.id)

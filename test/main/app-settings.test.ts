@@ -16,7 +16,7 @@ test('a missing file gives the defaults', () => {
     diff: { layout: 'unified', hideWhitespace: false, wordHighlight: true, paneWidth: 560 },
     git: { branchPrefix: 'agy', worktreeRoot: null, worktreeByRepo: {} },
     closeToTray: true,
-    appearance: { starfield: true, pet: true, petCoat: 'purple' },
+    appearance: { look: 'sky', pet: true, petCoat: 'purple' },
     plugins: {}
   })
 })
@@ -63,19 +63,27 @@ test('closeToTray defaults on, falls back when not a boolean, and can be switche
 
 test('appearance defaults, falls back per field and merges shallowly', () => {
   expect(normalizeSettings({}).appearance).toEqual({
-    starfield: true,
+    look: 'sky',
     pet: true,
     petCoat: 'purple'
   })
   expect(normalizeSettings({ appearance: { petCoat: 'black' } }).appearance.petCoat).toBe('black')
   expect(normalizeSettings({ appearance: { petCoat: 'orange' } }).appearance.petCoat).toBe('purple')
-  expect(normalizeSettings({ appearance: { starfield: 'x' } }).appearance).toEqual({
-    starfield: true,
+  expect(normalizeSettings({ appearance: { look: 'x' } }).appearance).toEqual({
+    look: 'sky',
     pet: true,
     petCoat: 'purple'
   })
-  const merged = mergeSettings(DEFAULT_SETTINGS, { appearance: { starfield: false } })
-  expect(merged.appearance).toEqual({ starfield: false, pet: true, petCoat: 'purple' })
+  const merged = mergeSettings(DEFAULT_SETTINGS, { appearance: { look: 'plain' } })
+  expect(merged.appearance).toEqual({ look: 'plain', pet: true, petCoat: 'purple' })
+})
+
+test('a starfield switched off before styles existed becomes the plain style', () => {
+  expect(normalizeSettings({ appearance: { starfield: false } }).appearance.look).toBe('plain')
+  expect(normalizeSettings({ appearance: { starfield: true } }).appearance.look).toBe('sky')
+  expect(normalizeSettings({ appearance: { starfield: false, look: 'sky' } }).appearance.look).toBe(
+    'sky'
+  )
 })
 
 test('patch merges nested groups field by field and survives a reopen', () => {
@@ -147,4 +155,126 @@ test('git settings: defaults, validation and nested merge', () => {
   expect(a.get().git.branchPrefix).toBe('feat')
   a.patch({ git: { worktreeRoot: 'D:\\wt' } as never })
   expect(new AppSettingsStore(f).get().git.worktreeRoot).toBe('D:\\wt')
+})
+
+test('lastCatalog is optional, normalized, and survives reopen without changing DEFAULT_SETTINGS', () => {
+  expect('lastCatalog' in DEFAULT_SETTINGS).toBe(false)
+  expect(
+    normalizeSettings({ lastCatalog: { configOptions: 'bad', fetchedAt: 1 } }).lastCatalog
+  ).toBeUndefined()
+  expect(
+    normalizeSettings({ lastCatalog: { configOptions: [], fetchedAt: 'nope' } }).lastCatalog
+  ).toBeUndefined()
+
+  const f = file()
+  const a = new AppSettingsStore(f)
+  const catalog = {
+    configOptions: [
+      {
+        id: 'model',
+        name: 'Model',
+        currentValue: 'gemini-3.8-flash',
+        options: [{ value: 'gemini-3.8-flash', name: 'Gemini 3.8 Flash', description: 'Fast' }]
+      },
+      { id: 'bad', name: 123, currentValue: 'x', options: [] }
+    ],
+    tier: { name: 'Pro', id: 'g1-pro' },
+    commands: [{ name: 'compact', description: 'Compact' }, { name: 1 }],
+    fetchedAt: 1700000000000
+  }
+  a.patch({ lastCatalog: catalog as never })
+  expect(new AppSettingsStore(f).get().lastCatalog).toEqual({
+    configOptions: [
+      {
+        id: 'model',
+        name: 'Model',
+        currentValue: 'gemini-3.8-flash',
+        options: [{ value: 'gemini-3.8-flash', name: 'Gemini 3.8 Flash', description: 'Fast' }]
+      }
+    ],
+    tier: { name: 'Pro', id: 'g1-pro' },
+    commands: [{ name: 'compact', description: 'Compact' }],
+    fetchedAt: 1700000000000
+  })
+})
+
+test('newSession accepts arbitrary non-empty string keys, sanitizes invalid entries, and stays backward-compatible', () => {
+  const f = file()
+  writeFileSync(
+    f,
+    JSON.stringify({
+      version: 1,
+      settings: {
+        newSession: {
+          model: 'gemini-4-hydrogen',
+          speed: 'fast',
+          reasoning_budget: '16k',
+          '': 'ignored',
+          '   ': 'ignored',
+          empty: '',
+          blank: '   ',
+          num: 42,
+          obj: { a: 1 }
+        }
+      }
+    }),
+    'utf8'
+  )
+  const store = new AppSettingsStore(f)
+  expect(store.get().newSession).toEqual({
+    model: 'gemini-4-hydrogen',
+    speed: 'fast',
+    reasoning_budget: '16k'
+  })
+
+  // Prototype-polluting keys and non-objects are ignored.
+  const protoRaw = JSON.parse(
+    '{"newSession":{"__proto__":"bad","constructor":"bad","prototype":"bad","mode":"plan"," speed ":"fast"}}'
+  )
+  expect(normalizeSettings(protoRaw).newSession).toEqual({ mode: 'plan', speed: 'fast' })
+  expect(normalizeSettings({ newSession: ['a', 'b'] }).newSession).toEqual({})
+
+  // Patching merges extra keys alongside known keys, and empty value clears a key.
+  store.patch({ newSession: { thought_level: 'max', speed: 'standard' } })
+  expect(new AppSettingsStore(f).get().newSession).toEqual({
+    model: 'gemini-4-hydrogen',
+    thought_level: 'max',
+    speed: 'standard',
+    reasoning_budget: '16k'
+  })
+  store.patch({ newSession: { reasoning_budget: '' } })
+  expect(new AppSettingsStore(f).get().newSession).toEqual({
+    model: 'gemini-4-hydrogen',
+    thought_level: 'max',
+    speed: 'standard'
+  })
+
+  // Older 3-key settings files continue to load cleanly.
+  const oldFile = file()
+  writeFileSync(
+    oldFile,
+    JSON.stringify({
+      version: 1,
+      settings: { newSession: { model: 'm1', thought_level: 'high', mode: 'auto' } }
+    }),
+    'utf8'
+  )
+  expect(new AppSettingsStore(oldFile).get().newSession).toEqual({
+    model: 'm1',
+    thought_level: 'high',
+    mode: 'auto'
+  })
+})
+
+test('lastSeenAgyVersion is optional, normalized, and survives reopen without changing DEFAULT_SETTINGS', () => {
+  expect('lastSeenAgyVersion' in DEFAULT_SETTINGS).toBe(false)
+  expect(normalizeSettings({ lastSeenAgyVersion: '' }).lastSeenAgyVersion).toBeUndefined()
+  expect(normalizeSettings({ lastSeenAgyVersion: '   ' }).lastSeenAgyVersion).toBeUndefined()
+  expect(normalizeSettings({ lastSeenAgyVersion: 123 }).lastSeenAgyVersion).toBeUndefined()
+  expect(normalizeSettings({ lastSeenAgyVersion: ' 1.6.1 ' }).lastSeenAgyVersion).toBe('1.6.1')
+
+  const f = file()
+  const a = new AppSettingsStore(f)
+  a.patch({ lastSeenAgyVersion: '1.6.1' })
+  expect(new AppSettingsStore(f).get().lastSeenAgyVersion).toBe('1.6.1')
 })
