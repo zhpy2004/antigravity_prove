@@ -15,3 +15,15 @@ _Avoid_: model list (when referring to all selectable options), static config
 **Core Alignment**:
 Planned or urgent engineering updates to Antigravity Desktop that adapt to new capabilities, protocol changes, or UI refinements in a newer **agy Core**—distinct from automatic pickup of **Runtime Catalog** changes.
 _Avoid_: 对齐更新 (when ambiguous between catalog refresh and code updates), version sync
+
+**Background Task**:
+A long-running shell command, daemon, or desktop-managed run associated with the active session, observed uniformly across **agy Core** and Antigravity Desktop.
+_Avoid_: terminal (when referring to agent-run commands), job, background job
+
+**Subagent**:
+An autonomous child agent spawned for the active session—whether an **agy Core** subagent, a swarm worker, or a desktop-launched parallel session—whose live progress can be inspected without polluting the main session list.
+_Avoid_: worker (as the general term), child chat
+
+**Turn Trail**:
+The chronological execution record of a single turn—including opening remarks, thoughts, tool steps, mid-turn notes, and background or **Subagent** handoffs—that streams directly while running and collapses into a single summary line above the final reply once completed.
+_Avoid_: activity log, verbose mode, view mode
