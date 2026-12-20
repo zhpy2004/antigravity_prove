@@ -2,6 +2,8 @@ import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { Chat } from '../../src/renderer/src/components/Chat'
 import { summarizeChanges } from '../../src/renderer/src/components/turn-changes'
+import { FilePreviewContext } from '../../src/renderer/src/file-links'
+import { I18nProvider } from '../../src/renderer/src/I18nProvider'
 import { applyHostEvent, emptyView } from '../../src/shared/transcript'
 import type { ToolItem, TranscriptItem } from '../../src/shared/types'
 import { fakeApi, fx } from './helpers'
@@ -48,7 +50,10 @@ test('live steps stream directly without an outer fold; completed turns fold eve
   await user.click(screen.getByRole('button', { name: 'Thought' }))
   expect(screen.getByText('Returned by the agent')).toBeVisible()
   await user.click(screen.getByRole('button', { name: 'Read 2 files' }))
-  expect(screen.getByText('Read one.ts')).toBeVisible()
+  expect(screen.getByRole('button', { name: /one\.ts/ })).toBeVisible()
+  expect(screen.getByRole('button', { name: /two\.ts/ })).toBeVisible()
+  expect(screen.queryByTestId('tool-row')).toBeInTheDocument()
+  expect(screen.queryByText('Read one.ts')).toBeNull()
   const finished = applyHostEvent(
     { ...live, items: [...items.slice(0, -1), command, answer] },
     {
@@ -284,4 +289,285 @@ test('trailing failed tool after final reply keeps turn-answer, changes card, an
   ).toBeVisible()
   expect(within(answerEl as HTMLElement).getByRole('button', { name: 'Copy' })).toBeVisible()
   expect(screen.getByRole('button', { name: /Exit code 1/ })).toBeVisible()
+})
+
+test('expanding a read group shows deduplicated clickable file links with line ranges and no nested tool rows', async () => {
+  const openPreview = vi.fn()
+  const user = userEvent.setup()
+  const view = emptyView('s', {
+    items: [
+      prompt,
+      tool('r1', {
+        paths: ['C:\\repo\\src\\SessionRail.tsx'],
+        rawInput: { Path: 'C:\\repo\\src\\SessionRail.tsx', StartLine: 1, EndLine: 39 }
+      }),
+      tool('r2', {
+        paths: ['C:\\repo\\src\\SessionRail.tsx'],
+        rawInput: { Path: 'C:\\repo\\src\\SessionRail.tsx', StartLine: 1, EndLine: 39 }
+      }),
+      tool('r3', {
+        paths: ['C:\\repo\\src\\WorkPanel.tsx'],
+        rawInput: { path: 'C:\\repo\\src\\WorkPanel.tsx', startLine: 42 }
+      }),
+      answer
+    ]
+  })
+  render(
+    <FilePreviewContext.Provider value={openPreview}>
+      <Chat view={view} api={fakeApi()} />
+    </FilePreviewContext.Provider>
+  )
+  await user.click(screen.getByRole('button', { name: 'Work details' }))
+  await user.click(screen.getByRole('button', { name: 'Read 2 files' }))
+  const step = screen.getByRole('button', { name: 'Read 2 files' }).closest('.activity-step')!
+  expect(within(step as HTMLElement).queryAllByTestId('tool-row')).toHaveLength(0)
+  expect(
+    within(step as HTMLElement).getAllByRole('button', { name: /SessionRail\.tsx/ })
+  ).toHaveLength(1)
+  const first = within(step as HTMLElement).getByRole('button', { name: /SessionRail\.tsx.*L1–39/ })
+  const second = within(step as HTMLElement).getByRole('button', { name: /WorkPanel\.tsx.*L42/ })
+  expect(first).toBeVisible()
+  expect(second).toBeVisible()
+  expect(step.textContent).not.toContain('"StartLine"')
+  await user.click(first)
+  expect(openPreview).toHaveBeenCalledWith(
+    { path: 'C:\\repo\\src\\SessionRail.tsx', line: 1 },
+    first
+  )
+})
+
+test('expanding an edit group shows aggregated per-file diffs with line counts and no nested tool rows', async () => {
+  const user = userEvent.setup()
+  const view = emptyView('s', {
+    items: [
+      prompt,
+      tool('e1', {
+        kind: 'edit',
+        paths: ['src/SessionRail.tsx'],
+        diffs: [{ path: 'src/SessionRail.tsx', oldText: 'a\n', newText: 'a\nb\n' }],
+        rawInput: { Path: 'src/SessionRail.tsx', rawMarker: 'SECRET_EDIT_PARAM' }
+      }),
+      tool('e2', {
+        kind: 'edit',
+        paths: ['src/SessionRail.tsx'],
+        diffs: [{ path: 'src/SessionRail.tsx', oldText: 'a\nb\n', newText: 'a\nb\nc\n' }]
+      }),
+      tool('e3', {
+        kind: 'edit',
+        paths: ['src/turn-activity.ts'],
+        diffs: [{ path: 'src/turn-activity.ts', oldText: 'old\n', newText: 'new\n' }]
+      }),
+      answer
+    ]
+  })
+  render(<Chat view={view} api={fakeApi()} />)
+  await user.click(screen.getByRole('button', { name: 'Work details' }))
+  const toggle = screen.getByRole('button', { name: 'Edited 2 files' })
+  await user.click(toggle)
+  const step = toggle.closest('.activity-step') as HTMLElement
+  expect(within(step).queryAllByTestId('tool-row')).toHaveLength(0)
+  const boxes = step.querySelectorAll('.diff-box')
+  expect(boxes).toHaveLength(2)
+  expect(boxes[0]).toHaveTextContent('src/SessionRail.tsx')
+  expect(boxes[0]).toHaveTextContent('+2')
+  expect(boxes[0]).toHaveTextContent('b')
+  expect(boxes[0]).toHaveTextContent('c')
+  expect(boxes[1]).toHaveTextContent('src/turn-activity.ts')
+  expect(boxes[1]).toHaveTextContent('+1')
+  expect(boxes[1]).toHaveTextContent('−1')
+  expect(step.textContent).not.toContain('SECRET_EDIT_PARAM')
+})
+
+test('expanding a command group shows command lines, concise output summaries, and optional detail hooks', async () => {
+  const onOpenActivity = vi.fn()
+  const user = userEvent.setup()
+  const view = emptyView('s', {
+    items: [
+      prompt,
+      tool('c1', {
+        kind: 'execute',
+        title: 'Run tests',
+        paths: [],
+        exitCode: 0,
+        output:
+          'Created At: 2026-12-20T01:00:00Z\nCommand exited with code 0.\n\nCommand output:\n34/34 passed\r\n',
+        rawInput: { CommandLine: 'npm test -- git-service', WaitMsBeforeAsync: 5000 }
+      }),
+      tool('c2', {
+        kind: 'execute',
+        title: 'Lint',
+        paths: [],
+        exitCode: 0,
+        output: 'line1\nline2\nline3\nline4\nline5\nline6',
+        rawInput: { command: 'npm run lint' }
+      }),
+      answer
+    ]
+  })
+  const { rerender } = render(<Chat view={view} api={fakeApi()} onOpenActivity={onOpenActivity} />)
+  await user.click(screen.getByRole('button', { name: 'Work details' }))
+  const toggle = screen.getByRole('button', { name: 'Ran 2 commands' })
+  await user.click(toggle)
+  const step = toggle.closest('.activity-step') as HTMLElement
+  expect(within(step).queryAllByTestId('tool-row')).toHaveLength(0)
+  const entries = step.querySelectorAll('.cmd-entry')
+  expect(entries).toHaveLength(2)
+  expect(entries[0]).toHaveTextContent('npm test -- git-service')
+  expect(entries[0]).toHaveTextContent('Exit code 0')
+  expect(entries[0]).toHaveTextContent('34/34 passed')
+  expect(entries[0].textContent).not.toContain('Created At:')
+  expect(entries[1]).toHaveTextContent('npm run lint')
+  expect(entries[1].textContent).not.toContain('line6')
+  expect(step.textContent).not.toContain('WaitMsBeforeAsync')
+  await user.click(within(entries[0] as HTMLElement).getByRole('button', { name: /Open detail/ }))
+  expect(onOpenActivity).toHaveBeenCalledWith(expect.objectContaining({ id: 'c1' }))
+  await user.click(within(entries[1] as HTMLElement).getByRole('button', { name: 'Show all' }))
+  expect(entries[1]).toHaveTextContent('line6')
+
+  rerender(<Chat view={view} api={fakeApi()} />)
+  expect(within(step).queryByRole('button', { name: /Open detail/ })).toBeNull()
+})
+
+test('expanding a search group shows queries, hit summaries, and clickable paths with no nested tool rows', async () => {
+  const openPreview = vi.fn()
+  const user = userEvent.setup()
+  const view = emptyView('s', {
+    items: [
+      prompt,
+      tool('s1', {
+        kind: 'search',
+        title: 'Search turnRows',
+        paths: [],
+        output: 'Chat.tsx:317:const activeStep\nturn-activity.ts:39:export function turnRows',
+        rawInput: { Query: 'turnRows', SearchPath: 'src/renderer', extraFlag: 'HIDDEN_SEARCH_RAW' }
+      }),
+      tool('s2', {
+        kind: 'search',
+        title: 'Find rail files',
+        paths: ['src/renderer/src/components/SessionRail.tsx'],
+        rawInput: { pattern: 'SessionRail' }
+      }),
+      answer
+    ]
+  })
+  render(
+    <FilePreviewContext.Provider value={openPreview}>
+      <Chat view={view} api={fakeApi()} />
+    </FilePreviewContext.Provider>
+  )
+  await user.click(screen.getByRole('button', { name: 'Work details' }))
+  const toggle = screen.getByRole('button', { name: 'Searched 2 times' })
+  await user.click(toggle)
+  const step = toggle.closest('.activity-step') as HTMLElement
+  expect(within(step).queryAllByTestId('tool-row')).toHaveLength(0)
+  const entries = step.querySelectorAll('.cmd-entry')
+  expect(entries).toHaveLength(2)
+  expect(entries[0]).toHaveTextContent('turnRows')
+  expect(entries[0]).toHaveTextContent('src/renderer')
+  expect(entries[0]).toHaveTextContent('2 hits')
+  expect(entries[0]).toHaveTextContent('Chat.tsx:317')
+  expect(entries[1]).toHaveTextContent('SessionRail')
+  expect(step.textContent).not.toContain('HIDDEN_SEARCH_RAW')
+  const fileBtn = within(entries[1] as HTMLElement).getByRole('button', {
+    name: /SessionRail\.tsx/
+  })
+  await user.click(fileBtn)
+  expect(openPreview).toHaveBeenCalledWith(
+    { path: 'src/renderer/src/components/SessionRail.tsx', line: undefined },
+    fileBtn
+  )
+})
+
+test('raw parameters stay hidden by default across steps including other tools, and toggle cleanly', async () => {
+  const user = userEvent.setup()
+  const view = emptyView('s', {
+    items: [
+      prompt,
+      { type: 'thought', id: 'th', text: 'Direct thought body' },
+      tool('ping', {
+        kind: 'other',
+        name: 'mcp_probe_ping',
+        title: 'Ping probe MCP',
+        paths: [],
+        rawInput: { message: 'hello-mcp', nested: true }
+      }),
+      tool('cmd-no-raw', {
+        kind: 'execute',
+        title: 'No raw input',
+        paths: [],
+        exitCode: 0
+      }),
+      answer
+    ]
+  })
+  render(<Chat view={view} api={fakeApi()} />)
+  await user.click(screen.getByRole('button', { name: 'Work details' }))
+
+  const thoughtToggle = screen.getByRole('button', { name: 'Thought' })
+  await user.click(thoughtToggle)
+  const thoughtBody = thoughtToggle.closest('.activity-step')!.querySelector('.step-body')
+  expect(thoughtBody).not.toBeNull()
+  expect(thoughtBody).toHaveTextContent('Direct thought body')
+
+  const pingToggle = screen.getByRole('button', { name: 'Ping probe MCP' })
+  await user.click(pingToggle)
+  const pingStep = pingToggle.closest('.activity-step') as HTMLElement
+  expect(pingStep.textContent).not.toContain('hello-mcp')
+  const rawBtn = within(pingStep).getByRole('button', { name: 'View raw parameters' })
+  expect(rawBtn).toHaveAttribute('aria-expanded', 'false')
+  await user.click(rawBtn)
+  expect(rawBtn).toHaveAttribute('aria-expanded', 'true')
+  expect(rawBtn).toHaveTextContent('Hide raw parameters')
+  expect(pingStep.querySelector('.raw-json')).toHaveTextContent('"message": "hello-mcp"')
+  await user.click(rawBtn)
+  expect(pingStep.querySelector('.raw-json')).toBeNull()
+
+  const cmdToggle = screen.getByRole('button', { name: 'No raw input' })
+  await user.click(cmdToggle)
+  expect(
+    within(cmdToggle.closest('.activity-step') as HTMLElement).queryByRole('button', {
+      name: 'View raw parameters'
+    })
+  ).toBeNull()
+})
+
+test('turn trail direct step labels and raw toggle render in Chinese', async () => {
+  const onOpenActivity = vi.fn()
+  const user = userEvent.setup()
+  const view = emptyView('s', {
+    items: [
+      prompt,
+      tool('s1', {
+        kind: 'search',
+        title: 'Search turnRows',
+        paths: [],
+        output: 'a.ts:1:turnRows\nb.ts:2:turnRows',
+        rawInput: { Query: 'turnRows' }
+      }),
+      tool('c1', {
+        kind: 'execute',
+        title: 'Run vitest',
+        paths: [],
+        exitCode: 0,
+        output: 'PASS',
+        rawInput: { CommandLine: 'npm test' }
+      }),
+      answer
+    ]
+  })
+  render(
+    <I18nProvider initial="zh">
+      <Chat view={view} api={fakeApi()} onOpenActivity={onOpenActivity} />
+    </I18nProvider>
+  )
+  await user.click(screen.getByRole('button', { name: '执行过程' }))
+  await user.click(screen.getByRole('button', { name: 'Search turnRows' }))
+  expect(screen.getByText('命中 2 处')).toBeVisible()
+  await user.click(screen.getByRole('button', { name: 'Run vitest' }))
+  expect(screen.getByText('退出码 0')).toBeVisible()
+  expect(screen.getByRole('button', { name: '在右侧查看详情' })).toBeVisible()
+  const rawBtns = screen.getAllByRole('button', { name: '查看原始参数' })
+  expect(rawBtns).toHaveLength(2)
+  await user.click(rawBtns[1])
+  expect(screen.getByRole('button', { name: '收起原始参数' })).toBeVisible()
 })

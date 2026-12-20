@@ -1,7 +1,9 @@
 import { Fragment, useState, type ReactNode } from 'react'
 import type { ToolItem, TranscriptItem } from '../../../shared/types'
 import { useI18n, type Translate } from '../i18n'
+import { ActivityStepBody } from './ActivityStepBody'
 import { Icon, type IconName } from './Icon'
+import { KIND_ICON, toolLineLabel } from './tool-label'
 import { activitySteps, type TurnRow } from './turn-activity'
 import { formatElapsed } from './useElapsed'
 import { TurnChanges } from './TurnChanges'
@@ -10,12 +12,14 @@ function Disclosure({
   icon,
   label,
   children,
-  className = 'activity-step'
+  className = 'activity-step',
+  bodyClassName = 'activity-trail'
 }: {
   icon: IconName
   label: string
   children: ReactNode
   className?: string
+  bodyClassName?: string
 }): React.JSX.Element {
   const [open, setOpen] = useState(false)
   return (
@@ -30,7 +34,44 @@ function Disclosure({
         <span>{label}</span>
         <Icon name={open ? 'chevronDown' : 'chevronRight'} size={14} />
       </button>
-      {open && <div className="activity-trail">{children}</div>}
+      {open && <div className={bodyClassName}>{children}</div>}
+    </div>
+  )
+}
+
+function ActivityToolStep({
+  item,
+  onOpenActivity
+}: {
+  item: ToolItem
+  onOpenActivity?: (item: ToolItem) => void
+}): React.JSX.Element {
+  const { t, lang } = useI18n()
+  const [open, setOpen] = useState(false)
+  const path = item.paths[0]
+  const line = toolLineLabel(item, t, lang)
+  return (
+    <div
+      className={`activity-step tool-row status-completed${open ? ' open' : ''}`}
+      data-testid="tool-row"
+    >
+      <button
+        type="button"
+        className="tool-line"
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
+      >
+        <Icon name={KIND_ICON[item.kind] ?? 'tool'} />
+        <span className="tool-summary" title={path ?? item.title}>
+          {line}
+        </span>
+        <Icon name="check" size={14} className="tool-state" />
+      </button>
+      {open && (
+        <div className="step-body">
+          <ActivityStepBody calls={[item]} onOpenActivity={onOpenActivity} />
+        </div>
+      )}
     </div>
   )
 }
@@ -78,18 +119,30 @@ function ActivityTrail({
     <>
       {activitySteps(steps).map((step) => {
         if (!Array.isArray(step)) {
+          if (step.type === 'tool') {
+            return <ActivityToolStep key={step.id} item={step} onOpenActivity={onOpenActivity} />
+          }
           if (step.type !== 'thought') return render(step, undefined, onOpenActivity)
           return (
-            <Disclosure key={step.id} icon="sparkle" label={t('activityThought')}>
+            <Disclosure
+              key={step.id}
+              icon="sparkle"
+              label={t('activityThought')}
+              bodyClassName="step-body"
+            >
               {render(step, undefined, onOpenActivity)}
             </Disclosure>
           )
         }
-        if (step.length === 1) return render(step[0], undefined, onOpenActivity)
+        if (step.length === 1) {
+          return (
+            <ActivityToolStep key={step[0].id} item={step[0]} onOpenActivity={onOpenActivity} />
+          )
+        }
         const [icon, label] = groupLabel(step, t)
         return (
-          <Disclosure key={step[0].id} icon={icon} label={label}>
-            {step.map((tool) => render(tool, undefined, onOpenActivity))}
+          <Disclosure key={step[0].id} icon={icon} label={label} bodyClassName="step-body">
+            <ActivityStepBody calls={step} onOpenActivity={onOpenActivity} />
           </Disclosure>
         )
       })}
@@ -128,6 +181,7 @@ export function TurnActivity({
               key={`thought:${first.id}:${row.live}`}
               icon="sparkle"
               label={t('activityThought')}
+              bodyClassName="step-body"
             >
               {render(first, undefined, onOpenActivity)}
             </Disclosure>
