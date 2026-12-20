@@ -423,7 +423,7 @@ export function Chat({
       if (
         e.target instanceof Element &&
         e.target.closest(
-          ':is(.turn-activity,.activity-step,.turn-changes,.tool-row,.ask-card) button[aria-expanded="false"]'
+          ':is(.turn-activity,.activity-step,.step-body,.turn-changes,.tool-row,.ask-card) button[aria-expanded="false"], button.raw-toggle[aria-expanded="false"]'
         )
       ) {
         stick.current = false

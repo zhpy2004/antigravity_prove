@@ -1,33 +1,12 @@
 import { useState } from 'react'
-import { folderName } from '../../../shared/paths'
-import type { ToolItem, ToolKind } from '../../../shared/types'
+import type { ToolItem } from '../../../shared/types'
 import { toolFailed } from './turn-activity'
 import { ToolResults } from './ToolResults'
+import { KIND_ICON, toolLineLabel } from './tool-label'
 import { useElapsed, formatElapsed } from './useElapsed'
 import { Diff } from './Diff'
-import { Icon, type IconName } from './Icon'
-import { useI18n, type MessageKey } from '../i18n'
-
-const KIND_ICON: Record<ToolKind, IconName> = {
-  read: 'file',
-  edit: 'pencil',
-  delete: 'trash',
-  move: 'move',
-  search: 'search',
-  execute: 'terminal',
-  think: 'thought',
-  fetch: 'globe',
-  switch_mode: 'shield',
-  other: 'tool'
-}
-
-// agy's own titles for file tools are "File /C:/long/path"; show "Read hello.txt" instead.
-const FILE_VERB: Partial<Record<ToolKind, MessageKey>> = {
-  read: 'readFile',
-  edit: 'editFile',
-  delete: 'deleteFile',
-  move: 'moveFile'
-}
+import { Icon } from './Icon'
+import { useI18n } from '../i18n'
 
 /** One line per tool call; click to expand. */
 export function ToolRow({
@@ -49,13 +28,8 @@ export function ToolRow({
       : t('activityFailed')
     : ''
   const seconds = useElapsed(item.startedAt)
-  const verb = FILE_VERB[item.kind]
   const path = item.paths[0]
-  const fileLine = verb && path ? t(verb, { file: folderName(path) }) : ''
-  const skill = item.kind === 'read' && path?.match(/(?:^|[\\/])([^\\/]+)[\\/]SKILL\.md$/i)?.[1]
-  const line = skill
-    ? (lang === 'zh' ? '读取技能 · ' : 'Read skill · ') + skill
-    : item.summary || fileLine || item.title || item.name
+  const line = toolLineLabel(item, t, lang)
   const toggleButton = (
     <button
       type="button"
