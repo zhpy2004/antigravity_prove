@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react'
+import { Fragment, useState, type ReactNode } from 'react'
 import type { ToolItem, TranscriptItem } from '../../../shared/types'
 import { useI18n, type Translate } from '../i18n'
 import { Icon, type IconName } from './Icon'
@@ -55,45 +55,41 @@ function heading(row: Extract<TurnRow, { kind: 'activity' }>, t: Translate): str
   if (row.durationMs !== undefined) {
     return t('activityWorked', { time: formatElapsed(Math.floor(row.durationMs / 1000), t) })
   }
-  if (row.live) {
-    const calls = row.steps.filter((step) => step.type === 'tool')
-    if (calls.length) {
-      const batches = ['read', 'edit']
-        .map((kind) => calls.filter((call) => call.kind === kind))
-        .filter((group) => group.length > 1)
-      if (batches.length) return batches.map((group) => groupLabel(group, t)[1]).join(' · ')
-      return t(calls.length === 1 ? 'activityOneCall' : 'activityCalls', { count: calls.length })
-    }
-  }
   return t('activityDetails')
 }
 
-type RenderItem = (item: TranscriptItem, finalDiffs?: ToolItem['diffs']) => ReactNode
+type RenderItem = (
+  item: TranscriptItem,
+  finalDiffs?: ToolItem['diffs'],
+  onOpenActivity?: (item: ToolItem) => void
+) => ReactNode
 
 function ActivityTrail({
   steps,
-  render
+  render,
+  onOpenActivity
 }: {
   steps: TranscriptItem[]
   render: RenderItem
+  onOpenActivity?: (item: ToolItem) => void
 }): React.JSX.Element {
   const { t } = useI18n()
   return (
     <>
       {activitySteps(steps).map((step) => {
         if (!Array.isArray(step)) {
-          if (step.type !== 'thought') return render(step)
+          if (step.type !== 'thought') return render(step, undefined, onOpenActivity)
           return (
             <Disclosure key={step.id} icon="sparkle" label={t('activityThought')}>
-              {render(step)}
+              {render(step, undefined, onOpenActivity)}
             </Disclosure>
           )
         }
-        if (step.length === 1) return render(step[0])
+        if (step.length === 1) return render(step[0], undefined, onOpenActivity)
         const [icon, label] = groupLabel(step, t)
         return (
           <Disclosure key={step[0].id} icon={icon} label={label}>
-            {step.map((tool) => render(tool))}
+            {step.map((tool) => render(tool, undefined, onOpenActivity))}
           </Disclosure>
         )
       })}
@@ -101,41 +97,50 @@ function ActivityTrail({
   )
 }
 
-/** The live trail can be inspected in place. On completion it starts closed, once. */
+/** The live trail streams directly. On completion it folds into one closed summary. */
 export function TurnActivity({
   rows,
-  render
+  render,
+  onOpenActivity
 }: {
   rows: TurnRow[]
   render: RenderItem
+  onOpenActivity?: (item: ToolItem) => void
 }): React.JSX.Element {
   const { t } = useI18n()
   return (
     <>
       {rows.map((row) => {
-        if (row.kind === 'item') return render(row.item, row.finalDiffs)
+        if (row.kind === 'item') return render(row.item, row.finalDiffs, onOpenActivity)
         if (row.kind === 'changes')
           return <TurnChanges key={`changes:${row.id}`} diffs={row.diffs} />
         const first = row.steps[0]
-        if (row.steps.length === 1 && first.type === 'thought' && row.durationMs === undefined) {
+        if (row.live) {
+          return (
+            <Fragment key={`live:${first.id}`}>
+              <ActivityTrail steps={row.steps} render={render} onOpenActivity={onOpenActivity} />
+            </Fragment>
+          )
+        }
+        if (row.steps.length === 1 && first.type === 'thought') {
           return (
             <Disclosure
               key={`thought:${first.id}:${row.live}`}
               icon="sparkle"
               label={t('activityThought')}
             >
-              {render(first)}
+              {render(first, undefined, onOpenActivity)}
             </Disclosure>
           )
         }
         return (
           <Disclosure
             key={`activity:${first.id}:${row.live}`}
-            className={row.live ? 'turn-activity live' : 'turn-activity'}
-            icon={row.live ? 'activity' : 'clock'}
+            className="turn-activity"
+            icon="clock"
             label={heading(row, t)}
           >
-            <ActivityTrail steps={row.steps} render={render} />
+            <ActivityTrail steps={row.steps} render={render} onOpenActivity={onOpenActivity} />
           </Disclosure>
         )
       })}

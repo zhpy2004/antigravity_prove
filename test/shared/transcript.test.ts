@@ -302,3 +302,77 @@ test('turn_start clears the previous turn plan', () => {
   v = applyHostEvent(v, { kind: 'turn_start', text: 'next' })
   expect(v.plan).toEqual([])
 })
+
+test('tool startedAt starts and persists across pending transitions until completion or failure', () => {
+  let v = applyHostEvent(emptyView('s'), { kind: 'turn_start', text: 'run' })
+  v = applyUpdate(
+    v,
+    {
+      sessionUpdate: 'tool_call',
+      toolCallId: 't1',
+      name: 'run_command',
+      kind: 'execute',
+      status: 'pending',
+      title: 'Run tests'
+    },
+    1000
+  )
+  expect(tools(v)[0].startedAt).toBe(1000)
+
+  v = applyUpdate(
+    v,
+    { sessionUpdate: 'tool_call_update', toolCallId: 't1', status: 'in_progress' },
+    1500
+  )
+  expect(tools(v)[0].startedAt).toBe(1000)
+
+  v = applyUpdate(
+    v,
+    { sessionUpdate: 'tool_call_update', toolCallId: 't1', status: 'pending' },
+    2000
+  )
+  expect(tools(v)[0].startedAt).toBe(1000)
+
+  v = applyUpdate(
+    v,
+    { sessionUpdate: 'tool_call_update', toolCallId: 't1', status: 'completed' },
+    3000
+  )
+  expect(tools(v)[0].startedAt).toBeUndefined()
+
+  v = applyUpdate(
+    v,
+    {
+      sessionUpdate: 'tool_call',
+      toolCallId: 't2',
+      name: 'run_command',
+      kind: 'execute',
+      status: 'in_progress',
+      title: 'Fail cmd'
+    },
+    4000
+  )
+  expect(tools(v)[1].startedAt).toBe(4000)
+  v = applyUpdate(
+    v,
+    { sessionUpdate: 'tool_call_update', toolCallId: 't2', status: 'failed' },
+    5000
+  )
+  expect(tools(v)[1].startedAt).toBeUndefined()
+
+  v = applyUpdate(
+    v,
+    {
+      sessionUpdate: 'tool_call',
+      toolCallId: 't3',
+      name: 'run_command',
+      kind: 'execute',
+      status: 'pending',
+      title: 'Cancelled cmd'
+    },
+    6000
+  )
+  expect(tools(v)[2].startedAt).toBe(6000)
+  v = applyHostEvent(v, { kind: 'turn_end', result: { stopReason: 'cancelled' } })
+  expect(tools(v)[2].startedAt).toBeUndefined()
+})

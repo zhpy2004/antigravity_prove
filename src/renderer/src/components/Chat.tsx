@@ -12,7 +12,7 @@ import { mcpError } from '../mcp-error'
 import { ToolRow } from './ToolRow'
 import { TurnActivity } from './TurnActivity'
 import { TurnChanges } from './TurnChanges'
-import { turnRows } from './turn-activity'
+import { toolFailed, turnRows } from './turn-activity'
 import { AttachmentChips } from './AttachmentTray'
 import { ReviewCommentCards } from './ReviewCommentCards'
 import { ActionChip } from './ActionChip'
@@ -193,7 +193,9 @@ function Item({
   sessionId,
   api,
   finalDiffs,
-  live = false
+  live = false,
+  activeTool = false,
+  onOpenActivity
 }: {
   item: TranscriptItem
   finalDiffs?: ToolItem['diffs']
@@ -201,6 +203,8 @@ function Item({
   api: AgyApi
   /** The reply that is still streaming. */
   live?: boolean
+  activeTool?: boolean
+  onOpenActivity?: (item: ToolItem) => void
 }): React.JSX.Element | null {
   const { t } = useI18n()
   switch (item.type) {
@@ -220,7 +224,14 @@ function Item({
     case 'thought':
       return <div className="msg thought">{item.text}</div>
     case 'tool':
-      return <ToolItemView item={item} sessionId={sessionId} />
+      return (
+        <ToolItemView
+          item={item}
+          sessionId={sessionId}
+          live={activeTool}
+          onOpenActivity={activeTool ? onOpenActivity : undefined}
+        />
+      )
     case 'permission':
       return <PermissionCard item={item} sessionId={sessionId} api={api} />
     case 'ask':
@@ -281,14 +292,18 @@ function findToolCard(
 
 function ToolItemView({
   item,
-  sessionId
+  sessionId,
+  live = false,
+  onOpenActivity
 }: {
   item: ToolItem
   sessionId: string
+  live?: boolean
+  onOpenActivity?: (item: ToolItem) => void
 }): React.JSX.Element {
   const { enabled, hostFor } = usePlugins()
   const found = findToolCard(item, enabled)
-  if (!found) return <ToolRow item={item} />
+  if (!found) return <ToolRow item={item} live={live} onOpenActivity={onOpenActivity} />
   const { plugin, Card } = found
   const raw = item.rawInput
   const args: Record<string, unknown> =
@@ -306,7 +321,8 @@ export function Chat({
   api,
   onRestart,
   restarting = false,
-  worktreeCleaned = false
+  worktreeCleaned = false,
+  onOpenActivity
 }: {
   view: SessionView
   api: AgyApi
@@ -314,6 +330,7 @@ export function Chat({
   restarting?: boolean
   /** The session's worktree was cleaned up: a note on top, and no composer below. */
   worktreeCleaned?: boolean
+  onOpenActivity?: (item: ToolItem) => void
 }): React.JSX.Element {
   const { t } = useI18n()
   const endRef = useRef<HTMLDivElement>(null)
@@ -329,12 +346,30 @@ export function Chat({
     [view.items, view.running, enabled]
   )
   const last = view.items.at(-1)
-  const activeStep = rows.at(-1)
-  const showingProgress =
-    activeStep?.kind === 'item' &&
-    ((activeStep.item.type === 'tool' && activeStep.item.status === 'in_progress') ||
-      (activeStep.item.type === 'permission' && !activeStep.item.resolution) ||
-      (activeStep.item.type === 'ask' && !activeStep.item.answers && !activeStep.item.deferred))
+  let showingProgress = false
+  const activeToolIds = new Set<string>()
+  if (view.running) {
+    for (let i = rows.length - 1; i >= 0; i--) {
+      const row = rows[i]
+      if (row.kind !== 'item') continue
+      if (row.item.type === 'user') break
+      const it = row.item
+      if (
+        it.type === 'tool' &&
+        !toolFailed(it) &&
+        (it.status === 'in_progress' || it.status === 'pending')
+      ) {
+        activeToolIds.add(it.id)
+        showingProgress = true
+      } else if (
+        (it.type === 'permission' && !it.resolution) ||
+        (it.type === 'ask' && !it.answers && !it.deferred)
+      ) {
+        showingProgress = true
+      }
+    }
+  }
+  const thinking = last?.type === 'thought' && !!last.text.trim()
   const tail = `${view.items.length}:${last && 'text' in last ? last.text.length : 0}`
   const users = view.items.reduce((n, i) => (i.type === 'user' ? n + 1 : n), 0)
   const seenUsers = useRef(users)
@@ -487,7 +522,8 @@ export function Chat({
           <TurnActivity
             key={view.sessionId}
             rows={rows}
-            render={(item, finalDiffs) => (
+            onOpenActivity={onOpenActivity}
+            render={(item, finalDiffs, openActivity) => (
               <Item
                 key={item.id}
                 item={item}
@@ -495,6 +531,8 @@ export function Chat({
                 sessionId={view.sessionId}
                 api={api}
                 live={view.running && item === last && item.type === 'agent'}
+                activeTool={item.type === 'tool' && activeToolIds.has(item.id)}
+                onOpenActivity={openActivity}
               />
             )}
           />
@@ -511,7 +549,13 @@ export function Chat({
               {t('loadingSession')}
             </div>
           )}
-          {view.running && <Working hidden={showingProgress} key={`working:${view.sessionId}`} />}
+          {view.running && (
+            <Working
+              hidden={showingProgress}
+              thinking={thinking}
+              key={`working:${view.sessionId}`}
+            />
+          )}
           {view.exited && (
             <div className="card exited">
               <span>{t('agentExited')}</span>
@@ -556,15 +600,25 @@ export function Chat({
   )
 }
 
-/** "Working… 12s": the counter starts when the indicator appears (one per turn). */
-function Working({ hidden }: { hidden: boolean }): React.JSX.Element | null {
+/** "Working… 12s" or "Thinking… 4s": the counter starts when the indicator appears (one per turn). */
+function Working({
+  hidden,
+  thinking
+}: {
+  hidden: boolean
+  thinking: boolean
+}): React.JSX.Element | null {
   const { t } = useI18n()
   const [start] = useState(Date.now)
   const seconds = useElapsed(start)
   if (hidden) return null
+  const label =
+    seconds > 0
+      ? t(thinking ? 'thinkingFor' : 'workingFor', { time: formatElapsed(seconds, t) })
+      : t(thinking ? 'thinkingDots' : 'workingDots')
   return (
     <div className="working" aria-label={t('working')}>
-      {seconds > 0 ? t('workingFor', { time: formatElapsed(seconds, t) }) : t('workingDots')}
+      {label}
     </div>
   )
 }

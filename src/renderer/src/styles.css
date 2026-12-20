@@ -1127,6 +1127,71 @@ body.resizing .sidebar-resize {
   font-size: 13.5px;
   margin: -6px 0;
 }
+.tool-row.live-row {
+  margin: 2px 0;
+}
+.tool-live-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  background: linear-gradient(90deg, var(--accent-soft), var(--surface));
+  padding-right: 8px;
+}
+.tool-live-head:hover,
+.tool-live-head:focus-within {
+  border-color: var(--accent);
+}
+.tool-live-head > .tool-line {
+  flex: 1;
+  min-width: 0;
+  margin-left: 0;
+  padding: 8px 6px 8px 12px;
+  border-radius: 10px;
+  color: var(--text);
+}
+.tool-live-head > .tool-line:hover {
+  background: transparent;
+}
+.tool-row.live-row:not(:has(.tool-live-head)) > .tool-line {
+  min-height: 38px;
+  margin-left: 0;
+  padding: 8px 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  background: linear-gradient(90deg, var(--accent-soft), var(--surface));
+  color: var(--text);
+}
+.tool-row.live-row:not(:has(.tool-live-head)) > .tool-line:hover,
+.tool-row.live-row:not(:has(.tool-live-head)) > .tool-line:focus-visible {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+.tool-row.live-row .tool-state {
+  order: -1;
+  width: 13px;
+  height: 13px;
+  border-width: 2px;
+}
+.tool-row.live-row .tool-detail {
+  margin: 6px 0 0;
+}
+.tool-open-activity {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 3px 6px;
+  border-radius: 6px;
+  font-size: 11.5px;
+  color: var(--accent);
+  white-space: nowrap;
+}
+.tool-open-activity:hover,
+.tool-open-activity:focus-visible {
+  background: var(--accent-soft);
+}
 .tool-line {
   display: flex;
   align-items: center;

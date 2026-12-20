@@ -76,8 +76,8 @@ function mergeTool(v: SessionView, tc: AcpToolCall, now?: number): SessionView {
   else if (idx < 0 && tc.title) next.name = tc.title
   if (tc.kind) next.kind = tc.kind as ToolKind
   if (tc.status) next.status = tc.status as ToolStatus
-  if (v.running && next.status === 'in_progress' && now !== undefined) next.startedAt ??= now
-  else if (next.status !== 'in_progress') delete next.startedAt
+  if (next.status === 'completed' || next.status === 'failed') delete next.startedAt
+  else if (v.running && now !== undefined) next.startedAt ??= now
   if (tc.title) next.title = tc.title
   const summary = (tc.args?.toolSummary ?? tc.rawInput?.toolSummary) as unknown
   if (typeof summary === 'string' && summary) next.summary = summary
