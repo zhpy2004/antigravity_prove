@@ -144,6 +144,10 @@ function EditDiffs({ diffs }: { diffs: ToolItem['diffs'] }): React.JSX.Element |
 
 function cleanCommandOutput(raw: string): string {
   const normalized = raw.replace(/\r\n/g, '\n')
+  const startMarker = 'Command output:\n'
+  if (normalized.startsWith(startMarker)) {
+    return normalized.slice(startMarker.length).trim()
+  }
   const marker = '\nCommand output:\n'
   const idx = normalized.indexOf(marker)
   const body = idx >= 0 ? normalized.slice(idx + marker.length) : normalized
@@ -283,7 +287,19 @@ function SearchEntries({ calls }: { calls: ToolItem[] }): React.JSX.Element {
   )
 }
 
-function RawParamsToggle({ calls }: { calls: ToolItem[] }): React.JSX.Element | null {
+const MAX_RAW_JSON_CHARS = 64 * 1024
+
+function formatRawJson(payload: unknown): string {
+  try {
+    const text = JSON.stringify(payload, null, 2)
+    if (text === undefined) return String(payload)
+    return text.length > MAX_RAW_JSON_CHARS ? `${text.slice(0, MAX_RAW_JSON_CHARS)}\n…` : text
+  } catch {
+    return '[unserializable]'
+  }
+}
+
+export function RawParamsToggle({ calls }: { calls: ToolItem[] }): React.JSX.Element | null {
   const { t } = useI18n()
   const [open, setOpen] = useState(false)
   const rawCalls = calls.filter((call) => call.rawInput !== undefined)
@@ -302,7 +318,7 @@ function RawParamsToggle({ calls }: { calls: ToolItem[] }): React.JSX.Element | 
       >
         {t(open ? 'activityHideRaw' : 'activityViewRaw')}
       </button>
-      {open && <pre className="raw-json">{JSON.stringify(payload, null, 2)}</pre>}
+      {open && <pre className="raw-json">{formatRawJson(payload)}</pre>}
     </>
   )
 }

@@ -1149,20 +1149,24 @@ describe('ActivityService orchestration', () => {
         emit: () => {},
         pollIntervalMs: 5000
       })
-      let snap = await service1.list(SID)
-      expect(snap.completed.map((x) => x.id)).toEqual([`subagent:${childId}`, 'brain:4'])
+      let snap
+      try {
+        snap = await service1.list(SID)
+        expect(snap.completed.map((x) => x.id)).toEqual([`subagent:${childId}`, 'brain:4'])
 
-      // Bulk clear hides both completed task and idle subagent without touching brain/ files.
-      snap = await service1.clear(SID)
-      expect(snap.completed).toEqual([])
-      expect(readFileSync(taskLogPath, 'utf8')).toBe(beforeTaskLog)
-      expect(statSync(taskLogPath).mtimeMs).toBe(beforeTaskMtime)
-      expect(readFileSync(descPath, 'utf8')).toBe(beforeDesc)
-      expect(readFileSync(idleMsgPath, 'utf8')).toBe(beforeIdle)
+        // Bulk clear hides both completed task and idle subagent without touching brain/ files.
+        snap = await service1.clear(SID)
+        expect(snap.completed).toEqual([])
+        expect(readFileSync(taskLogPath, 'utf8')).toBe(beforeTaskLog)
+        expect(statSync(taskLogPath).mtimeMs).toBe(beforeTaskMtime)
+        expect(readFileSync(descPath, 'utf8')).toBe(beforeDesc)
+        expect(readFileSync(idleMsgPath, 'utf8')).toBe(beforeIdle)
 
-      // Explicit detail() read still accesses read-only brain task log after clear.
-      expect((await service1.detail(SID, 'brain:4'))?.log).toContain('TASK_OUTPUT_RETAINED')
-      service1.dispose()
+        // Explicit detail() read still accesses read-only brain task log after clear.
+        expect((await service1.detail(SID, 'brain:4'))?.log).toContain('TASK_OUTPUT_RETAINED')
+      } finally {
+        service1.dispose()
+      }
 
       // Watermark persists across ActivityService restart.
       const service2 = new ActivityService({
@@ -1171,62 +1175,65 @@ describe('ActivityService orchestration', () => {
         emit: () => {},
         pollIntervalMs: 5000
       })
-      snap = await service2.list(SID)
-      expect(snap.completed).toEqual([])
+      try {
+        snap = await service2.list(SID)
+        expect(snap.completed).toEqual([])
 
-      // Re-awaken idle subagent with a newer child transcript step.
-      const childSys = makeBrain(home, childId)
-      writeFileSync(
-        join(childSys, 'logs', 'transcript.jsonl'),
-        [
-          {
-            step_index: 0,
-            source: 'USER_EXPLICIT',
-            type: 'USER_INPUT',
-            status: 'DONE',
-            created_at: '2026-12-20T05:21:31.000Z',
-            content: 'Initial task'
-          },
-          {
-            step_index: 1,
-            source: 'MODEL',
-            type: 'PLANNER_RESPONSE',
-            status: 'DONE',
-            created_at: '2026-12-20T05:21:34.000Z',
-            content: 'FIRST_REPLY'
-          },
-          {
-            step_index: 2,
-            source: 'SYSTEM',
-            type: 'SYSTEM_MESSAGE',
-            status: 'DONE',
-            created_at: '2026-12-20T05:22:10.000Z',
-            content: 'Follow-up check'
-          }
-        ]
-          .map((r) => JSON.stringify(r))
-          .join('\n')
-      )
-      snap = await service2.list(SID)
-      expect(snap.running.map((x) => x.id)).toEqual([`subagent:${childId}`])
+        // Re-awaken idle subagent with a newer child transcript step.
+        const childSys = makeBrain(home, childId)
+        writeFileSync(
+          join(childSys, 'logs', 'transcript.jsonl'),
+          [
+            {
+              step_index: 0,
+              source: 'USER_EXPLICIT',
+              type: 'USER_INPUT',
+              status: 'DONE',
+              created_at: '2026-12-20T05:21:31.000Z',
+              content: 'Initial task'
+            },
+            {
+              step_index: 1,
+              source: 'MODEL',
+              type: 'PLANNER_RESPONSE',
+              status: 'DONE',
+              created_at: '2026-12-20T05:21:34.000Z',
+              content: 'FIRST_REPLY'
+            },
+            {
+              step_index: 2,
+              source: 'SYSTEM',
+              type: 'SYSTEM_MESSAGE',
+              status: 'DONE',
+              created_at: '2026-12-20T05:22:10.000Z',
+              content: 'Follow-up check'
+            }
+          ]
+            .map((r) => JSON.stringify(r))
+            .join('\n')
+        )
+        snap = await service2.list(SID)
+        expect(snap.running.map((x) => x.id)).toEqual([`subagent:${childId}`])
 
-      // When it goes idle again with a newer timestamp, it re-surfaces in completed automatically.
-      writeFileSync(
-        join(sys, 'messages', 'idle-2.json'),
-        JSON.stringify({
-          id: 'idle-2',
-          recipient: SID,
-          sender: 'system',
-          timestamp: '2026-12-20T05:22:20.000Z',
-          content: `Subagent ${childId} has gone idle. This was the subagent's most recent response: SECOND_REPLY`,
-          sourceMetadata: { conversationId: childId, stepIndex: 2, rootConversationId: SID }
-        })
-      )
-      snap = await service2.list(SID)
-      expect(snap.running).toEqual([])
-      expect(snap.completed.map((x) => x.id)).toEqual([`subagent:${childId}`])
-      expect((await service2.detail(SID, `subagent:${childId}`))?.reply).toBe('SECOND_REPLY')
-      service2.dispose()
+        // When it goes idle again with a newer timestamp, it re-surfaces in completed automatically.
+        writeFileSync(
+          join(sys, 'messages', 'idle-2.json'),
+          JSON.stringify({
+            id: 'idle-2',
+            recipient: SID,
+            sender: 'system',
+            timestamp: '2026-12-20T05:22:20.000Z',
+            content: `Subagent ${childId} has gone idle. This was the subagent's most recent response: SECOND_REPLY`,
+            sourceMetadata: { conversationId: childId, stepIndex: 2, rootConversationId: SID }
+          })
+        )
+        snap = await service2.list(SID)
+        expect(snap.running).toEqual([])
+        expect(snap.completed.map((x) => x.id)).toEqual([`subagent:${childId}`])
+        expect((await service2.detail(SID, `subagent:${childId}`))?.reply).toBe('SECOND_REPLY')
+      } finally {
+        service2.dispose()
+      }
 
       // Bounded session cap (<= 100) and pruneSessions.
       const boundFile = join(dir, 'bounded.json')
@@ -1279,11 +1286,451 @@ describe('ActivityService orchestration', () => {
             hasDetail: true
           }
         ])
-      ).toThrow(/Cannot read the activity watermark file/)
+      ).toThrow(/ACTIVITY_WATERMARK_UNREADABLE/)
       expect(writeSpy).not.toHaveBeenCalled()
     } finally {
       rmSync(home, { recursive: true, force: true, maxRetries: 3 })
       rmSync(dir, { recursive: true, force: true, maxRetries: 3 })
+    }
+  })
+
+  test('Stage 3 brain-activity regressions: running status clears on DONE, newest >200 messages kept, mismatched conversationId rejected, ANSI stripped before masking, mask before slice, swarm keys deduped, UTF-8 tail aligned', async () => {
+    const home = mkdtempSync(join(tmpdir(), 'agy-s3-brain-'))
+    const childId = '11111111-1111-1111-1111-111111111111'
+    const mismatchFileId = '22222222-2222-2222-2222-222222222222'
+    const mismatchTargetId = '33333333-3333-3333-3333-333333333333'
+    try {
+      const sys = makeBrain(home)
+      mkdirSync(join(sys, 'subagents'), { recursive: true })
+      mkdirSync(join(sys, 'swarm'), { recursive: true })
+
+      // Child step 4 transitions RUNNING -> DONE so subagent becomes idle (not stuck running).
+      writeFileSync(
+        join(sys, 'subagents', `${childId}.json`),
+        JSON.stringify({
+          conversationId: childId,
+          subagentDescriptor: { typeName: 'research', role: 'Clearing Scout' },
+          state: 'SUBAGENT_STATE_ALIVE',
+          spawnStepIndex: 1
+        })
+      )
+      // Mismatched descriptor conversationId vs filename UUID must be rejected.
+      writeFileSync(
+        join(sys, 'subagents', `${mismatchFileId}.json`),
+        JSON.stringify({
+          conversationId: mismatchTargetId,
+          subagentDescriptor: { typeName: 'research', role: 'Spoofed' },
+          state: 'SUBAGENT_STATE_ALIVE',
+          spawnStepIndex: 2
+        })
+      )
+      const childSys = makeBrain(home, childId)
+      writeFileSync(
+        join(childSys, 'logs', 'transcript.jsonl'),
+        [
+          {
+            step_index: 0,
+            source: 'USER_EXPLICIT',
+            type: 'USER_INPUT',
+            status: 'DONE',
+            created_at: '2026-12-20T06:00:00Z',
+            content: 'go'
+          },
+          {
+            step_index: 4,
+            source: 'MODEL',
+            type: 'PLANNER_RESPONSE',
+            status: 'RUNNING',
+            created_at: '2026-12-20T06:00:01Z',
+            content: 'working'
+          },
+          {
+            step_index: 4,
+            source: 'MODEL',
+            type: 'PLANNER_RESPONSE',
+            status: 'DONE',
+            created_at: '2026-12-20T06:00:02Z',
+            content: 'done'
+          }
+        ]
+          .map((r) => JSON.stringify(r))
+          .join('\n')
+      )
+
+      // Write 205 message files where the newest idle message sorts last alphabetically.
+      for (let i = 0; i < 205; i++) {
+        writeFileSync(
+          join(sys, 'messages', `msg-${String(i).padStart(4, '0')}.json`),
+          JSON.stringify({
+            id: `m-${i}`,
+            sender: 'system',
+            timestamp: '2026-12-20T06:00:00Z',
+            content: 'filler'
+          })
+        )
+      }
+      writeFileSync(
+        join(sys, 'messages', 'zzz-idle.json'),
+        JSON.stringify({
+          id: 'idle-latest',
+          sender: 'system',
+          timestamp: '2026-12-20T06:00:10Z',
+          content: `Subagent ${childId} has gone idle. This was the subagent's most recent response: CLEARED_OK`,
+          sourceMetadata: { conversationId: childId, stepIndex: 4, rootConversationId: SID }
+        })
+      )
+
+      // Swarm member names that collide after maskText must get distinct IDs.
+      writeFileSync(
+        join(sys, 'swarm', 'members.json'),
+        JSON.stringify({
+          members: {
+            'worker?token=aaa': { role: 'w1', status: 'idle' },
+            'worker?token=bbb': { role: 'w2', status: 'idle' }
+          }
+        })
+      )
+
+      // Task log with ANSI escape codes around secret + UTF-8 multi-byte tail truncation.
+      writeFileSync(join(sys, 'tasks', 'task-11.log'), '\u001b[32mtoken=ansiSecretValue\u001b[0m\n')
+      writeFileSync(join(sys, 'tasks', 'task-12.log'), '中文测试'.repeat(30_000))
+
+      // Tool summary with secret right at the 200-char boundary must not leak secret tail.
+      const pad = 'a'.repeat(190)
+      writeFileSync(
+        join(sys, 'logs', 'transcript.jsonl'),
+        JSON.stringify({
+          step_index: 11,
+          source: 'MODEL',
+          type: 'RUN_COMMAND',
+          status: 'RUNNING',
+          created_at: '2026-12-20T06:00:00Z',
+          command: `${pad} token=boundarySecret999`,
+          tool_calls: [
+            {
+              id: `tc-${'x'.repeat(300)}token=idSecret`,
+              name: 'run_command',
+              args: { CommandLine: 'echo ok' }
+            }
+          ]
+        })
+      )
+
+      const subs = await readBrainSubagents(home, SID)
+      expect(subs.find((s) => s.role === 'Spoofed')).toBeUndefined()
+      expect(await readBrainSubagentDetail(home, SID, mismatchFileId)).toBeNull()
+      const scout = subs.find((s) => s.role === 'Clearing Scout')
+      expect(scout?.status).toBe('idle')
+      expect(scout?.reply).toBe('CLEARED_OK')
+
+      const swarmItems = subs.filter((s) => s.source === 'swarm')
+      expect(swarmItems).toHaveLength(2)
+      expect(new Set(swarmItems.map((s) => s.id)).size).toBe(2)
+
+      const tasks = await readBrainTasks(home, SID)
+      const t11 = tasks.find((t) => t.stepIndex === 11)
+      expect(t11?.command).not.toContain('boundarySecret999')
+      expect((t11?.toolCallId ?? '').length).toBeLessThanOrEqual(256)
+      expect(t11?.toolCallId ?? '').not.toContain('idSecret')
+
+      const log11 = await readBrainTaskLog(home, SID, 11)
+      expect(log11.log).not.toContain('\u001b[')
+      expect(log11.log).not.toContain('ansiSecretValue')
+
+      const log12 = await readBrainTaskLog(home, SID, 12)
+      expect(log12.truncated).toBe(true)
+      expect(log12.log).not.toContain('\uFFFD')
+    } finally {
+      rmSync(home, { recursive: true, force: true, maxRetries: 3 })
+    }
+  })
+
+  test('ActivityClearStore hardens keys, enforces 1 MiB cap, handles corrupt backup rename failure, and dismisses timestamp-less items individually on bulk clear', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'agy-s3-clear-'))
+    try {
+      const storeFile = join(dir, 'watermarks.json')
+      const store = new ActivityClearStore(storeFile)
+      const noTsA = {
+        kind: 'task' as const,
+        source: 'brain' as const,
+        id: 'brain:1',
+        title: 'no ts 1',
+        status: 'completed' as const,
+        hasDetail: true
+      }
+      const noTsB = { ...noTsA, id: 'brain:2', title: 'no ts 2' }
+
+      // Reject empty, oversized, and prototype-pollution keys.
+      expect(store.dismissItem(SID, '', [], [noTsA])).toBe(false)
+      expect(store.dismissItem(SID, 'x'.repeat(257), [], [noTsA])).toBe(false)
+      expect(store.dismissItem(SID, '__proto__', [], [{ ...noTsA, id: '__proto__' }])).toBe(false)
+      expect(store.dismissItem(SID, 'constructor', [], [{ ...noTsA, id: 'constructor' }])).toBe(
+        false
+      )
+      expect(store.dismissItem(SID, 'prototype', [], [{ ...noTsA, id: 'prototype' }])).toBe(false)
+      expect(store.clearAll('__proto__', [noTsA])).toBe(false)
+
+      // Bulk-clearing timestamp-less items does NOT set clearedBefore=1; future timestamp-less items stay visible.
+      expect(store.clearAll(SID, [noTsA], 1000)).toBe(true)
+      expect(store.filterCompleted(SID, [noTsA, noTsB]).map((x) => x.id)).toEqual(['brain:2'])
+      const persisted = JSON.parse(readFileSync(storeFile, 'utf8'))
+      expect(persisted.sessions[SID].clearedBefore).toBe(0)
+      expect(persisted.sessions[SID].dismissed).toEqual({ 'brain:1': 0 })
+
+      // Oversized file (> 1 MiB) is treated as unreadable without calling readFileSync.
+      const readSpy = vi.fn()
+      const writeSpy = vi.fn()
+      const hugeStore = new ActivityClearStore(join(dir, 'huge.json'), {
+        statSync: () => ({ size: 1024 * 1024 + 1 }),
+        readFileSync: readSpy,
+        writeFileSync: writeSpy
+      })
+      expect(readSpy).not.toHaveBeenCalled()
+      expect(() => hugeStore.clearAll(SID, [noTsA])).toThrow('ACTIVITY_WATERMARK_UNREADABLE')
+      expect(writeSpy).not.toHaveBeenCalled()
+
+      // Failed corrupt-backup rename marks store unreadable so existing file is never overwritten.
+      const corruptRenameStore = new ActivityClearStore(join(dir, 'corrupt.json'), {
+        statSync: () => ({ size: 16 }),
+        readFileSync: () => '{bad json',
+        renameSync: () => {
+          throw new Error('EBUSY')
+        },
+        writeFileSync: writeSpy
+      })
+      expect(() => corruptRenameStore.clearAll(SID, [noTsA])).toThrow(
+        'ACTIVITY_WATERMARK_UNREADABLE'
+      )
+      expect(writeSpy).not.toHaveBeenCalled()
+
+      // Strict sessions shape check rejects non-object sessions (e.g. string "oops").
+      const badShapeFile = join(dir, 'bad-shape.json')
+      writeFileSync(badShapeFile, JSON.stringify({ version: 1, sessions: 'oops' }))
+      const badShapeStore = new ActivityClearStore(badShapeFile)
+      expect(badShapeStore.filterCompleted(SID, [noTsA])).toEqual([noTsA])
+    } finally {
+      rmSync(dir, { recursive: true, force: true, maxRetries: 3 })
+    }
+  })
+
+  test('Stage 3 ActivityService lifecycle, masking, dedup, empty itemId, fingerprint, and cap regressions', async () => {
+    const home = mkdtempSync(join(tmpdir(), 'agy-s3-svc-'))
+    const closeSpy = vi.fn()
+    const watchSpy = vi.fn(() => ({ close: closeSpy, on: vi.fn() }))
+    const broadcasts: HostBroadcast[] = []
+    let devUrl = 'http://admin:s3cr3t@127.0.0.1:5173/?token=urlSecret'
+    let desktopOut = '\u001b[31mpassword=deskSecret\u001b[0m\n'
+    const service = new ActivityService({
+      home,
+      emit: (e) => broadcasts.push(e),
+      syncCommandDebounceMs: 50,
+      pollIntervalMs: 1200,
+      watchDir: watchSpy as never,
+      workRuns: (id) => [
+        {
+          id: 'run-1',
+          parent: id,
+          title: 'Desk worker',
+          prompt: 'hi',
+          output: desktopOut,
+          status: 'done',
+          time: 100,
+          end: 200
+        }
+      ],
+      devServers: () => [
+        {
+          id: 'srv-1',
+          title: 'Web',
+          profile: { name: 'Web', executable: 'node', args: [], cwd: '.' },
+          url: devUrl,
+          seq: 1,
+          output: '\u001b[32mtoken=srvSecret\u001b[0m\n',
+          started: 300
+        }
+      ]
+    })
+    try {
+      const sys = makeBrain(home)
+      // turn_end must keep watching while Activity panel is open on that session.
+      await service.watch(SID)
+      expect(service.activeWatchCount()).toBe(1)
+      service.event({ sessionId: SID, type: 'host', event: { kind: 'turn_start', text: 'go' } })
+      service.event({
+        sessionId: SID,
+        type: 'host',
+        event: { kind: 'turn_end', result: { stopReason: 'end_turn' } }
+      })
+      expect(service.activeWatchCount()).toBe(1)
+      expect(closeSpy).not.toHaveBeenCalled()
+
+      // Non-UUID session must not create a polling timer when sysDir is null and not running.
+      await service.watch('not-a-uuid')
+      expect(service.activeWatchCount()).toBe(0)
+      await service.watch(SID)
+      expect(service.activeWatchCount()).toBe(1)
+
+      // Server URL masked, ANSI stripped before masking on desktop/server/ACP logs.
+      const snap = await service.list(SID)
+      const srvItem = snap.running.find((x) => x.id === 'server:srv-1')
+      expect(srvItem?.subtitle).not.toContain('s3cr3t')
+      expect(srvItem?.subtitle).not.toContain('urlSecret')
+      expect((await service.detail(SID, 'desktop:run-1'))?.log).not.toContain('\u001b[')
+      expect((await service.detail(SID, 'desktop:run-1'))?.log).not.toContain('deskSecret')
+      expect((await service.detail(SID, 'server:srv-1'))?.log).not.toContain('\u001b[')
+      expect((await service.detail(SID, 'server:srv-1'))?.log).not.toContain('srvSecret')
+
+      // list() must not silently advance lastFingerprint without broadcasting.
+      broadcasts.length = 0
+      desktopOut = 'changed output'
+      devUrl = 'http://127.0.0.1:5174'
+      await service.list(SID)
+      service.notifyChange(SID)
+      expect(broadcasts).toEqual([{ type: 'activity', sessionId: SID }])
+
+      // clear(SID, '') must NOT fall through to clearAll().
+      const beforeEmptyClear = await service.list(SID)
+      expect(beforeEmptyClear.completed.map((x) => x.id)).toContain('desktop:run-1')
+      const afterEmptyClear = await service.clear(SID, '')
+      expect(afterEmptyClear.completed.map((x) => x.id)).toContain('desktop:run-1')
+
+      // Completed ACP command deduplicates against completed brain task by normalized command when toolCallId differs.
+      vi.useFakeTimers()
+      try {
+        writeFileSync(
+          join(sys, 'messages', 'done-task.json'),
+          JSON.stringify({
+            id: 'done-1',
+            sender: `${SID}/task-20`,
+            timestamp: '2026-12-20T06:00:10Z',
+            content: `Task id "${SID}/task-20" finished with result:\nDuration: 3s\nCommand exited with code 0.`,
+            sourceMetadata: {
+              tool: {
+                stepIndex: 20,
+                toolCall: {
+                  name: 'run_command',
+                  argumentsJson: JSON.stringify({ CommandLine: 'npm   run   verify' })
+                }
+              }
+            }
+          })
+        )
+        service.event({
+          sessionId: SID,
+          type: 'update',
+          update: {
+            sessionUpdate: 'tool_call',
+            toolCallId: 'acp-dup-done',
+            name: 'run_command',
+            kind: 'execute',
+            status: 'in_progress',
+            title: 'Verify',
+            rawInput: { CommandLine: 'npm run verify' }
+          }
+        })
+        vi.advanceTimersByTime(60)
+        service.event({
+          sessionId: SID,
+          type: 'update',
+          update: {
+            sessionUpdate: 'tool_call_update',
+            toolCallId: 'acp-dup-done',
+            status: 'completed',
+            rawOutput: { output: '\u001b[33mtoken=acpSecret\u001b[0m\n', exit_code: 0 }
+          }
+        })
+        const dedupSnap = await service.list(SID)
+        const verifyItems = dedupSnap.completed.filter(
+          (x) => (x.command ?? '').replace(/\s+/g, ' ') === 'npm run verify'
+        )
+        expect(verifyItems).toHaveLength(1)
+        expect(verifyItems[0].source).toBe('brain')
+
+        // Cap completed ACP records per session at 50 and verify ANSI+mask on ACP detail.
+        for (let i = 0; i < 60; i++) {
+          const id = `cap-${i}`
+          service.event({
+            sessionId: SID,
+            type: 'update',
+            update: {
+              sessionUpdate: 'tool_call',
+              toolCallId: id,
+              name: 'run_command',
+              kind: 'execute',
+              status: 'in_progress',
+              title: `cmd ${i}`,
+              rawInput: { CommandLine: `echo ${i}` }
+            }
+          })
+          vi.advanceTimersByTime(60)
+          service.event({
+            sessionId: SID,
+            type: 'update',
+            update: {
+              sessionUpdate: 'tool_call_update',
+              toolCallId: id,
+              status: 'completed',
+              rawOutput: { output: `\u001b[32mtoken=capSecret${i}\u001b[0m\n`, exit_code: 0 }
+            }
+          })
+        }
+        const capSnap = await service.list(SID)
+        const acpCompleted = capSnap.completed.filter((x) => x.source === 'acp')
+        expect(acpCompleted).toHaveLength(50)
+        const lastDetail = await service.detail(SID, 'acp:cap-59')
+        expect(lastDetail?.log).not.toContain('\u001b[')
+        expect(lastDetail?.log).not.toContain('capSecret59')
+
+        // resetAgent cancels pending ACP debounce timers and finalizes promoted commands as failed.
+        broadcasts.length = 0
+        service.event({
+          sessionId: SID,
+          type: 'host',
+          event: { kind: 'turn_start', text: 'run' }
+        })
+        service.event({
+          sessionId: SID,
+          type: 'update',
+          update: {
+            sessionUpdate: 'tool_call',
+            toolCallId: 'pending-before-restart',
+            name: 'run_command',
+            kind: 'execute',
+            status: 'in_progress',
+            title: 'never fires'
+          }
+        })
+        service.resetAgent()
+        vi.advanceTimersByTime(200)
+        const afterReset = await service.list(SID)
+        expect(
+          afterReset.running.find((x) => x.id === 'acp:pending-before-restart')
+        ).toBeUndefined()
+
+        // forgetSession clears pending debounce timers, caches, and stops watcher.
+        service.event({
+          sessionId: SID,
+          type: 'update',
+          update: {
+            sessionUpdate: 'tool_call',
+            toolCallId: 'pending-before-forget',
+            name: 'run_command',
+            kind: 'execute',
+            status: 'in_progress',
+            title: 'forgotten'
+          }
+        })
+        broadcasts.length = 0
+        service.forgetSession(SID)
+        vi.advanceTimersByTime(200)
+        expect(service.activeWatchCount()).toBe(0)
+        expect(broadcasts).toEqual([])
+      } finally {
+        vi.useRealTimers()
+      }
+    } finally {
+      service.dispose()
+      rmSync(home, { recursive: true, force: true, maxRetries: 3 })
     }
   })
 })

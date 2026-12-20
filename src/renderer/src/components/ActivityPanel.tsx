@@ -256,14 +256,15 @@ export function ActivityPanel({
   const { t } = useI18n()
   const snapshot = useActivitySnapshot(api, sessionId)
   const [detailState, setDetailState] = useState<{
+    sessionId: string
     itemId: string
     detail: ActivityDetail | null
   } | null>(null)
 
   useEffect(() => {
-    void api.activityWatch(sessionId)
+    void api.activityWatch(sessionId).catch(() => {})
     return () => {
-      void api.activityWatch(null)
+      void api.activityWatch(null).catch(() => {})
     }
   }, [api, sessionId])
 
@@ -275,7 +276,9 @@ export function ActivityPanel({
       const current = ++seq
       void api.activityDetail(sessionId, selectedItemId).then(
         (result) => {
-          if (live && current === seq) setDetailState({ itemId: selectedItemId, detail: result })
+          if (live && current === seq) {
+            setDetailState({ sessionId, itemId: selectedItemId, detail: result })
+          }
         },
         () => {}
       )
@@ -291,7 +294,9 @@ export function ActivityPanel({
   }, [api, sessionId, selectedItemId])
 
   const detail =
-    selectedItemId && detailState?.itemId === selectedItemId ? detailState.detail : null
+    selectedItemId && detailState?.sessionId === sessionId && detailState.itemId === selectedItemId
+      ? detailState.detail
+      : null
   const selectedItem = selectedItemId
     ? ([...snapshot.running, ...snapshot.completed].find((it) => it.id === selectedItemId) ??
       detail?.item)
@@ -418,20 +423,19 @@ export function ActivityPanel({
                         <b>{item.kind === 'task' ? <code>{item.title}</code> : item.title}</b>
                         <span>{activityCompletedSummary(item, t)}</span>
                       </span>
+                      <Icon name="chevronRight" size={13} className="act-row-chev" />
                     </button>
                     <button
                       type="button"
                       className="act-row-x"
                       aria-label={t('activityDismissItem', { title: item.title })}
                       title={t('activityClear')}
-                      onClick={(e) => {
-                        e.stopPropagation()
+                      onClick={() => {
                         void api.activityClear(sessionId, item.id).catch(() => {})
                       }}
                     >
                       <Icon name="x" size={12} />
                     </button>
-                    <Icon name="chevronRight" size={13} className="act-row-chev" />
                   </div>
                 ))
               )}

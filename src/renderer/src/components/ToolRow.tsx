@@ -1,12 +1,15 @@
-import { useState } from 'react'
+import { useContext, useState } from 'react'
+import { fileUrlToPath } from '../../../shared/paths'
 import type { ToolItem } from '../../../shared/types'
-import { toolFailed } from './turn-activity'
-import { ToolResults } from './ToolResults'
-import { KIND_ICON, toolLineLabel } from './tool-label'
-import { useElapsed, formatElapsed } from './useElapsed'
+import { FilePreviewContext } from '../file-links'
+import { useI18n } from '../i18n'
+import { RawParamsToggle } from './ActivityStepBody'
 import { Diff } from './Diff'
 import { Icon } from './Icon'
-import { useI18n } from '../i18n'
+import { KIND_ICON, toolLineLabel } from './tool-label'
+import { ToolResults } from './ToolResults'
+import { toolFailed } from './turn-activity'
+import { formatElapsed, useElapsed } from './useElapsed'
 
 /** One line per tool call; click to expand. */
 export function ToolRow({
@@ -19,9 +22,12 @@ export function ToolRow({
   onOpenActivity?: (item: ToolItem) => void
 }): React.JSX.Element {
   const { t, lang } = useI18n()
+  const openPreview = useContext(FilePreviewContext)
   const [open, setOpen] = useState(false)
   const failed = toolFailed(item)
   const isLive = live && !failed && (item.status === 'in_progress' || item.status === 'pending')
+  const canOpenActivity =
+    isLive && !!onOpenActivity && (item.kind === 'execute' || item.name === 'invoke_subagent')
   const failure = failed
     ? item.exitCode
       ? t('activityExit', { code: item.exitCode })
@@ -63,7 +69,7 @@ export function ToolRow({
       className={`tool-row status-${failed ? 'failed' : item.status}${isLive ? ' live-row' : ''}${open ? ' open' : ''}`}
       data-testid="tool-row"
     >
-      {isLive && onOpenActivity ? (
+      {canOpenActivity ? (
         <div className="tool-live-head">
           {toggleButton}
           <button type="button" className="tool-open-activity" onClick={() => onOpenActivity(item)}>
@@ -83,15 +89,26 @@ export function ToolRow({
         <div className="tool-detail">
           <div className="tool-name">{item.name}</div>
           {item.paths.length > 0 && (
-            <ul className="tool-paths">
-              {item.paths.map((p) => (
-                <li key={p}>{p}</li>
-              ))}
+            <ul className="file-list">
+              {item.paths.map((rawPath) => {
+                const targetPath = fileUrlToPath(rawPath) ?? rawPath
+                return (
+                  <li key={rawPath}>
+                    <button
+                      type="button"
+                      className="file-link"
+                      title={targetPath}
+                      onClick={(e) => openPreview({ path: targetPath }, e.currentTarget)}
+                    >
+                      <Icon name="file" size={12} />
+                      <span className="file-link-path">{targetPath}</span>
+                    </button>
+                  </li>
+                )
+              })}
             </ul>
           )}
-          {item.rawInput !== undefined && (
-            <pre className="tool-args">{JSON.stringify(item.rawInput, null, 2)}</pre>
-          )}
+          <RawParamsToggle calls={[item]} />
           {item.diffs.map((d, i) => (
             <Diff key={`${d.path}-${i}`} path={d.path} oldText={d.oldText} newText={d.newText} />
           ))}

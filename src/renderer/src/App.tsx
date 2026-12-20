@@ -213,7 +213,12 @@ function Shell({ api, host }: { api: AgyApi; host: HostState }): React.JSX.Eleme
   )
   const activitySnapshot = useActivitySnapshot(api, view?.sessionId ?? '', view?.running)
   const runningSubagents = useMemo(
-    () => activitySnapshot.running.filter((item) => item.kind === 'subagent'),
+    () =>
+      activitySnapshot.running.filter(
+        (item) =>
+          item.kind === 'subagent' ||
+          (item.kind === 'task' && item.source === 'brain' && item.status === 'running')
+      ),
     [activitySnapshot.running]
   )
   const closeActivity = (): void => {

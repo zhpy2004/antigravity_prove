@@ -3,6 +3,8 @@ import type { McpAppAction } from '../shared/extensions'
 import { readFileSync as readWidgetScript } from 'node:fs'
 import { WidgetPreview } from './widget-preview'
 import { ActivityService } from './activity-service'
+import { isValidActivityItemId } from './activity-clear-store'
+import { UUID_RE } from './brain-activity'
 import { WorkService, WORK_TOOLS } from './work-service'
 import type { ScheduleInput, WorkAction } from '../shared/work'
 import { describeSchedule, nextTime, scheduleTime } from '../shared/schedule-rules'
@@ -442,6 +444,7 @@ async function doRestart(): Promise<void> {
   const old = acp
   const oldManager = manager
   work?.interrupt()
+  activityService?.resetAgent()
   acp = null
   manager = null
   oldManager?.removeAllListeners('event')
@@ -851,6 +854,19 @@ async function confirmExtension(action: string, target: string): Promise<boolean
   return result.response === 1
 }
 
+async function authorizeActivitySession(sid: unknown): Promise<string> {
+  if (typeof sid !== 'string' || !UUID_RE.test(sid)) throw Error('ACTIVITY_SESSION')
+  if (!activityService || restarting) await agentReady.catch(() => {})
+  if (
+    manager?.isLoaded(sid) ||
+    ownSessions?.ids().has(sid) ||
+    (manager && (await manager.listSessions().catch(() => [])).some((s) => s.sessionId === sid))
+  ) {
+    return sid
+  }
+  throw Error('ACTIVITY_SESSION')
+}
+
 async function dispatch(method: string, args: unknown[]): Promise<unknown> {
   if (method === 'work') {
     if (!work) await agentReady
@@ -858,30 +874,33 @@ async function dispatch(method: string, args: unknown[]): Promise<unknown> {
     return work.act(args[0], args[1] as WorkAction)
   }
   if (method === 'activityList') {
-    if (typeof args[0] !== 'string' || !args[0]) throw Error('ACTIVITY_SESSION')
-    if (!activityService) await agentReady.catch(() => {})
+    const sid = await authorizeActivitySession(args[0])
     if (!activityService)
-      return { sessionId: args[0], running: [], completed: [], updatedAt: Date.now() }
-    return activityService.list(args[0])
+      return { sessionId: sid, running: [], completed: [], updatedAt: Date.now() }
+    return activityService.list(sid)
   }
   if (method === 'activityDetail') {
-    if (typeof args[0] !== 'string' || typeof args[1] !== 'string') throw Error('ACTIVITY_INPUT')
-    if (!activityService) await agentReady.catch(() => {})
+    const itemId = args[1]
+    if (!isValidActivityItemId(itemId)) throw Error('ACTIVITY_INPUT')
+    const sid = await authorizeActivitySession(args[0])
     if (!activityService) return null
-    return activityService.detail(args[0], args[1])
+    return activityService.detail(sid, itemId)
   }
   if (method === 'activityWatch') {
-    const sid = args[0]
-    if (sid !== null && typeof sid !== 'string') throw Error('ACTIVITY_INPUT')
-    if (!activityService) await agentReady.catch(() => {})
+    const rawSid = args[0]
+    if (rawSid === null) {
+      if (!activityService) await agentReady.catch(() => {})
+      await activityService?.watch(null)
+      return undefined
+    }
+    const sid = await authorizeActivitySession(rawSid)
     await activityService?.watch(sid)
     return undefined
   }
   if (method === 'activityClear') {
-    const [sid, itemId] = args
-    if (typeof sid !== 'string' || !sid || (itemId !== undefined && typeof itemId !== 'string'))
-      throw Error('ACTIVITY_INPUT')
-    if (!activityService) await agentReady.catch(() => {})
+    const itemId = args[1]
+    if (itemId !== undefined && !isValidActivityItemId(itemId)) throw Error('ACTIVITY_INPUT')
+    const sid = await authorizeActivitySession(args[0])
     if (!activityService)
       return { sessionId: sid, running: [], completed: [], updatedAt: Date.now() }
     return activityService.clear(sid, itemId)

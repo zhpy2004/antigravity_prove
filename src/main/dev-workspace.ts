@@ -8,7 +8,8 @@ import type {
   DevEvent,
   DevProfile,
   DevSnapshot,
-  ShellName
+  ShellName,
+  TerminalInfo
 } from '../shared/dev-workspace'
 import type { PluginToolDef } from '../shared/plugin-api'
 import { DevProcesses } from './dev-processes'
@@ -504,7 +505,7 @@ export class DevWorkspace {
     )
   }
   /** Read-only list of profile dev servers for the session (never allocates a new space). */
-  servers(id: string): import('../shared/dev-workspace').TerminalInfo[] {
+  servers(id: string): TerminalInfo[] {
     const space = this.spaces.get(id)
     if (!space) return []
     return space.processes
