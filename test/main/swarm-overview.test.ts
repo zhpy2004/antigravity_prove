@@ -1,9 +1,9 @@
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync, symlinkSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, realpathSync, writeFileSync, rmSync, symlinkSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { swarmOverview } from '../../src/main/swarm-overview'
 test('native swarm reads bounded plan, narrator and board for just this session', async () => {
-  const home = mkdtempSync(join(tmpdir(), 'agy-swarm-'))
+  const home = realpathSync.native(mkdtempSync(join(tmpdir(), 'agy-swarm-')))
   const id = 'aaaaaaaa-1234-5678-aaaa-123456789abc'
   const dir = join(home, '.gemini', 'antigravity-cli', 'brain', id, '.system_generated', 'swarm')
   try {
@@ -48,7 +48,7 @@ test('native swarm reads bounded plan, narrator and board for just this session'
 })
 
 test('screenshot timeline reads only a selected raster file under the posting worker directory', async () => {
-  const home = mkdtempSync(join(tmpdir(), 'agy-frames-'))
+  const home = realpathSync.native(mkdtempSync(join(tmpdir(), 'agy-frames-')))
   const id = '00000000-1234-2222-aaaa-123456789abc',
     worker = 'b1784e49-9758-48cc-8368-679454643a05'
   const brain = join(home, '.gemini', 'antigravity-cli', 'brain'),
