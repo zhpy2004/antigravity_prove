@@ -667,7 +667,26 @@ const en = {
   dailyBarsHeading: 'Daily turns, last 28 days',
   dailyBarsLabel: 'Daily turns, last {n} days',
   dailyBarTitle: '{day} · {turns} turns',
-  modelShare7: 'By model (last 7 days)'
+  modelShare7: 'By model (last 7 days)',
+  // live activity monitor
+  activityPanel: 'Activity',
+  activityRunningCount: '{count} running',
+  activityRunningSection: 'Running',
+  activityEmptyRunning: 'No running activity',
+  activityBack: 'Back to activity list',
+  activityWiden: 'Widen panel',
+  activityNarrow: 'Restore panel width',
+  activityClose: 'Close panel',
+  activityTaskSubtitle: 'Background command',
+  activityDesktopSubtitle: 'Background run',
+  activityServerSubtitle: 'Dev server',
+  activityStatusRunning: 'Running',
+  activityStatusCompleted: 'Completed',
+  activityStatusFailed: 'Failed',
+  activityLog: 'Command log',
+  activityLogEmpty: 'No output yet.',
+  activityLogMissing: 'Log unavailable.',
+  activityLogTruncated: 'Latest output'
 }
 
 export type MessageKey = keyof typeof en
@@ -1294,7 +1313,25 @@ const zh: Record<MessageKey, string> = {
   dailyBarsHeading: '近 28 天每日回合数',
   dailyBarsLabel: '近 {n} 天每日回合数',
   dailyBarTitle: '{day} · {turns} 回合',
-  modelShare7: '按模型（近 7 天）'
+  modelShare7: '按模型（近 7 天）',
+  activityPanel: '活动',
+  activityRunningCount: '{count} 运行中',
+  activityRunningSection: '运行中',
+  activityEmptyRunning: '暂无运行中项目',
+  activityBack: '返回活动列表',
+  activityWiden: '加宽面板',
+  activityNarrow: '恢复面板宽度',
+  activityClose: '关闭面板',
+  activityTaskSubtitle: '后台命令',
+  activityDesktopSubtitle: '后台运行',
+  activityServerSubtitle: '开发服务',
+  activityStatusRunning: '运行中',
+  activityStatusCompleted: '已完成',
+  activityStatusFailed: '失败',
+  activityLog: '命令日志',
+  activityLogEmpty: '暂无输出。',
+  activityLogMissing: '日志不可用。',
+  activityLogTruncated: '最新输出'
 }
 
 export type Lang = 'en' | 'zh'

@@ -24,6 +24,7 @@ import type {
   WorktreeStep
 } from './git-types'
 import type { PluginInfo, SessionFeatureInfo } from './plugin-api'
+import type { ActivityDetail, ActivitySnapshot } from './activity'
 import type {
   AgentInfo,
   AgyUpgradeInfo,
@@ -77,6 +78,7 @@ export type HostBroadcast =
   | { type: 'work-open'; init: SessionInit; cwd: string }
   | { type: 'work-change'; sessionId: string }
   | { type: 'work-title'; sessionId: string; title: string }
+  | { type: 'activity'; sessionId: string }
   | { type: 'mcp' }
   | { type: 'extensions-changed' }
   /** Progress of a worktree being created for a new session. */
@@ -180,6 +182,9 @@ export type AgyMethod =
   | 'changeMcp'
   | 'sessionMcp'
   | 'setSessionMcp'
+  | 'activityList'
+  | 'activityDetail'
+  | 'activityWatch'
 
 const METHODS: ReadonlySet<string> = new Set<AgyMethod>([
   'newSession',
@@ -249,7 +254,10 @@ const METHODS: ReadonlySet<string> = new Set<AgyMethod>([
   'managedMcp',
   'changeMcp',
   'sessionMcp',
-  'setSessionMcp'
+  'setSessionMcp',
+  'activityList',
+  'activityDetail',
+  'activityWatch'
 ])
 
 /** The main process dispatches only these names, so the renderer can't reach arbitrary properties. */
@@ -398,6 +406,10 @@ export interface AgyApi {
   sessionFeatures(sessionId: string | null): Promise<SessionFeatureInfo[]>
   /** 'deferred': the session is busy and reloads when its turn ends. Rejects if the reload fails. */
   setSessionFeature(sessionId: string, key: string, on: boolean): Promise<'reloaded' | 'deferred'>
+  activityList(sessionId: string): Promise<ActivitySnapshot>
+  activityDetail(sessionId: string, itemId: string): Promise<ActivityDetail | null>
+  /** Enable or disable on-demand brain watching for a session while its Activity panel is open. */
+  activityWatch(sessionId: string | null): Promise<void>
   /** Local path of a dropped file (preload only, no IPC). */
   pathForFile(file: File): string
   onHost(cb: (e: HostBroadcast) => void): () => void

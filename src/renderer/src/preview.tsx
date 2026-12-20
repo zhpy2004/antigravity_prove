@@ -566,6 +566,13 @@ const api: AgyApi = {
     return 'E:\\demo-workspace'
   },
   restartAgent: ok,
+  async activityList(sessionId) {
+    return { sessionId, running: [], completed: [], updatedAt: Date.now() }
+  },
+  async activityDetail() {
+    return null
+  },
+  activityWatch: ok,
   onEvent(cb) {
     listeners.push(cb)
     return () => {

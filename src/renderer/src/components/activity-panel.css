@@ -1,0 +1,307 @@
+.rail-card.rail-activity-card {
+  border-color: color-mix(in srgb, var(--accent) 34%, var(--border));
+}
+.rail-activity-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px 6px;
+}
+.rail-activity-head h4 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+}
+.rail-head-link {
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--accent);
+  padding: 2px 6px;
+  margin: -2px -6px -2px 0;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.rail-head-link:hover {
+  background: var(--hover);
+}
+.rail-head-link:focus-visible,
+.rail-act-row:focus-visible,
+.activity-dock-icon-btn:focus-visible,
+.act-row:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.rail-act-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 0 6px 8px;
+}
+.rail-act-row {
+  width: 100%;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 7px 6px;
+  border-radius: 8px;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.12s;
+}
+.rail-act-row:hover {
+  background: var(--hover);
+}
+.rail-row-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.rail-row-info b {
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rail-row-info b code {
+  font-family: var(--mono);
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--text);
+}
+.rail-row-info span {
+  font-size: 11.5px;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.act-spin {
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  border: 2px solid var(--border-strong);
+  border-top-color: var(--accent);
+  animation: act-spin 1s linear infinite;
+  flex: none;
+}
+@keyframes act-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .act-spin {
+    animation: none;
+  }
+}
+
+/* Claude-style minimal master-detail Activity dock */
+.workspace-tools.activity-dock {
+  min-width: 340px;
+  max-width: min(480px, 48vw);
+  background: var(--bg);
+}
+.workspace-tools.activity-dock.activity-dock-wide {
+  max-width: min(480px, 60vw);
+}
+.activity-dock-head {
+  height: 44px;
+  padding: 0 10px 0 12px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  border-bottom: 1px solid var(--border);
+  flex: none;
+  background: var(--surface);
+}
+.activity-dock-icon-btn {
+  width: 26px;
+  height: 26px;
+  border: 0;
+  background: none;
+  border-radius: 7px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--muted);
+  cursor: pointer;
+  flex: none;
+  padding: 0;
+}
+.activity-dock-icon-btn:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+.activity-dock-title {
+  flex: 1;
+  min-width: 0;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.activity-dock-body {
+  flex: 1;
+  overflow-y: auto;
+  padding: 14px 16px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-height: 0;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-strong) transparent;
+}
+.activity-dock-body::-webkit-scrollbar,
+.task-log::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+.activity-dock-body::-webkit-scrollbar-track,
+.task-log::-webkit-scrollbar-track {
+  background: transparent;
+}
+.activity-dock-body::-webkit-scrollbar-thumb,
+.task-log::-webkit-scrollbar-thumb {
+  background: var(--border-strong);
+  border-radius: 999px;
+}
+.act-section {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.act-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 6px 4px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--faint);
+}
+.act-row {
+  width: 100%;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 8px;
+  border-radius: 9px;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.12s;
+}
+.act-row:hover {
+  background: var(--hover);
+}
+.act-row-icon {
+  width: 15px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  color: var(--muted);
+}
+.act-row-icon.ok {
+  color: var(--ok);
+}
+.act-row-icon.failed {
+  color: var(--danger);
+}
+.act-row-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.act-row-main b {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.act-row-main b code {
+  font-family: var(--mono);
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text);
+}
+.act-row-main span {
+  font-size: 11.5px;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.act-row-chev {
+  color: var(--faint);
+  flex: none;
+}
+.act-empty {
+  padding: 8px 6px;
+  font-size: 12px;
+  color: var(--faint);
+}
+.task-status-line {
+  font-size: 12px;
+  color: var(--muted);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-variant-numeric: tabular-nums;
+  margin-top: -2px;
+}
+.task-status-line.ok {
+  color: var(--ok);
+}
+.task-status-line.failed {
+  color: var(--danger);
+}
+.task-status-trunc {
+  margin-left: auto;
+  font-size: 11px;
+  color: var(--faint);
+}
+.task-log {
+  flex: 1;
+  min-height: 220px;
+  margin: 0;
+  font-family: var(--mono);
+  font-size: 12px;
+  line-height: 1.65;
+  color: var(--muted);
+  background: var(--surface);
+  border-radius: 10px;
+  padding: 12px 14px;
+  overflow-y: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-strong) transparent;
+}
+.task-log-empty {
+  color: var(--faint);
+}

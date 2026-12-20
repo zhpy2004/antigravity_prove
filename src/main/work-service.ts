@@ -270,6 +270,18 @@ export class WorkService {
     }
     return false
   }
+  /** Read-only snapshot of project-scoped child runs for the unified Activity monitor. */
+  activityRuns(id: string): WorkRun[] {
+    try {
+      const cwd = this.cwd(id)
+      const scoped = new Set(this.scope(cwd))
+      return [...this.runs.values()]
+        .filter((run) => run.id !== id && scoped.has(run.id))
+        .map((run) => ({ ...run }))
+    } catch {
+      return []
+    }
+  }
   interrupt(): void {
     for (const run of this.runs.values()) {
       if (run.status === 'running' || run.status === 'starting') this.interruptRun(run)

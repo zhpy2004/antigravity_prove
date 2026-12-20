@@ -7,6 +7,7 @@ import { BrowserPanel, TerminalSurface } from './DevPanels'
 import type { Dock, Pane, ToolTab } from './dev-dock'
 import { closeDraft } from './editor-drafts'
 import { WorkPanel } from './WorkPanel'
+import { ActivityPanel } from './ActivityPanel'
 import { McpPanel } from './SkillWidget'
 import { Icon, type IconName } from './Icon'
 import './workspace-tools.css'
@@ -21,7 +22,8 @@ const labels: Record<Pane, [string, string]> = {
   parallel: ['并行协作', 'Parallel work'],
   schedule: ['定时任务', 'Scheduled tasks'],
   review: ['代码审查', 'Code review'],
-  pr: ['PR 与 CI', 'PR & CI']
+  pr: ['PR 与 CI', 'PR & CI'],
+  activity: ['活动', 'Activity']
 }
 const tabIcons: Record<Pane, IconName> = {
   terminal: 'terminal',
@@ -34,7 +36,8 @@ const tabIcons: Record<Pane, IconName> = {
   schedule: 'refresh',
   review: 'search',
   pr: 'branch',
-  mcpApp: 'puzzle'
+  mcpApp: 'puzzle',
+  activity: 'activity'
 }
 export function WorkspaceTools({
   dock: d,
@@ -42,6 +45,7 @@ export function WorkspaceTools({
   catalogOptions,
   onDiff,
   onActivate,
+  onCloseActivity,
   children
 }: {
   dock: Dock
@@ -49,6 +53,7 @@ export function WorkspaceTools({
   catalogOptions?: ConfigOption[]
   onDiff: (path?: string) => void
   onActivate: (id: string) => void
+  onCloseActivity?: () => void
   children: ReactNode
 }): React.JSX.Element {
   const { state, act, error, zh } = useWorkspace(d)
@@ -154,6 +159,27 @@ export function WorkspaceTools({
   const width = l.width ?? Math.round(window.innerWidth * 0.44)
   const resize = (value: number): void =>
     patch({ width: Math.max(340, Math.min(window.innerWidth - 260, value)) })
+  if (active?.kind === 'activity') {
+    const wide = !!l.activityWide
+    return (
+      <aside
+        aria-label={zh ? '活动' : 'Activity'}
+        className={'workspace-tools activity-dock' + (wide ? ' activity-dock-wide' : '')}
+        style={{ width: wide ? '480px' : '360px' }}
+      >
+        <ActivityPanel
+          sessionId={d.id}
+          api={d.api}
+          selectedItemId={active.resource}
+          wide={wide}
+          onBack={() => d.open({ kind: 'activity', key: 'activity', resource: undefined })}
+          onSelect={(itemId) => d.open({ kind: 'activity', key: 'activity', resource: itemId })}
+          onToggleWide={() => patch({ activityWide: !wide })}
+          onClose={() => (onCloseActivity ? onCloseActivity() : d.close('activity'))}
+        />
+      </aside>
+    )
+  }
   return (
     <aside
       aria-label={zh ? '工作区工具' : 'Workspace tools'}
@@ -319,6 +345,7 @@ export function WorkspaceTools({
                     'file',
                     'diff',
                     'plan',
+                    'activity',
                     'tasks',
                     'parallel',
                     'schedule',

@@ -77,6 +77,9 @@ const api: AgyApi = {
   setSessionMcp: call('setSessionMcp'),
   sessionFeatures: call('sessionFeatures'),
   setSessionFeature: call('setSessionFeature'),
+  activityList: call('activityList'),
+  activityDetail: call('activityDetail'),
+  activityWatch: call('activityWatch'),
   // Sandboxed renderers no longer get File.path; Electron's webUtils gives the real path.
   pathForFile: (file) => webUtils.getPathForFile(file),
   onHost(cb) {
