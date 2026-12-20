@@ -156,6 +156,16 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.activity-tools-menu-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+}
+.activity-tools-menu {
+  top: 32px;
+  right: 0;
+}
 .activity-dock-body {
   flex: 1;
   overflow-y: auto;
@@ -224,8 +234,73 @@
 .act-row-icon.ok {
   color: var(--ok);
 }
+.act-clear {
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--muted);
+  padding: 2px 6px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.act-clear:hover:not(:disabled) {
+  color: var(--text);
+  background: var(--hover);
+}
+.act-clear:focus-visible,
+.act-row-x:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
 .act-row-icon.failed {
   color: var(--danger);
+}
+.act-row-icon.idle {
+  color: var(--starlight, var(--accent));
+}
+.act-row-x {
+  width: 22px;
+  height: 22px;
+  border: 0;
+  background: none;
+  padding: 0;
+  border-radius: 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--faint);
+  opacity: 0.72;
+  cursor: pointer;
+  flex: none;
+}
+.act-row-wrap {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding-right: 8px;
+  border-radius: 9px;
+  transition: background 0.12s;
+}
+.act-row-wrap:hover {
+  background: var(--hover);
+}
+.act-row-wrap > .act-row {
+  flex: 1;
+  min-width: 0;
+  padding-right: 4px;
+}
+.act-row-wrap > .act-row:hover {
+  background: none;
+}
+.act-row-wrap:hover .act-row-x,
+.act-row-x:focus-visible {
+  opacity: 1;
+}
+.act-row-x:hover {
+  background: var(--hover);
+  color: var(--text);
 }
 .act-row-main {
   flex: 1;
@@ -474,4 +549,18 @@
   display: inline-flex;
   align-items: center;
   gap: 3px;
+}
+
+/* Match the 900px narrow layout contract from live-activity-turn-flow-preview.html */
+@media (max-width: 980px) {
+  .workspace:has(> .workspace-tools.activity-dock) > .sidebar {
+    display: none;
+  }
+  .workspace-tools.activity-dock {
+    min-width: 290px;
+    max-width: min(44vw, 360px);
+  }
+  .workspace-tools.activity-dock.activity-dock-wide {
+    max-width: min(56vw, 480px);
+  }
 }

@@ -573,6 +573,9 @@ const api: AgyApi = {
     return null
   },
   activityWatch: ok,
+  async activityClear(sessionId) {
+    return { sessionId, running: [], completed: [], updatedAt: Date.now() }
+  },
   onEvent(cb) {
     listeners.push(cb)
     return () => {

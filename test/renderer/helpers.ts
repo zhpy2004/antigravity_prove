@@ -146,6 +146,12 @@ export function fakeApi(): AgyApi & { [K in keyof AgyApi]: ReturnType<typeof vi.
     })),
     activityDetail: vi.fn(async () => null),
     activityWatch: vi.fn(async () => {}),
+    activityClear: vi.fn(async (sessionId: string) => ({
+      sessionId,
+      running: [],
+      completed: [],
+      updatedAt: 0
+    })),
     onHost: vi.fn(() => () => {})
   } as never
 }

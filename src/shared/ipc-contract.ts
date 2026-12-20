@@ -185,6 +185,7 @@ export type AgyMethod =
   | 'activityList'
   | 'activityDetail'
   | 'activityWatch'
+  | 'activityClear'
 
 const METHODS: ReadonlySet<string> = new Set<AgyMethod>([
   'newSession',
@@ -257,7 +258,8 @@ const METHODS: ReadonlySet<string> = new Set<AgyMethod>([
   'setSessionMcp',
   'activityList',
   'activityDetail',
-  'activityWatch'
+  'activityWatch',
+  'activityClear'
 ])
 
 /** The main process dispatches only these names, so the renderer can't reach arbitrary properties. */
@@ -410,6 +412,8 @@ export interface AgyApi {
   activityDetail(sessionId: string, itemId: string): Promise<ActivityDetail | null>
   /** Enable or disable on-demand brain watching for a session while its Activity panel is open. */
   activityWatch(sessionId: string | null): Promise<void>
+  /** Dismiss one completed item or bulk-clear completed items via bounded desktop watermark. */
+  activityClear(sessionId: string, itemId?: string): Promise<ActivitySnapshot>
   /** Local path of a dropped file (preload only, no IPC). */
   pathForFile(file: File): string
   onHost(cb: (e: HostBroadcast) => void): () => void

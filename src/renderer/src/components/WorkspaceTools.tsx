@@ -159,8 +159,21 @@ export function WorkspaceTools({
   const width = l.width ?? Math.round(window.innerWidth * 0.44)
   const resize = (value: number): void =>
     patch({ width: Math.max(340, Math.min(window.innerWidth - 260, value)) })
+  const addMenuKinds = [
+    'browser',
+    'file',
+    'diff',
+    'plan',
+    'activity',
+    'tasks',
+    'parallel',
+    'schedule',
+    'review',
+    'pr'
+  ] as const
   if (active?.kind === 'activity') {
     const wide = !!l.activityWide
+    const otherTabs = l.tabs.filter((t) => t.kind !== 'activity')
     return (
       <aside
         aria-label={zh ? '活动' : 'Activity'}
@@ -176,6 +189,92 @@ export function WorkspaceTools({
           onSelect={(itemId) => d.open({ kind: 'activity', key: 'activity', resource: itemId })}
           onToggleWide={() => patch({ activityWide: !wide })}
           onClose={() => (onCloseActivity ? onCloseActivity() : d.close('activity'))}
+          headerMenu={
+            <div
+              className="activity-tools-menu-wrap"
+              ref={header}
+              onKeyDown={(e) => {
+                if (menu && e.key === 'Escape') {
+                  e.stopPropagation()
+                  e.preventDefault()
+                  setMenu(undefined)
+                  header.current?.querySelector<HTMLElement>('[aria-expanded=true]')?.focus()
+                }
+                if (menu && ['ArrowDown', 'ArrowUp'].includes(e.key)) {
+                  e.preventDefault()
+                  const rows = Array.from(
+                    header.current!.querySelectorAll<HTMLElement>('[role=menuitem]')
+                  )
+                  rows[
+                    (rows.indexOf(document.activeElement as HTMLElement) +
+                      (e.key === 'ArrowDown' ? 1 : -1) +
+                      rows.length) %
+                      rows.length
+                  ]?.focus()
+                }
+              }}
+            >
+              <button
+                type="button"
+                className="activity-dock-icon-btn"
+                aria-label={zh ? '更多工具' : 'Workspace tools'}
+                title={zh ? '更多工具' : 'Workspace tools'}
+                aria-haspopup="menu"
+                aria-expanded={menu === 'add'}
+                onClick={() => setMenu(menu === 'add' ? undefined : 'add')}
+              >
+                <Icon name="more" size={14} />
+              </button>
+              {menu === 'add' && (
+                <div
+                  role="menu"
+                  className="tools-menu activity-tools-menu"
+                  onBlur={(e) => {
+                    if (e.relatedTarget && !header.current?.contains(e.relatedTarget))
+                      setMenu(undefined)
+                  }}
+                >
+                  {otherTabs.map((tab) => (
+                    <button
+                      role="menuitem"
+                      key={tab.key}
+                      onClick={() => {
+                        setMenu(undefined)
+                        d.open(tab)
+                      }}
+                    >
+                      {tabName(tab)}
+                    </button>
+                  ))}
+                  {d.apps
+                    ?.filter((e) => e.surface === 'aux_pane')
+                    .map((entry) => (
+                      <button
+                        role="menuitem"
+                        key={entry.id}
+                        title={entry.server}
+                        onClick={() => {
+                          setMenu(undefined)
+                          d.openApp?.(entry)
+                        }}
+                      >
+                        {entry.title}
+                      </button>
+                    ))}
+                  {(state.shells ?? ['PowerShell']).map((shell) => (
+                    <button role="menuitem" key={shell} onClick={() => void add('terminal', shell)}>
+                      {shell}
+                    </button>
+                  ))}
+                  {addMenuKinds.map((kind) => (
+                    <button key={kind} role="menuitem" onClick={() => void add(kind)}>
+                      {label(kind)}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          }
         />
       </aside>
     )
@@ -339,20 +438,7 @@ export function WorkspaceTools({
                     {shell}
                   </button>
                 ))}
-                {(
-                  [
-                    'browser',
-                    'file',
-                    'diff',
-                    'plan',
-                    'activity',
-                    'tasks',
-                    'parallel',
-                    'schedule',
-                    'review',
-                    'pr'
-                  ] as const
-                ).map((kind) => (
+                {addMenuKinds.map((kind) => (
                   <button key={kind} role="menuitem" onClick={() => void add(kind)}>
                     {label(kind)}
                   </button>

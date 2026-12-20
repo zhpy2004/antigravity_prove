@@ -315,6 +315,7 @@ export function ActivityStepBody({
   calls: ToolItem[]
   onOpenActivity?: (item: ToolItem) => void
 }): React.JSX.Element {
+  const { t } = useI18n()
   const kind = calls[0]?.kind
   if (kind === 'execute') {
     return (
@@ -332,6 +333,7 @@ export function ActivityStepBody({
       </>
     )
   }
+  const subagentCalls = calls.filter((call) => call.name === 'invoke_subagent')
   const diffs = calls.flatMap((call) => call.diffs)
   const entries = kind === 'read' || diffs.length === 0 ? readEntries(calls) : []
   const hasAnyOutput = calls.some(
@@ -345,6 +347,21 @@ export function ActivityStepBody({
     <>
       {diffs.length > 0 && <EditDiffs diffs={diffs} />}
       {entries.length > 0 && <FileList entries={entries} />}
+      {subagentCalls.length > 0 && onOpenActivity && (
+        <div className="cmd-entry">
+          {subagentCalls.map((call) => (
+            <div className="cmd-entry-top" key={call.id}>
+              <span className="cmd-out-meta">
+                {firstString(asRecord(call.rawInput), ['Role', 'role']) ?? call.title}
+              </span>
+              <button type="button" className="inline-action" onClick={() => onOpenActivity(call)}>
+                <span>{t('activityOpenInPanel')}</span>
+                <Icon name="external" size={12} />
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
       {calls.map((call) => {
         const hasMedia = !!(call.images?.length || call.imagesOmitted || call.outputTruncated)
         const needsOutput =
@@ -355,6 +372,7 @@ export function ActivityStepBody({
         kind !== 'edit' &&
         diffs.length === 0 &&
         entries.length === 0 &&
+        subagentCalls.length === 0 &&
         !hasAnyOutput && (
           <div className="cmd-out-meta">{calls.map((call) => call.name).join(', ')}</div>
         )}
