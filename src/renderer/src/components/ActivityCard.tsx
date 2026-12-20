@@ -1,4 +1,4 @@
-import type { ActivityItem } from '../../../shared/activity'
+import type { ActivityItem, ActivitySnapshot } from '../../../shared/activity'
 import type { AgyApi } from '../../../shared/ipc-contract'
 import { useI18n } from '../i18n'
 import { activitySubtitle, useActivitySnapshot } from './activity-state'
@@ -21,17 +21,20 @@ export function ActivityCard({
   sessionId,
   api,
   running,
+  snapshot: provided,
   onOpenOverview,
   onOpenItem
 }: {
   sessionId: string
   api: AgyApi
   running?: boolean
+  snapshot?: ActivitySnapshot
   onOpenOverview: () => void
   onOpenItem: (item: ActivityItem) => void
 }): React.JSX.Element | null {
   const { t } = useI18n()
-  const snapshot = useActivitySnapshot(api, sessionId, running)
+  const fetched = useActivitySnapshot(api, provided ? '' : sessionId, running)
+  const snapshot = provided ?? fetched
   if (snapshot.running.length === 0) return null
 
   return (

@@ -7,8 +7,11 @@ import type { AcpToolCall, ManagerEvent } from '../shared/types'
 import type { WorkRun } from '../shared/work'
 import {
   findBrainSystemDir,
+  readBrainSubagentDetail,
+  readBrainSubagents,
   readBrainTaskLog,
   readBrainTasks,
+  type BrainSubagentEntry,
   type BrainTaskEntry
 } from './brain-activity'
 import { maskText } from './mcp-mask'
@@ -81,6 +84,7 @@ export class ActivityService {
   private readonly watchDir: NonNullable<ActivityServiceDeps['watchDir']>
   private acpCommands = new Map<string, Map<string, AcpCommandRecord>>()
   private brainCache = new Map<string, BrainTaskEntry[]>()
+  private subagentCache = new Map<string, BrainSubagentEntry[]>()
   private runningSessions = new Set<string>()
   private watchedSession: string | null = null
   private watchers = new Map<string, WatchHandle>()
@@ -243,8 +247,12 @@ export class ActivityService {
 
   async list(sessionId: string): Promise<ActivitySnapshot> {
     if (this.home) {
-      const tasks = await readBrainTasks(this.home, sessionId)
+      const [tasks, subagents] = await Promise.all([
+        readBrainTasks(this.home, sessionId),
+        readBrainSubagents(this.home, sessionId)
+      ])
       this.brainCache.set(sessionId, tasks)
+      this.subagentCache.set(sessionId, subagents)
     }
     const snap = this.project(sessionId)
     this.lastFingerprint.set(sessionId, fingerprint(snap.running, snap.completed))
@@ -256,6 +264,19 @@ export class ActivityService {
     const item = [...snap.running, ...snap.completed].find((it) => it.id === itemId)
     if (!item) return null
 
+    if (item.kind === 'subagent' && (item.source === 'brain' || item.source === 'swarm')) {
+      if (!this.home) return { item, emptyReason: 'missing' }
+      const result = await readBrainSubagentDetail(this.home, sessionId, itemId)
+      if (!result) return { item, emptyReason: 'missing' }
+      return {
+        item,
+        ...(result.prompt ? { prompt: result.prompt } : {}),
+        ...(result.model ? { model: result.model } : {}),
+        steps: result.steps,
+        ...(result.reply ? { reply: result.reply } : {}),
+        ...(result.emptyReason ? { emptyReason: result.emptyReason } : {})
+      }
+    }
     if (item.source === 'brain' && item.stepIndex !== undefined && this.home) {
       const result = await readBrainTaskLog(this.home, sessionId, item.stepIndex)
       return {
@@ -279,6 +300,18 @@ export class ActivityService {
       const runId = itemId.slice('desktop:'.length)
       const run = (this.deps.workRuns?.(sessionId) ?? []).find((r) => r.id === runId)
       const log = run?.output ? maskText(run.output) : ''
+      if (item.kind === 'subagent') {
+        const isRunning = item.status === 'running'
+        const prompt = run?.prompt ? maskText(run.prompt.slice(0, 8192)) : undefined
+        return {
+          item,
+          log,
+          ...(prompt ? { prompt } : {}),
+          steps: isRunning && log ? [{ kind: 'text', text: log }] : [],
+          ...(!isRunning && log ? { reply: log } : {}),
+          ...(log || prompt ? {} : { emptyReason: 'empty' })
+        }
+      }
       return { item, log, ...(log ? {} : { emptyReason: 'empty' }) }
     }
     if (item.source === 'server') {
@@ -318,6 +351,28 @@ export class ActivityService {
         hasDetail: true
       }
       if (task.status === 'running') running.push(item)
+      else completed.push(item)
+    }
+
+    for (const sub of this.subagentCache.get(sessionId) ?? []) {
+      const item: ActivityItem = {
+        kind: 'subagent',
+        source: sub.source,
+        id: sub.id,
+        title: sub.role,
+        role: sub.role,
+        ...(sub.subagentType ? { subagentType: sub.subagentType } : {}),
+        ...(sub.swarmMember ? { swarmMember: sub.swarmMember } : {}),
+        ...(sub.model ? { model: sub.model } : {}),
+        ...(sub.stepCount !== undefined ? { stepCount: sub.stepCount } : {}),
+        status: sub.status,
+        ...(sub.startedAt !== undefined ? { startedAt: sub.startedAt } : {}),
+        ...(sub.finishedAt !== undefined ? { finishedAt: sub.finishedAt } : {}),
+        ...(sub.durationMs !== undefined ? { durationMs: sub.durationMs } : {}),
+        ...(sub.spawnStepIndex !== undefined ? { stepIndex: sub.spawnStepIndex } : {}),
+        hasDetail: sub.hasDetail
+      }
+      if (sub.status === 'running') running.push(item)
       else completed.push(item)
     }
 
@@ -407,9 +462,13 @@ export class ActivityService {
   private async refresh(sessionId: string): Promise<void> {
     if (this.disposed) return
     if (this.home) {
-      const tasks = await readBrainTasks(this.home, sessionId)
+      const [tasks, subagents] = await Promise.all([
+        readBrainTasks(this.home, sessionId),
+        readBrainSubagents(this.home, sessionId)
+      ])
       if (this.disposed) return
       this.brainCache.set(sessionId, tasks)
+      this.subagentCache.set(sessionId, subagents)
     }
     this.emitIfChanged(sessionId)
   }
@@ -498,6 +557,7 @@ export class ActivityService {
     this.watchedSession = null
     this.acpCommands.clear()
     this.brainCache.clear()
+    this.subagentCache.clear()
     this.lastFingerprint.clear()
   }
 }

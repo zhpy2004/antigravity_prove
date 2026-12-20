@@ -1,12 +1,176 @@
 import { useEffect, useState } from 'react'
-import type { ActivityDetail, ActivityItem } from '../../../shared/activity'
+import type {
+  ActivityDetail,
+  ActivityItem,
+  ActivitySubagentCounts,
+  ActivitySubagentStep
+} from '../../../shared/activity'
 import type { AgyApi } from '../../../shared/ipc-contract'
-import { useI18n } from '../i18n'
+import { useI18n, type Translate } from '../i18n'
 import { LiveDuration } from './ActivityCard'
 import { activitySubtitle, useActivitySnapshot } from './activity-state'
 import { Icon } from './Icon'
 import { formatElapsed } from './useElapsed'
 import './activity-panel.css'
+
+function formatStepGroupLabel(
+  counts: ActivitySubagentCounts | undefined,
+  fallback: string,
+  t: Translate
+): string {
+  if (!counts) return fallback
+  const parts: string[] = []
+  if (counts.read) {
+    parts.push(
+      counts.read === 1
+        ? t('activityStepReadOne')
+        : t('activityStepReadMany', { count: counts.read })
+    )
+  }
+  if (counts.edit) {
+    parts.push(
+      counts.edit === 1
+        ? t('activityStepEditOne')
+        : t('activityStepEditMany', { count: counts.edit })
+    )
+  }
+  if (counts.search) {
+    parts.push(
+      counts.search === 1
+        ? t('activityStepSearchOne')
+        : t('activityStepSearchMany', { count: counts.search })
+    )
+  }
+  if (counts.execute) {
+    parts.push(
+      counts.execute === 1
+        ? t('activityStepExecOne')
+        : t('activityStepExecMany', { count: counts.execute })
+    )
+  }
+  if (counts.other) {
+    parts.push(
+      counts.other === 1
+        ? t('activityStepOtherOne')
+        : t('activityStepOtherMany', { count: counts.other })
+    )
+  }
+  return parts.length ? parts.join(t('activityListSep')) : fallback
+}
+
+function SubagentStepGroup({
+  step
+}: {
+  step: Extract<ActivitySubagentStep, { kind: 'group' }>
+}): React.JSX.Element {
+  const { t } = useI18n()
+  const [open, setOpen] = useState(false)
+  const label = formatStepGroupLabel(step.counts, step.label, t)
+  return (
+    <div className="sub-disc">
+      <button
+        type="button"
+        className="sub-disc-toggle"
+        aria-expanded={open}
+        onClick={() => setOpen((v) => !v)}
+      >
+        <span>{label}</span>
+        {step.delta && <span className="delta">{step.delta}</span>}
+        <Icon name="chevronRight" size={12} className="chev" />
+      </button>
+      {open && step.details.length > 0 && (
+        <div className="sub-disc-body">
+          {step.details.map((line, i) => (
+            <div key={`${i}:${line}`}>{line}</div>
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
+
+function SubagentDetailView({
+  item,
+  detail
+}: {
+  item: ActivityItem | undefined
+  detail: ActivityDetail | null
+}): React.JSX.Element {
+  const { t } = useI18n()
+  const [promptOpen, setPromptOpen] = useState(false)
+  const active = detail?.item ?? item
+  const status = active?.status ?? 'running'
+  const running = status === 'running'
+  const model = detail?.model ?? active?.model
+  const prompt = detail?.prompt ?? active?.prompt
+  const isLongPrompt = Boolean(prompt && (prompt.length > 160 || prompt.includes('\n')))
+  const steps = detail?.steps ?? []
+  const reply = !running ? detail?.reply : undefined
+  const lastStep = steps.at(-1)
+  const showReply = Boolean(reply && !(lastStep?.kind === 'text' && lastStep.text === reply))
+  const durationSec =
+    !running && active?.durationMs !== undefined ? Math.floor(active.durationMs / 1000) : undefined
+
+  return (
+    <>
+      {prompt && (
+        <div className={`sub-prompt${isLongPrompt && !promptOpen ? ' clamped' : ''}`}>
+          <div className="sub-prompt-text">{prompt}</div>
+          {isLongPrompt && (
+            <button
+              type="button"
+              className="sub-prompt-toggle"
+              aria-expanded={promptOpen}
+              onClick={() => setPromptOpen((v) => !v)}
+            >
+              {promptOpen ? t('activityPromptCollapse') : t('activityPromptShowMore')}
+            </button>
+          )}
+        </div>
+      )}
+      {(model || (running && active?.startedAt !== undefined) || durationSec !== undefined) && (
+        <div className="sub-model">
+          {model ? t('activitySubagentModel', { model }) : ''}
+          {model && ((running && active?.startedAt !== undefined) || durationSec !== undefined)
+            ? ' · '
+            : ''}
+          {running && active?.startedAt !== undefined ? (
+            <LiveDuration startedAt={active.startedAt} />
+          ) : durationSec !== undefined ? (
+            formatElapsed(durationSec, t)
+          ) : null}
+        </div>
+      )}
+      <div className="sub-stream">
+        {steps.map((step, i) =>
+          step.kind === 'group' ? (
+            <SubagentStepGroup key={`grp:${i}:${step.label}`} step={step} />
+          ) : (
+            <p key={`txt:${i}`}>{step.text}</p>
+          )
+        )}
+        {running ? (
+          <div className="sub-live-line">
+            <span className="act-spin" aria-hidden="true" />
+            <span>
+              {t('activitySubagentWorking')}
+              {active?.startedAt !== undefined && (
+                <>
+                  {' '}
+                  <LiveDuration startedAt={active.startedAt} />
+                </>
+              )}
+            </span>
+          </div>
+        ) : showReply ? (
+          <p>{reply}</p>
+        ) : steps.length === 0 && !prompt ? (
+          <div className="act-empty">{t('activitySubagentEmpty')}</div>
+        ) : null}
+      </div>
+    </>
+  )
+}
 
 function TaskDetailView({
   item,
@@ -131,8 +295,9 @@ export function ActivityPanel({
       detail?.item)
     : undefined
   const headerTitle = selectedItemId
-    ? (selectedItem?.title ?? t('activityPanel'))
+    ? (selectedItem?.role ?? selectedItem?.title ?? t('activityPanel'))
     : t('activityPanel')
+  const isSubagentDetail = (detail?.item ?? selectedItem)?.kind === 'subagent'
 
   return (
     <>
@@ -172,7 +337,11 @@ export function ActivityPanel({
       </div>
       <div className="activity-dock-body">
         {selectedItemId ? (
-          <TaskDetailView item={selectedItem} detail={detail} />
+          isSubagentDetail ? (
+            <SubagentDetailView key={selectedItemId} item={selectedItem} detail={detail} />
+          ) : (
+            <TaskDetailView item={selectedItem} detail={detail} />
+          )
         ) : (
           <section className="act-section" aria-label={t('activityRunningSection')}>
             <div className="act-head">

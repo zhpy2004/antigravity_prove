@@ -3,6 +3,8 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { describe, expect, test, vi } from 'vitest'
 import {
+  readBrainSubagentDetail,
+  readBrainSubagents,
   readBrainTaskLog,
   readBrainTasks,
   restoreTurnDurations
@@ -11,6 +13,7 @@ import { ActivityService } from '../../src/main/activity-service'
 import { AcpClient } from '../../src/main/agy/acp-client'
 import { HostBridgeServer } from '../../src/main/bridge/bridge-server'
 import { PromptQueue } from '../../src/main/queue'
+import { classifySessions } from '../../src/main/session-catalog'
 import { SessionManager } from '../../src/main/session-manager'
 import { applyHostEvent, applyUpdate, emptyView } from '../../src/shared/transcript'
 import type { HostBroadcast } from '../../src/shared/ipc-contract'
@@ -251,6 +254,280 @@ describe('read-only brain activity inspection', () => {
         lines.map((l) => JSON.stringify(l)).join('\n')
       )
       expect(await restoreTurnDurations(home, SID)).toEqual([42_000, 19_000])
+    } finally {
+      rmSync(home, { recursive: true, force: true, maxRetries: 3 })
+    }
+  })
+
+  test('tracks native subagent running vs idle via messages/*.json and detects re-awakening from newer child step', async () => {
+    const home = mkdtempSync(join(tmpdir(), 'agy-sub-'))
+    const childId = 'f533640d-5055-4398-9894-a9538b930da2'
+    try {
+      const sys = makeBrain(home)
+      mkdirSync(join(sys, 'subagents'), { recursive: true })
+      writeFileSync(
+        join(sys, 'subagents', `${childId}.json`),
+        JSON.stringify({
+          conversationId: childId,
+          subagentDescriptor: { typeName: 'research', role: 'Ping Probe' },
+          state: 'SUBAGENT_STATE_ALIVE',
+          spawnStepIndex: 9,
+          workspaceUris: ['file:///C:/work']
+        })
+      )
+      writeFileSync(
+        join(sys, 'logs', 'transcript.jsonl'),
+        JSON.stringify({
+          step_index: 9,
+          source: 'MODEL',
+          type: 'PLANNER_RESPONSE',
+          status: 'DONE',
+          created_at: '2026-12-20T05:21:30Z',
+          tool_calls: [
+            {
+              name: 'invoke_subagent',
+              args: {
+                Model: 'flash_lite',
+                Prompt: 'Reply immediately with SUBAGENT_OK without calling any tools.',
+                Role: 'Ping Probe',
+                TypeName: 'research'
+              }
+            }
+          ]
+        })
+      )
+
+      // No idle message yet: stays running even though invoke_subagent step is DONE.
+      let subs = await readBrainSubagents(home, SID)
+      expect(subs).toHaveLength(1)
+      expect(subs[0]).toMatchObject({
+        source: 'brain',
+        role: 'Ping Probe',
+        subagentType: 'research',
+        status: 'running',
+        model: 'Gemini Flash Lite',
+        spawnStepIndex: 9
+      })
+
+      // Idle message arrives while subagent descriptor still reports SUBAGENT_STATE_ALIVE.
+      writeFileSync(
+        join(sys, 'messages', 'idle-1.json'),
+        JSON.stringify({
+          id: 'idle-1',
+          recipient: SID,
+          sender: 'system',
+          timestamp: '2026-12-20T05:21:35.631404Z',
+          hideFromUser: true,
+          content: `Subagent ${childId} has gone idle. This was the subagent's most recent response: SUBAGENT_OK`,
+          sourceMetadata: {
+            conversationId: childId,
+            stepIndex: 1,
+            rootConversationId: SID,
+            contentKind: 'CONTENT_KIND_CONVERSATION'
+          }
+        })
+      )
+      subs = await readBrainSubagents(home, SID)
+      expect(subs).toHaveLength(1)
+      expect(subs[0]).toMatchObject({
+        role: 'Ping Probe',
+        status: 'idle',
+        reply: 'SUBAGENT_OK'
+      })
+      const idleDetail = await readBrainSubagentDetail(home, SID, childId)
+      expect(idleDetail?.reply).toBe('SUBAGENT_OK')
+      expect(idleDetail?.prompt).toBe(
+        'Reply immediately with SUBAGENT_OK without calling any tools.'
+      )
+
+      // Newer child step after the idle message re-awakens the subagent back to running.
+      const childSys = makeBrain(home, childId)
+      writeFileSync(
+        join(childSys, 'logs', 'transcript.jsonl'),
+        [
+          {
+            step_index: 0,
+            source: 'USER_EXPLICIT',
+            type: 'USER_INPUT',
+            status: 'DONE',
+            created_at: '2026-12-20T05:21:31Z',
+            content: '<USER_REQUEST>\nReply immediately with SUBAGENT_OK\n</USER_REQUEST>'
+          },
+          {
+            step_index: 1,
+            source: 'MODEL',
+            type: 'PLANNER_RESPONSE',
+            status: 'DONE',
+            created_at: '2026-12-20T05:21:34Z',
+            model: 'flash_lite',
+            content: 'SUBAGENT_OK'
+          },
+          {
+            step_index: 2,
+            source: 'SYSTEM',
+            type: 'SYSTEM_MESSAGE',
+            status: 'DONE',
+            created_at: '2026-12-20T05:21:50Z',
+            content: 'Check WorkPanel.tsx as well.'
+          }
+        ]
+          .map((row) => JSON.stringify(row))
+          .join('\n')
+      )
+      subs = await readBrainSubagents(home, SID)
+      expect(subs).toHaveLength(1)
+      expect(subs[0].status).toBe('running')
+    } finally {
+      rmSync(home, { recursive: true, force: true, maxRetries: 3 })
+    }
+  })
+
+  test('parses child transcript into grouped summaries and inline prose without raw protocol names or symlink escape', async () => {
+    const home = mkdtempSync(join(tmpdir(), 'agy-sub-tr-'))
+    const childId = 'a1111111-2222-3333-4444-555555555555'
+    const linkedChildId = 'b2222222-2222-3333-4444-555555555555'
+    try {
+      const sys = makeBrain(home)
+      mkdirSync(join(sys, 'subagents'), { recursive: true })
+      writeFileSync(
+        join(sys, 'subagents', `${childId}.json`),
+        JSON.stringify({
+          conversationId: childId,
+          subagentDescriptor: { typeName: 'research', role: 'Rail Auditor' },
+          state: 'SUBAGENT_STATE_ALIVE',
+          spawnStepIndex: 3
+        })
+      )
+      writeFileSync(
+        join(sys, 'subagents', `${linkedChildId}.json`),
+        JSON.stringify({
+          conversationId: linkedChildId,
+          subagentDescriptor: { typeName: 'research', role: 'Linked' },
+          state: 'SUBAGENT_STATE_ALIVE',
+          spawnStepIndex: 4
+        })
+      )
+      const childSys = makeBrain(home, childId)
+      const childRows = [
+        {
+          step_index: 0,
+          source: 'USER_EXPLICIT',
+          type: 'USER_INPUT',
+          status: 'DONE',
+          created_at: '2026-12-20T06:00:00Z',
+          content:
+            '<USER_REQUEST>\nAudit SessionRail.tsx and WorkPanel.tsx token=secretval\n</USER_REQUEST>\n<ADDITIONAL_METADATA>\nlocal time\n</ADDITIONAL_METADATA>'
+        },
+        {
+          step_index: 1,
+          source: 'MODEL',
+          type: 'PLANNER_RESPONSE',
+          status: 'DONE',
+          created_at: '2026-12-20T06:00:02Z',
+          model: 'gemini-4-carbon-low',
+          tool_calls: [
+            {
+              name: 'read_file',
+              args: { Path: 'C:\\repo\\src\\SessionRail.tsx', StartLine: 1, EndLine: 49 }
+            },
+            { name: 'read_file', args: { Path: 'C:\\repo\\src\\WorkPanel.tsx' } },
+            { name: 'read_file', args: { Path: 'C:\\repo\\src\\WorkspaceTools.tsx' } }
+          ]
+        },
+        {
+          step_index: 2,
+          source: 'MODEL',
+          type: 'PLANNER_RESPONSE',
+          status: 'DONE',
+          created_at: '2026-12-20T06:00:05Z',
+          model: 'gemini-4-carbon-low',
+          tool_calls: [
+            { name: 'grep_search', args: { Query: 'showingProgress' } },
+            { name: 'search_web', args: { query: 'electron aria' } }
+          ]
+        },
+        {
+          step_index: 3,
+          source: 'MODEL',
+          type: 'PLANNER_RESPONSE',
+          status: 'DONE',
+          created_at: '2026-12-20T06:00:08Z',
+          model: 'gemini-4-carbon-low',
+          content: 'Verified SessionRail auto-hide and listener cleanup.'
+        },
+        {
+          step_index: 4,
+          source: 'MODEL',
+          type: 'PLANNER_RESPONSE',
+          status: 'RUNNING',
+          created_at: '2026-12-20T06:00:10Z',
+          model: 'gemini-4-carbon-low',
+          tool_calls: [
+            {
+              name: 'run_command',
+              args: { CommandLine: 'npm test', toolSummary: 'Run unit tests' }
+            }
+          ]
+        }
+      ]
+      writeFileSync(
+        join(childSys, 'logs', 'transcript.jsonl'),
+        childRows.map((r) => JSON.stringify(r)).join('\n')
+      )
+
+      // Symlink/junction at brain/<linkedChildId> must be rejected silently.
+      const linkedRoot = join(home, '.gemini', 'antigravity-cli', 'brain', linkedChildId)
+      symlinkSync(join(childSys, '..'), linkedRoot, 'junction')
+
+      const subs = await readBrainSubagents(home, SID)
+      const auditor = subs.find((s) => s.role === 'Rail Auditor')
+      expect(auditor).toMatchObject({
+        role: 'Rail Auditor',
+        subagentType: 'research',
+        model: 'Gemini Carbon (Low)',
+        stepCount: 4,
+        status: 'running'
+      })
+
+      const detail = await readBrainSubagentDetail(home, SID, childId)
+      expect(detail?.prompt).toContain('Audit SessionRail.tsx and WorkPanel.tsx')
+      expect(detail?.prompt).not.toContain('USER_REQUEST')
+      expect(detail?.prompt).not.toContain('ADDITIONAL_METADATA')
+      expect(detail?.prompt).not.toContain('secretval')
+      expect(detail?.model).toBe('Gemini Carbon (Low)')
+      expect(detail?.steps).toHaveLength(3)
+      expect(detail?.steps[0]).toMatchObject({
+        kind: 'group',
+        label: 'Read 3 files, searched 2 times',
+        counts: { read: 3, search: 2 }
+      })
+      if (detail?.steps[0].kind === 'group') {
+        expect(detail.steps[0].details).toContain('SessionRail.tsx (L1–49)')
+        expect(detail.steps[0].details).toContain('WorkPanel.tsx')
+        expect(detail.steps[0].details).toContain('WorkspaceTools.tsx')
+        expect(detail.steps[0].details).toContain('showingProgress')
+        expect(detail.steps[0].details).toContain('electron aria')
+      }
+      expect(detail?.steps[1]).toEqual({
+        kind: 'text',
+        text: 'Verified SessionRail auto-hide and listener cleanup.'
+      })
+      expect(detail?.steps[2]).toMatchObject({
+        kind: 'group',
+        label: 'Ran 1 command',
+        details: ['Run unit tests']
+      })
+
+      const serialized = JSON.stringify(detail)
+      expect(serialized).not.toContain('PLANNER_RESPONSE')
+      expect(serialized).not.toContain('read_file')
+      expect(serialized).not.toContain('transcript.jsonl')
+
+      // Junction child brain directory must never expose target transcript content.
+      const linkedDetail = await readBrainSubagentDetail(home, SID, linkedChildId)
+      expect(linkedDetail?.steps).toEqual([])
+      expect(linkedDetail?.prompt).toBeUndefined()
+      expect(linkedDetail?.emptyReason).toBe('empty')
     } finally {
       rmSync(home, { recursive: true, force: true, maxRetries: 3 })
     }
@@ -567,6 +844,169 @@ describe('ActivityService orchestration', () => {
       await bridge.stop()
       rmSync(home, { recursive: true, force: true, maxRetries: 3 })
       rmSync(dir, { recursive: true, force: true, maxRetries: 3 })
+    }
+  })
+
+  test('unifies native subagents, swarm workers without leaking worker IDs, and desktop parallel sessions while excluding native IDs from sidebar', async () => {
+    const home = mkdtempSync(join(tmpdir(), 'agy-sub-svc-'))
+    const nativeId = 'c3333333-3333-3333-3333-333333333333'
+    const swarmWorkerId = 'd4444444-4444-4444-4444-444444444444'
+    const service = new ActivityService({
+      home,
+      emit: () => {},
+      pollIntervalMs: 5000,
+      workRuns: (id) => [
+        {
+          id: 'par-1',
+          parent: id,
+          title: 'Parallel Reviewer',
+          prompt: 'Review auth module',
+          output: 'Looks solid.',
+          status: 'done',
+          time: 1000,
+          end: 4000
+        }
+      ]
+    })
+    try {
+      const sys = makeBrain(home)
+      mkdirSync(join(sys, 'subagents'), { recursive: true })
+      mkdirSync(join(sys, 'swarm'), { recursive: true })
+
+      writeFileSync(
+        join(sys, 'subagents', `${nativeId}.json`),
+        JSON.stringify({
+          conversationId: nativeId,
+          subagentDescriptor: { typeName: 'research', role: 'Native Scout' },
+          state: 'SUBAGENT_STATE_ALIVE',
+          spawnStepIndex: 2
+        })
+      )
+      const nativeSys = makeBrain(home, nativeId)
+      writeFileSync(
+        join(nativeSys, 'logs', 'transcript.jsonl'),
+        [
+          {
+            step_index: 0,
+            source: 'USER_EXPLICIT',
+            type: 'USER_INPUT',
+            status: 'DONE',
+            created_at: '2026-12-20T06:10:00Z',
+            content: 'Inspect sidebar filtering'
+          },
+          {
+            step_index: 1,
+            source: 'MODEL',
+            type: 'PLANNER_RESPONSE',
+            status: 'RUNNING',
+            created_at: '2026-12-20T06:10:02Z',
+            model: 'flash_lite',
+            tool_calls: [{ name: 'read_file', args: { Path: 'C:\\repo\\Sidebar.tsx' } }]
+          }
+        ]
+          .map((r) => JSON.stringify(r))
+          .join('\n')
+      )
+
+      writeFileSync(
+        join(sys, 'swarm', 'members.json'),
+        JSON.stringify({
+          members: {
+            coordinator: { role: 'coordinator', status: 'working', conversation_id: SID },
+            qa: { role: 'verifier', status: 'working', conversation_id: swarmWorkerId },
+            dup: { role: 'dup', status: 'working', conversation_id: nativeId }
+          }
+        })
+      )
+      const workerSys = makeBrain(home, swarmWorkerId)
+      writeFileSync(
+        join(workerSys, 'logs', 'transcript.jsonl'),
+        [
+          {
+            step_index: 0,
+            source: 'USER_EXPLICIT',
+            type: 'USER_INPUT',
+            status: 'DONE',
+            created_at: '2026-12-20T06:10:05Z',
+            content: 'Run QA sweep'
+          },
+          {
+            step_index: 1,
+            source: 'MODEL',
+            type: 'PLANNER_RESPONSE',
+            status: 'DONE',
+            created_at: '2026-12-20T06:10:08Z',
+            model: 'gemini-4-neon-medium',
+            content: 'Checking edge cases now.'
+          }
+        ]
+          .map((r) => JSON.stringify(r))
+          .join('\n')
+      )
+
+      const snap = await service.list(SID)
+      expect(snap.running).toHaveLength(2)
+      expect(snap.running.find((it) => it.title === 'Native Scout')).toMatchObject({
+        kind: 'subagent',
+        source: 'brain',
+        role: 'Native Scout',
+        subagentType: 'research',
+        model: 'Gemini Flash Lite',
+        stepCount: 1,
+        status: 'running'
+      })
+      const qaItem = snap.running.find((it) => it.swarmMember === 'qa')
+      expect(qaItem).toMatchObject({
+        kind: 'subagent',
+        source: 'swarm',
+        id: 'swarm:qa',
+        role: 'verifier',
+        model: 'Gemini Neon (Medium)',
+        stepCount: 1,
+        status: 'running'
+      })
+      // Must NOT expose worker conversation_id anywhere in snapshot or detail.
+      expect(JSON.stringify(snap)).not.toContain(swarmWorkerId)
+
+      const qaDetail = await service.detail(SID, 'swarm:qa')
+      expect(qaDetail?.prompt).toBe('Run QA sweep')
+      expect(qaDetail?.model).toBe('Gemini Neon (Medium)')
+      expect(qaDetail?.steps).toEqual([{ kind: 'text', text: 'Checking edge cases now.' }])
+      expect(JSON.stringify(qaDetail)).not.toContain(swarmWorkerId)
+
+      const nativeDetail = await service.detail(SID, `subagent:${nativeId}`)
+      expect(nativeDetail?.prompt).toBe('Inspect sidebar filtering')
+      expect(nativeDetail?.steps?.[0]).toMatchObject({ kind: 'group', label: 'Read 1 file' })
+
+      const desktopItem = snap.completed.find((it) => it.id === 'desktop:par-1')
+      expect(desktopItem).toMatchObject({
+        kind: 'subagent',
+        source: 'desktop',
+        status: 'completed',
+        durationMs: 3000
+      })
+      const desktopDetail = await service.detail(SID, 'desktop:par-1')
+      expect(desktopDetail?.prompt).toBe('Review auth module')
+      expect(desktopDetail?.reply).toBe('Looks solid.')
+      expect(desktopDetail?.log).toBe('Looks solid.')
+
+      // Native subagent and swarm worker IDs never enter sidebar listSessions.
+      const sidebar = classifySessions(
+        [
+          { sessionId: SID, cwd: 'C:\\work', title: 'Main' },
+          { sessionId: nativeId, cwd: 'C:\\work', title: 'Native Scout' },
+          { sessionId: swarmWorkerId, cwd: 'C:\\work', title: 'QA Worker' }
+        ],
+        {
+          desktopIds: new Set(),
+          ownIds: new Set([SID]),
+          agyHome: 'C:\\agy-home'
+        }
+      )
+      expect(sidebar.map((s) => s.sessionId)).toEqual([SID])
+    } finally {
+      service.dispose()
+      rmSync(home, { recursive: true, force: true, maxRetries: 3 })
     }
   })
 })
