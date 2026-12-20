@@ -150,7 +150,7 @@ test('a bare argument from an unidentified server is insufficient to hide a call
   expect(screen.getByTestId('tool-row')).toBeVisible()
 })
 
-test('host arguments identify a call without a title, but a manual denial stays visible', () => {
+test('host arguments identify a call without a title, but a manual denial stays inspectable in work details', async () => {
   const call = {
     ...wrapper,
     title: undefined,
@@ -167,6 +167,7 @@ test('host arguments identify a call without a title, but a manual denial stays 
     resolution: 'denied'
   })
   render(<Chat api={fakeApi()} view={denied} />)
-  expect(screen.queryByRole('button', { name: 'Work details' })).toBeNull()
+  await userEvent.click(screen.getByRole('button', { name: 'Work details' }))
+  expect(screen.queryByTestId('tool-row')).toBeNull()
   expect(screen.getByTestId('permission-card')).toHaveTextContent('Denied')
 })

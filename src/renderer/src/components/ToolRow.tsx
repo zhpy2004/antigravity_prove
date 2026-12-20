@@ -30,10 +30,19 @@ const FILE_VERB: Partial<Record<ToolKind, MessageKey>> = {
 }
 
 /** One line per tool call; click to expand. */
-export function ToolRow({ item }: { item: ToolItem }): React.JSX.Element {
+export function ToolRow({
+  item,
+  live = false,
+  onOpenActivity
+}: {
+  item: ToolItem
+  live?: boolean
+  onOpenActivity?: (item: ToolItem) => void
+}): React.JSX.Element {
   const { t, lang } = useI18n()
   const [open, setOpen] = useState(false)
   const failed = toolFailed(item)
+  const isLive = live && !failed && (item.status === 'in_progress' || item.status === 'pending')
   const failure = failed
     ? item.exitCode
       ? t('activityExit', { code: item.exitCode })
@@ -47,37 +56,50 @@ export function ToolRow({ item }: { item: ToolItem }): React.JSX.Element {
   const line = skill
     ? (lang === 'zh' ? '读取技能 · ' : 'Read skill · ') + skill
     : item.summary || fileLine || item.title || item.name
+  const toggleButton = (
+    <button
+      type="button"
+      className="tool-line"
+      aria-expanded={open}
+      aria-label={failure ? [failure, line].join(' ') : undefined}
+      onClick={() => setOpen(!open)}
+    >
+      <Icon name={KIND_ICON[item.kind] ?? 'tool'} />
+      {failure && <span className="tool-failure">{failure}</span>}
+      <span className="tool-summary" title={path ?? item.title}>
+        {line}
+      </span>
+      {!!item.images?.length && (
+        <span className="tool-meta">{t('toolImages', { count: item.images.length })}</span>
+      )}
+      {item.startedAt !== undefined && (
+        <span className="tool-meta">{formatElapsed(seconds, t)}</span>
+      )}
+      {!failed && item.status === 'completed' ? (
+        <Icon name="check" size={14} className="tool-state" />
+      ) : failed ? (
+        <Icon name="x" size={14} className="tool-state" />
+      ) : (
+        <span className="tool-state" aria-label={item.status} />
+      )}
+    </button>
+  )
   return (
     <div
-      className={`tool-row status-${failed ? 'failed' : item.status}${open ? ' open' : ''}`}
+      className={`tool-row status-${failed ? 'failed' : item.status}${isLive ? ' live-row' : ''}${open ? ' open' : ''}`}
       data-testid="tool-row"
     >
-      <button
-        type="button"
-        className="tool-line"
-        aria-expanded={open}
-        aria-label={failure ? [failure, line].join(' ') : undefined}
-        onClick={() => setOpen(!open)}
-      >
-        <Icon name={KIND_ICON[item.kind] ?? 'tool'} />
-        {failure && <span className="tool-failure">{failure}</span>}
-        <span className="tool-summary" title={path ?? item.title}>
-          {line}
-        </span>
-        {!!item.images?.length && (
-          <span className="tool-meta">{t('toolImages', { count: item.images.length })}</span>
-        )}
-        {item.startedAt !== undefined && (
-          <span className="tool-meta">{formatElapsed(seconds, t)}</span>
-        )}
-        {!failed && item.status === 'completed' ? (
-          <Icon name="check" size={14} className="tool-state" />
-        ) : failed ? (
-          <Icon name="x" size={14} className="tool-state" />
-        ) : (
-          <span className="tool-state" aria-label={item.status} />
-        )}
-      </button>
+      {isLive && onOpenActivity ? (
+        <div className="tool-live-head">
+          {toggleButton}
+          <button type="button" className="tool-open-activity" onClick={() => onOpenActivity(item)}>
+            <span>{t('activityOpenDetail')}</span>
+            <Icon name="chevronRight" size={12} />
+          </button>
+        </div>
+      ) : (
+        toggleButton
+      )}
       {item.startedAt !== undefined && seconds >= 30 && (
         <div role="status" className="tool-delay">
           {t(seconds >= 120 ? 'toolSlow' : 'toolWaiting')}

@@ -89,6 +89,8 @@ test('PermissionCard: Allow once / Deny, and buttons disappear once resolved', a
   })
   rerender(<Chat view={view} api={api} />)
   expect(screen.queryByRole('button', { name: 'Deny' })).toBeNull()
+  const details = screen.getAllByRole('button', { name: 'Work details' }).at(-1)
+  await userEvent.click(details as HTMLElement)
   expect(screen.getByTestId('permission-card')).toHaveTextContent('Denied')
 })
 
