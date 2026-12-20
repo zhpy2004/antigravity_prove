@@ -100,13 +100,15 @@ export function resolveActivityItemId(
       )
       if (byRole) return byRole.id
     }
-    const titleLower = tool.title.trim().toLowerCase()
-    if (titleLower) {
-      const byTitle = subs.find((it) => {
-        const name = (it.role ?? it.title).trim().toLowerCase()
-        return name.length > 0 && titleLower.includes(name)
+    const normTitle = normalizeCmd(tool.title)
+    if (normTitle) {
+      const exactTitle = subs.find((it) => normalizeCmd(it.role ?? it.title) === normTitle)
+      if (exactTitle) return exactTitle.id
+      const partial = subs.filter((it) => {
+        const name = normalizeCmd(it.role ?? it.title)
+        return name.length > 0 && normTitle.includes(name)
       })
-      if (byTitle) return byTitle.id
+      if (partial.length === 1) return partial[0].id
     }
     return subs.length === 1 ? subs[0].id : undefined
   }
@@ -137,8 +139,15 @@ export function useActivitySnapshot(
 ): ActivitySnapshot {
   const [snapshot, setSnapshot] = useState<ActivitySnapshot>(() => emptyActivitySnapshot(sessionId))
   useEffect(() => {
-    if (!sessionId) return
     let live = true
+    if (!sessionId) {
+      queueMicrotask(() => {
+        if (live) setSnapshot((prev) => (prev.sessionId === '' ? prev : emptyActivitySnapshot('')))
+      })
+      return () => {
+        live = false
+      }
+    }
     let seq = 0
     const load = (): void => {
       const current = ++seq

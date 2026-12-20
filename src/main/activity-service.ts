@@ -5,13 +5,16 @@ import type { TerminalInfo } from '../shared/dev-workspace'
 import type { HostBroadcast } from '../shared/ipc-contract'
 import type { AcpToolCall, ManagerEvent } from '../shared/types'
 import type { WorkRun } from '../shared/work'
-import { ActivityClearStore } from './activity-clear-store'
+import { ActivityClearStore, isValidActivityItemId } from './activity-clear-store'
 import {
+  UUID_RE,
   findBrainSystemDir,
+  readBrainParentSnapshot,
   readBrainSubagentDetail,
   readBrainSubagents,
   readBrainTaskLog,
   readBrainTasks,
+  type BrainParentSnapshot,
   type BrainSubagentEntry,
   type BrainTaskEntry
 } from './brain-activity'
@@ -21,6 +24,7 @@ const DEFAULT_SYNC_DEBOUNCE_MS = 2000
 const DEFAULT_POLL_INTERVAL_MS = 1200
 const WATCH_DEBOUNCE_MS = 120
 const MAX_OUTPUT_CHARS = 256 * 1024
+const MAX_ACP_COMPLETED_PER_SESSION = 50
 
 export interface ActivityServiceDeps {
   home?: string
@@ -64,6 +68,28 @@ interface WatchHandle {
 const normalizeCommand = (cmd: string | undefined): string =>
   cmd ? cmd.trim().replace(/\s+/g, ' ') : ''
 
+const cleanField = (value: string, limit: number): string =>
+  maskText(stripVTControlCharacters(value)).slice(0, limit)
+
+function pruneCompletedCommands(commands: Map<string, AcpCommandRecord>): void {
+  const completed: AcpCommandRecord[] = []
+  for (const rec of commands.values()) {
+    if (rec.promoted && rec.status !== 'pending' && rec.status !== 'in_progress') {
+      completed.push(rec)
+    }
+  }
+  if (completed.length <= MAX_ACP_COMPLETED_PER_SESSION) return
+  completed.sort(
+    (a, b) =>
+      (a.finishedAt ?? a.startedAt) - (b.finishedAt ?? b.startedAt) ||
+      a.toolCallId.localeCompare(b.toolCallId)
+  )
+  const excess = completed.length - MAX_ACP_COMPLETED_PER_SESSION
+  for (let i = 0; i < excess; i++) {
+    commands.delete(completed[i].toolCallId)
+  }
+}
+
 function extractText(tc: AcpToolCall): string | undefined {
   if (typeof tc.rawOutput?.output === 'string') return tc.rawOutput.output
   if (!tc.content?.length) return undefined
@@ -94,6 +120,8 @@ export class ActivityService {
   private watchers = new Map<string, WatchHandle>()
   private watchEpochs = new Map<string, number>()
   private lastFingerprint = new Map<string, string>()
+  private inFlightRefresh = new Map<string, Promise<void>>()
+  private dirtyRefresh = new Set<string>()
   private disposed = false
 
   constructor(private deps: ActivityServiceDeps) {
@@ -127,13 +155,23 @@ export class ActivityService {
   async watch(sessionId: string | null): Promise<void> {
     this.watchedSession = sessionId
     await this.syncWatchers()
-    if (sessionId) await this.refresh(sessionId)
+    if (sessionId && this.shouldWatch(sessionId)) await this.refresh(sessionId)
   }
 
   /** Hint from WorkService or DevWorkspace that desktop-managed runs or servers changed. */
   notifyChange(sessionId: string): void {
     if (this.disposed) return
     this.emitIfChanged(sessionId)
+  }
+
+  /** Called when agy restarts: cancels pending ACP timers, clears running turns, and syncs watchers. */
+  resetAgent(): void {
+    if (this.disposed) return
+    const affected = new Set<string>([...this.runningSessions, ...this.acpCommands.keys()])
+    this.runningSessions.clear()
+    for (const sid of affected) this.finalizeSessionCommands(sid, true)
+    void this.syncWatchers()
+    for (const sid of affected) this.emitIfChanged(sid)
   }
 
   event(e: ManagerEvent): void {
@@ -154,7 +192,7 @@ export class ActivityService {
           e.event.kind === 'agent_exit' ||
           e.event.result.stopReason === 'cancelled'
         this.finalizeSessionCommands(sessionId, failed)
-        this.stopWatcher(sessionId)
+        void this.syncWatchers()
         this.emitIfChanged(sessionId)
       }
       return
@@ -163,10 +201,11 @@ export class ActivityService {
     const u = e.update
     if (u.sessionUpdate !== 'tool_call' && u.sessionUpdate !== 'tool_call_update') return
     const tc = u as AcpToolCall
-    const commands = this.getSessionCommands(sessionId)
-    const existing = commands.get(tc.toolCallId)
+    if (!isValidActivityItemId(tc.toolCallId)) return
+    const existing = this.acpCommands.get(sessionId)?.get(tc.toolCallId)
     const isCommand = existing !== undefined || tc.kind === 'execute' || tc.name === 'run_command'
     if (!isCommand) return
+    const commands = this.getSessionCommands(sessionId)
 
     const now = Date.now()
     const rawCmd =
@@ -179,10 +218,10 @@ export class ActivityService {
       (typeof tc.args?.toolSummary === 'string' && tc.args.toolSummary) ||
       (typeof tc.rawInput?.toolSummary === 'string' && tc.rawInput.toolSummary) ||
       undefined
-    const command = rawCmd ? maskText(rawCmd.slice(0, 400)) : existing?.command
+    const command = rawCmd ? cleanField(rawCmd, 400) : existing?.command
     const title = rawSummary
-      ? maskText(rawSummary.slice(0, 200))
-      : existing?.title || (tc.title ? maskText(tc.title.slice(0, 200)) : command || 'Command')
+      ? cleanField(rawSummary, 200)
+      : existing?.title || (tc.title ? cleanField(tc.title, 200) : command || 'Command')
 
     const record: AcpCommandRecord = existing ?? {
       toolCallId: tc.toolCallId,
@@ -196,7 +235,10 @@ export class ActivityService {
     if (command) record.command = command
     if (tc.status) record.status = tc.status
     const output = extractText(tc)
-    if (output !== undefined) record.output = maskText(output.slice(-MAX_OUTPUT_CHARS))
+    if (output !== undefined) {
+      const masked = maskText(stripVTControlCharacters(output))
+      record.output = masked.length > MAX_OUTPUT_CHARS ? masked.slice(-MAX_OUTPUT_CHARS) : masked
+    }
     if (tc.outputTruncated) record.outputTruncated = true
     if (typeof tc.rawOutput?.exit_code === 'number') record.exitCode = tc.rawOutput.exit_code
     commands.set(tc.toolCallId, record)
@@ -224,6 +266,7 @@ export class ActivityService {
     if (record.promoted) {
       record.finishedAt = now
       record.durationMs = Math.max(0, now - record.startedAt)
+      pruneCompletedCommands(commands)
       this.emitIfChanged(sessionId)
     } else {
       commands.delete(tc.toolCallId)
@@ -248,43 +291,63 @@ export class ActivityService {
         commands.delete(id)
       }
     }
+    pruneCompletedCommands(commands)
+  }
+
+  private async loadBrainCache(sessionId: string): Promise<BrainParentSnapshot | null> {
+    if (!this.home) return null
+    const parent = await readBrainParentSnapshot(this.home, sessionId)
+    if (this.disposed) return null
+    const [tasks, subagents] = await Promise.all([
+      readBrainTasks(this.home, sessionId, parent),
+      readBrainSubagents(this.home, sessionId, parent)
+    ])
+    if (this.disposed) return null
+    this.brainCache.set(sessionId, tasks)
+    this.subagentCache.set(sessionId, subagents)
+    return parent
   }
 
   async list(sessionId: string): Promise<ActivitySnapshot> {
-    if (this.home) {
-      const [tasks, subagents] = await Promise.all([
-        readBrainTasks(this.home, sessionId),
-        readBrainSubagents(this.home, sessionId)
-      ])
-      this.brainCache.set(sessionId, tasks)
-      this.subagentCache.set(sessionId, subagents)
-    }
-    const snap = this.project(sessionId)
-    this.lastFingerprint.set(sessionId, fingerprint(snap.running, snap.completed))
-    return snap
+    await this.loadBrainCache(sessionId)
+    return this.project(sessionId)
   }
 
   async clear(sessionId: string, itemId?: string): Promise<ActivitySnapshot> {
-    if (this.home) {
-      const [tasks, subagents] = await Promise.all([
-        readBrainTasks(this.home, sessionId),
-        readBrainSubagents(this.home, sessionId)
-      ])
-      this.brainCache.set(sessionId, tasks)
-      this.subagentCache.set(sessionId, subagents)
-    }
+    await this.loadBrainCache(sessionId)
     const raw = this.projectRaw(sessionId)
-    const changed = itemId
-      ? this.clearStore.dismissItem(sessionId, itemId, raw.running, raw.completed)
-      : this.clearStore.clearAll(sessionId, raw.completed)
+    const changed =
+      itemId !== undefined
+        ? this.clearStore.dismissItem(sessionId, itemId, raw.running, raw.completed)
+        : this.clearStore.clearAll(sessionId, raw.completed)
     const snap = this.filterSnapshot(raw)
-    this.lastFingerprint.set(sessionId, fingerprint(snap.running, snap.completed))
-    if (changed) this.deps.emit({ type: 'activity', sessionId })
+    if (changed) {
+      this.lastFingerprint.set(sessionId, fingerprint(snap.running, snap.completed))
+      this.deps.emit({ type: 'activity', sessionId })
+    }
     return snap
   }
 
   forgetSession(sessionId: string): void {
     if (this.disposed) return
+    const commands = this.acpCommands.get(sessionId)
+    if (commands) {
+      for (const rec of commands.values()) {
+        if (rec.timer) {
+          clearTimeout(rec.timer)
+          rec.timer = undefined
+        }
+      }
+      this.acpCommands.delete(sessionId)
+    }
+    this.brainCache.delete(sessionId)
+    this.subagentCache.delete(sessionId)
+    this.lastFingerprint.delete(sessionId)
+    this.runningSessions.delete(sessionId)
+    this.dirtyRefresh.delete(sessionId)
+    if (this.watchedSession === sessionId) this.watchedSession = null
+    this.stopWatcher(sessionId)
+    this.watchEpochs.delete(sessionId)
     try {
       this.clearStore.removeSession(sessionId)
     } catch {
@@ -293,23 +356,14 @@ export class ActivityService {
   }
 
   async detail(sessionId: string, itemId: string): Promise<ActivityDetail | null> {
-    if (this.home) {
-      const [tasks, subagents] = await Promise.all([
-        readBrainTasks(this.home, sessionId),
-        readBrainSubagents(this.home, sessionId)
-      ])
-      this.brainCache.set(sessionId, tasks)
-      this.subagentCache.set(sessionId, subagents)
-    }
+    const parent = await this.loadBrainCache(sessionId)
     const raw = this.projectRaw(sessionId)
-    const filtered = this.filterSnapshot(raw)
-    this.lastFingerprint.set(sessionId, fingerprint(filtered.running, filtered.completed))
     const item = [...raw.running, ...raw.completed].find((it) => it.id === itemId)
     if (!item) return null
 
     if (item.kind === 'subagent' && (item.source === 'brain' || item.source === 'swarm')) {
       if (!this.home) return { item, emptyReason: 'missing' }
-      const result = await readBrainSubagentDetail(this.home, sessionId, itemId)
+      const result = await readBrainSubagentDetail(this.home, sessionId, itemId, parent)
       if (!result) return { item, emptyReason: 'missing' }
       return {
         item,
@@ -342,10 +396,10 @@ export class ActivityService {
     if (item.source === 'desktop') {
       const runId = itemId.slice('desktop:'.length)
       const run = (this.deps.workRuns?.(sessionId) ?? []).find((r) => r.id === runId)
-      const log = run?.output ? maskText(run.output) : ''
+      const log = run?.output ? maskText(stripVTControlCharacters(run.output)) : ''
       if (item.kind === 'subagent') {
         const isRunning = item.status === 'running'
-        const prompt = run?.prompt ? maskText(run.prompt.slice(0, 8192)) : undefined
+        const prompt = run?.prompt ? cleanField(run.prompt, 8192) : undefined
         return {
           item,
           log,
@@ -382,13 +436,13 @@ export class ActivityService {
     const completed: ActivityItem[] = []
 
     const brainTasks = this.brainCache.get(sessionId) ?? []
-    const activeBrainCommands = new Set<string>()
+    const brainCommands = new Set<string>()
     const brainToolCallIds = new Set<string>()
 
     for (const task of brainTasks) {
       if (task.toolCallId) brainToolCallIds.add(task.toolCallId)
       const norm = normalizeCommand(task.command)
-      if (task.status === 'running' && norm) activeBrainCommands.add(norm)
+      if (norm && (task.status === 'running' || !task.toolCallId)) brainCommands.add(norm)
       const item: ActivityItem = {
         kind: 'task',
         source: 'brain',
@@ -438,7 +492,7 @@ export class ActivityService {
         if (brainToolCallIds.has(rec.toolCallId)) continue
         const isRunning = rec.status === 'pending' || rec.status === 'in_progress'
         const norm = normalizeCommand(rec.command)
-        if (isRunning && norm && activeBrainCommands.has(norm)) continue
+        if (norm && brainCommands.has(norm)) continue
         const item: ActivityItem = {
           kind: 'task',
           source: 'acp',
@@ -483,7 +537,7 @@ export class ActivityService {
         source: 'server',
         id: `server:${srv.id}`,
         title: maskText(srv.title),
-        ...(srv.url ? { subtitle: srv.url } : {}),
+        ...(srv.url ? { subtitle: maskText(stripVTControlCharacters(srv.url)) } : {}),
         status: isRunning ? 'running' : srv.code === 0 ? 'completed' : 'failed',
         ...(srv.started !== undefined ? { startedAt: srv.started } : {}),
         ...(srv.ended !== undefined ? { finishedAt: srv.ended } : {}),
@@ -516,16 +570,29 @@ export class ActivityService {
 
   private async refresh(sessionId: string): Promise<void> {
     if (this.disposed) return
-    if (this.home) {
-      const [tasks, subagents] = await Promise.all([
-        readBrainTasks(this.home, sessionId),
-        readBrainSubagents(this.home, sessionId)
-      ])
-      if (this.disposed) return
-      this.brainCache.set(sessionId, tasks)
-      this.subagentCache.set(sessionId, subagents)
+    const existing = this.inFlightRefresh.get(sessionId)
+    if (existing) {
+      this.dirtyRefresh.add(sessionId)
+      return existing
     }
-    this.emitIfChanged(sessionId)
+    const run = (async () => {
+      try {
+        do {
+          this.dirtyRefresh.delete(sessionId)
+          if (this.disposed) return
+          if (this.home) {
+            await this.loadBrainCache(sessionId)
+            if (this.disposed) return
+          }
+          this.emitIfChanged(sessionId)
+        } while (this.dirtyRefresh.has(sessionId) && !this.disposed)
+      } finally {
+        this.inFlightRefresh.delete(sessionId)
+        this.dirtyRefresh.delete(sessionId)
+      }
+    })()
+    this.inFlightRefresh.set(sessionId, run)
+    return run
   }
 
   private async syncWatchers(): Promise<void> {
@@ -549,13 +616,15 @@ export class ActivityService {
     const sysDir = await findBrainSystemDir(this.home, sessionId)
     if (!this.shouldWatch(sessionId) || this.watchEpochs.get(sessionId) !== epoch) return
     if (this.watchers.has(sessionId)) return
+    if (!sysDir && (!UUID_RE.test(sessionId) || !this.runningSessions.has(sessionId))) return
 
     const handle: WatchHandle = { dir: sysDir ?? '' }
     if (sysDir) {
       const scheduleRefresh = (): void => {
-        if (handle.debounceTimer || this.disposed) return
+        if (handle.debounceTimer || this.disposed || this.watchers.get(sessionId) !== handle) return
         handle.debounceTimer = setTimeout(() => {
           handle.debounceTimer = undefined
+          if (this.disposed || this.watchers.get(sessionId) !== handle) return
           void this.refresh(sessionId)
         }, WATCH_DEBOUNCE_MS)
         handle.debounceTimer.unref?.()
@@ -573,8 +642,8 @@ export class ActivityService {
       }
     }
     handle.pollTimer = setInterval(() => {
-      if (!this.shouldWatch(sessionId)) {
-        this.stopWatcher(sessionId)
+      if (!this.shouldWatch(sessionId) || this.watchers.get(sessionId) !== handle) {
+        if (this.watchers.get(sessionId) === handle) this.stopWatcher(sessionId)
         return
       }
       void this.refresh(sessionId)
@@ -614,5 +683,7 @@ export class ActivityService {
     this.brainCache.clear()
     this.subagentCache.clear()
     this.lastFingerprint.clear()
+    this.dirtyRefresh.clear()
+    this.inFlightRefresh.clear()
   }
 }

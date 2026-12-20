@@ -58,11 +58,14 @@ export function WorkspaceTools({
 }): React.JSX.Element {
   const { state, act, error, zh } = useWorkspace(d)
   const { layout: l, patch, active } = d
-  const [menu, setMenu] = useState<'add' | 'more'>()
+  const selected = active?.key
+  const [menuState, setMenuState] = useState<{ kind: 'add' | 'more'; key?: string }>()
+  const menu = menuState && menuState.key === selected ? menuState.kind : undefined
+  const setMenu = (kind: 'add' | 'more' | undefined): void =>
+    setMenuState(kind ? { kind, key: selected } : undefined)
   const header = useRef<HTMLDivElement>(null)
   const openFile = useContext(FilePreviewContext)
   const label = (kind: Pane): string => labels[kind][zh ? 0 : 1]
-  const selected = active?.key
   const tabName = (t: ToolTab): string =>
     (t.title ??
       (t.kind === 'terminal'
@@ -117,7 +120,7 @@ export function WorkspaceTools({
   useEffect(() => {
     if (!menu) return
     const outside = (e: PointerEvent): void => {
-      if (!header.current?.contains(e.target as Node)) setMenu(undefined)
+      if (!header.current?.contains(e.target as Node)) setMenuState(undefined)
     }
     document.addEventListener('pointerdown', outside)
     header.current?.querySelector<HTMLElement>('[role=menuitem]')?.focus()
@@ -217,8 +220,8 @@ export function WorkspaceTools({
               <button
                 type="button"
                 className="activity-dock-icon-btn"
-                aria-label={zh ? '更多工具' : 'Workspace tools'}
-                title={zh ? '更多工具' : 'Workspace tools'}
+                aria-label={zh ? '更多工具' : 'More tools'}
+                title={zh ? '更多工具' : 'More tools'}
                 aria-haspopup="menu"
                 aria-expanded={menu === 'add'}
                 onClick={() => setMenu(menu === 'add' ? undefined : 'add')}

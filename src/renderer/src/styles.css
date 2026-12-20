@@ -953,12 +953,6 @@ body.resizing .sidebar-resize {
 .turn-activity > .activity-toggle {
   width: 100%;
 }
-.turn-activity:not(.live) > .activity-toggle[aria-expanded='false']::after {
-  content: '';
-  flex: 1;
-  margin-left: 6px;
-  border-top: 1px solid var(--border);
-}
 .activity-toggle:hover,
 .activity-toggle:focus-visible {
   color: var(--text);
@@ -1205,9 +1199,6 @@ body.resizing .sidebar-resize {
   .activity-trail {
     padding-left: 10px;
     margin-left: 4px;
-  }
-  .activity-trail .tool-detail {
-    margin-left: 0;
   }
   .changes-toggle {
     padding-inline: 10px;

@@ -28,7 +28,9 @@ export function LiveSubagentRows({
           onClick={() => onOpen?.(item)}
         >
           <span className="act-spin" aria-hidden="true" />
-          <span className="live-subagent-lbl">{item.role ?? item.title}</span>
+          <span className="live-subagent-lbl">
+            {item.kind === 'task' ? <code>{item.title}</code> : (item.role ?? item.title)}
+          </span>
           <span className="live-subagent-meta">{activitySubtitle(item, t)}</span>
           {item.startedAt !== undefined && (
             <span className="live-subagent-meta">

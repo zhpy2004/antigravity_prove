@@ -1,9 +1,10 @@
 import { lstat, open, readdir, realpath } from 'node:fs/promises'
 import { join, relative } from 'node:path'
+import { stripVTControlCharacters } from 'node:util'
 import type { ActivitySubagentCounts, ActivitySubagentStep } from '../shared/activity'
 import { maskText } from './mcp-mask'
 
-const UUID_RE = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i
+export const UUID_RE = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i
 const PRODUCTS = ['antigravity-cli', 'antigravity'] as const
 const TASK_FILE_RE = /^task-(\d{1,7})\.log$/i
 const JSON_FILE_RE = /^[\w.-]+\.json$/i
@@ -14,10 +15,20 @@ const MESSAGE_LIMIT = 128 * 1024
 const SUBAGENT_DESCRIPTOR_LIMIT = 64 * 1024
 const SWARM_MEMBERS_LIMIT = 256 * 1024
 const PROMPT_LIMIT = 8192
+const ID_LIMIT = 256
 const MAX_MESSAGES = 200
 const MAX_TASKS = 64
 const MAX_SUBAGENTS = 64
 const MAX_SWARM_MEMBERS = 64
+const MAX_GROUP_DETAILS = 40
+const MAX_SUBAGENT_STEPS = 200
+const STAT_BATCH_SIZE = 32
+
+export interface BrainParentSnapshot {
+  sysDir: string
+  transcriptLines: string[]
+  messages: Record<string, unknown>[]
+}
 
 export interface BrainSubagentEntry {
   id: string
@@ -70,8 +81,14 @@ const record = (value: unknown): Record<string, unknown> =>
     ? (value as Record<string, unknown>)
     : {}
 
+const cleanText = (value: string, limit: number): string =>
+  maskText(stripVTControlCharacters(value.trim())).slice(0, limit)
+
 const str = (value: unknown, limit = 500): string | undefined =>
-  typeof value === 'string' && value.trim() ? maskText(value.trim().slice(0, limit)) : undefined
+  typeof value === 'string' && value.trim() ? cleanText(value, limit) : undefined
+
+const safeId = (value: unknown): string | undefined =>
+  typeof value === 'string' && value.trim() ? cleanText(value, ID_LIMIT) : undefined
 
 function parseJson(raw: string): Record<string, unknown> | null {
   try {
@@ -153,8 +170,22 @@ async function readSafeFile(
           meta: { birthtimeMs: meta.birthtimeMs, mtimeMs: meta.mtimeMs }
         }
       const bytes = Buffer.alloc(length)
-      const { bytesRead } = await fh.read(bytes, 0, length, offset)
-      let body = bytes.toString('utf8', 0, bytesRead)
+      let totalRead = 0
+      while (totalRead < length) {
+        const { bytesRead } = await fh.read(
+          bytes,
+          totalRead,
+          length - totalRead,
+          offset + totalRead
+        )
+        if (bytesRead === 0) break
+        totalRead += bytesRead
+      }
+      let start = 0
+      if (truncated) {
+        while (start < totalRead && (bytes[start] & 0xc0) === 0x80) start++
+      }
+      let body = bytes.toString('utf8', start, totalRead)
       if (truncated) {
         const nl = body.indexOf('\n')
         if (nl >= 0) body = body.slice(nl + 1)
@@ -205,6 +236,64 @@ export async function findBrainSystemDir(home: string, sessionId: string): Promi
   return null
 }
 
+async function sortFilesNewestFirst(dirPath: string, files: string[]): Promise<string[]> {
+  const timed: { name: string; mtimeMs: number }[] = []
+  for (let i = 0; i < files.length; i += STAT_BATCH_SIZE) {
+    const batch = files.slice(i, i + STAT_BATCH_SIZE)
+    const results = await Promise.all(
+      batch.map(async (name) => ({
+        name,
+        times: await safeFileTimes(join(dirPath, name))
+      }))
+    )
+    for (const r of results) {
+      if (r.times) timed.push({ name: r.name, mtimeMs: r.times.mtimeMs })
+    }
+  }
+  timed.sort(
+    (a, b) => b.mtimeMs - a.mtimeMs || b.name.localeCompare(a.name, undefined, { numeric: true })
+  )
+  return timed.map((entry) => entry.name)
+}
+
+/**
+ * Read parent transcript tail and newest message JSON files once so refresh()/detail()
+ * share a single bounded snapshot across task and subagent readers.
+ */
+export async function readBrainParentSnapshot(
+  home: string,
+  sessionId: string
+): Promise<BrainParentSnapshot | null> {
+  const sysDir = await findBrainSystemDir(home, sessionId)
+  if (!sysDir) return null
+  const transcript = await readSafeFile(
+    join(sysDir, 'logs', 'transcript.jsonl'),
+    TRANSCRIPT_LIMIT,
+    'tail'
+  )
+  const transcriptLines = transcript ? transcript.text.split(/\r?\n/) : []
+  const messages: Record<string, unknown>[] = []
+  const messagesDir = join(sysDir, 'messages')
+  if (await isSafeDir(messagesDir)) {
+    let entries: string[]
+    try {
+      const names = (await readdir(messagesDir)).filter(
+        (name) => name.toLowerCase() !== 'read.json' && JSON_FILE_RE.test(name)
+      )
+      entries = (await sortFilesNewestFirst(messagesDir, names)).slice(0, MAX_MESSAGES)
+    } catch {
+      entries = []
+    }
+    for (const file of entries) {
+      const data = await readSafeFile(join(messagesDir, file), MESSAGE_LIMIT, 'full')
+      if (!data) continue
+      const msg = parseJson(data.text)
+      if (msg) messages.push(msg)
+    }
+  }
+  return { sysDir, transcriptLines, messages }
+}
+
 function validStepIndex(stepIndex: number): boolean {
   return Number.isSafeInteger(stepIndex) && stepIndex >= 0 && stepIndex <= 9_999_999
 }
@@ -216,12 +305,12 @@ function extractCommandArgs(obj: Record<string, unknown>): {
 } {
   let command = str(obj.command, 400) ?? str(obj.CommandLine, 400)
   let toolSummary = str(obj.tool_summary, 200) ?? str(obj.toolSummary, 200)
-  let toolCallId = typeof obj.toolCallId === 'string' ? obj.toolCallId : undefined
+  let toolCallId = safeId(obj.toolCallId)
 
   const toolCalls = Array.isArray(obj.tool_calls) ? obj.tool_calls : []
   if (toolCalls.length > 0) {
     const first = record(toolCalls[0])
-    if (typeof first.id === 'string' && !toolCallId) toolCallId = first.id
+    if (!toolCallId) toolCallId = safeId(first.id)
     const args = record(first.args)
     command ??= str(args.CommandLine, 400) ?? str(args.command, 400)
     toolSummary ??= str(args.toolSummary, 200) ?? str(args.tool_summary, 200)
@@ -262,105 +351,90 @@ function cleanMessageTitle(raw: string | undefined): string | undefined {
   return stripped || raw
 }
 
-export async function readBrainTasks(home: string, sessionId: string): Promise<BrainTaskEntry[]> {
-  const sysDir = await findBrainSystemDir(home, sessionId)
-  if (!sysDir) return []
+export async function readBrainTasks(
+  home: string,
+  sessionId: string,
+  parent?: BrainParentSnapshot | null
+): Promise<BrainTaskEntry[]> {
+  const snapshot = parent === undefined ? await readBrainParentSnapshot(home, sessionId) : parent
+  if (!snapshot) return []
+  const { sysDir, transcriptLines, messages } = snapshot
 
   const stepsByIndex = new Map<number, TranscriptStepInfo>()
-  const transcript = await readSafeFile(
-    join(sysDir, 'logs', 'transcript.jsonl'),
-    TRANSCRIPT_LIMIT,
-    'tail'
-  )
-  if (transcript) {
-    for (const line of transcript.text.split(/\r?\n/)) {
-      if (!line.trim()) continue
-      const row = parseJson(line)
-      if (!row) continue
-      const stepIndex = typeof row.step_index === 'number' ? row.step_index : undefined
-      if (stepIndex === undefined || !validStepIndex(stepIndex)) continue
-      const status = typeof row.status === 'string' ? row.status.toUpperCase() : undefined
-      const args = extractCommandArgs(row)
-      const isRunStep =
-        row.type === 'RUN_COMMAND' ||
-        (Array.isArray(row.tool_calls) &&
-          row.tool_calls.some((tc) => record(tc).name === 'run_command')) ||
-        (status === 'RUNNING' && Boolean(args.command || args.toolSummary))
-      if (!isRunStep && status !== 'RUNNING') continue
-      stepsByIndex.set(stepIndex, {
-        stepIndex,
-        createdAt: parseTimestamp(row.created_at),
-        status,
-        command: args.command,
-        toolSummary: args.toolSummary,
-        toolCallId: args.toolCallId
-      })
-    }
+  for (const line of transcriptLines) {
+    if (!line.trim()) continue
+    const row = parseJson(line)
+    if (!row) continue
+    const stepIndex = typeof row.step_index === 'number' ? row.step_index : undefined
+    if (stepIndex === undefined || !validStepIndex(stepIndex)) continue
+    const status = typeof row.status === 'string' ? row.status.toUpperCase() : undefined
+    const args = extractCommandArgs(row)
+    const isRunStep =
+      row.type === 'RUN_COMMAND' ||
+      (Array.isArray(row.tool_calls) &&
+        row.tool_calls.some((tc) => record(tc).name === 'run_command')) ||
+      (status === 'RUNNING' && Boolean(args.command || args.toolSummary))
+    if (!isRunStep && status !== 'RUNNING') continue
+    stepsByIndex.set(stepIndex, {
+      stepIndex,
+      createdAt: parseTimestamp(row.created_at),
+      status,
+      command: args.command,
+      toolSummary: args.toolSummary,
+      toolCallId: args.toolCallId
+    })
   }
 
   const completions = new Map<number, CompletionInfo>()
-  const messagesDir = join(sysDir, 'messages')
-  if (await isSafeDir(messagesDir)) {
-    let entries: string[]
-    try {
-      entries = (await readdir(messagesDir))
-        .filter((name) => name.toLowerCase() !== 'read.json' && JSON_FILE_RE.test(name))
-        .slice(0, MAX_MESSAGES)
-    } catch {
-      entries = []
-    }
-    const senderPrefix = `${sessionId.toLowerCase()}/task-`
-    for (const file of entries) {
-      const data = await readSafeFile(join(messagesDir, file), MESSAGE_LIMIT, 'full')
-      if (!data) continue
-      const msg = parseJson(data.text)
-      if (!msg) continue
-      const sender = typeof msg.sender === 'string' ? msg.sender : ''
-      const content = typeof msg.content === 'string' ? msg.content : ''
-      const meta = record(msg.sourceMetadata)
-      const toolMeta = record(meta.tool)
-      const toolCall = record(toolMeta.toolCall)
+  const senderPrefix = `${sessionId.toLowerCase()}/task-`
+  // Messages are newest-first; keep the first (newest) completion seen per stepIndex.
+  for (const msg of messages) {
+    const sender = typeof msg.sender === 'string' ? msg.sender : ''
+    const content = typeof msg.content === 'string' ? msg.content : ''
+    const meta = record(msg.sourceMetadata)
+    const toolMeta = record(meta.tool)
+    const toolCall = record(toolMeta.toolCall)
 
-      let stepIndex: number | undefined
-      if (sender.toLowerCase().startsWith(senderPrefix)) {
-        const suffix = sender.slice(senderPrefix.length)
-        if (/^\d{1,7}$/.test(suffix)) stepIndex = Number(suffix)
-      } else if (
-        toolCall.name === 'run_command' &&
-        typeof toolMeta.stepIndex === 'number' &&
-        validStepIndex(toolMeta.stepIndex) &&
-        /finished with result:/i.test(content)
-      ) {
-        stepIndex = toolMeta.stepIndex
-      }
-      if (stepIndex === undefined || !validStepIndex(stepIndex)) continue
-
-      let command: string | undefined
-      let toolSummary: string | undefined
-      if (typeof toolCall.argumentsJson === 'string') {
-        const parsedArgs = parseJson(toolCall.argumentsJson)
-        if (parsedArgs) {
-          command = str(parsedArgs.CommandLine, 400) ?? str(parsedArgs.command, 400)
-          toolSummary = str(parsedArgs.toolSummary, 200) ?? str(parsedArgs.tool_summary, 200)
-        }
-      }
-      const renderDetails = record(msg.renderDetails)
-      const title =
-        cleanMessageTitle(str(renderDetails.messageTitle, 200)) ?? toolSummary ?? command
-      const exitCode = parseExitCode(content)
-      const durationMs = parseDurationMs(content)
-      const finishedAt = parseTimestamp(msg.timestamp)
-      completions.set(stepIndex, {
-        stepIndex,
-        taskId: sender || `${sessionId}/task-${stepIndex}`,
-        toolCallId: typeof toolCall.id === 'string' ? toolCall.id : undefined,
-        title,
-        command,
-        finishedAt,
-        durationMs,
-        exitCode
-      })
+    let stepIndex: number | undefined
+    if (sender.toLowerCase().startsWith(senderPrefix)) {
+      const suffix = sender.slice(senderPrefix.length)
+      if (/^\d{1,7}$/.test(suffix)) stepIndex = Number(suffix)
+    } else if (
+      toolCall.name === 'run_command' &&
+      typeof toolMeta.stepIndex === 'number' &&
+      validStepIndex(toolMeta.stepIndex) &&
+      /finished with result:/i.test(content)
+    ) {
+      stepIndex = toolMeta.stepIndex
     }
+    if (stepIndex === undefined || !validStepIndex(stepIndex) || completions.has(stepIndex)) {
+      continue
+    }
+
+    let command: string | undefined
+    let toolSummary: string | undefined
+    if (typeof toolCall.argumentsJson === 'string') {
+      const parsedArgs = parseJson(toolCall.argumentsJson)
+      if (parsedArgs) {
+        command = str(parsedArgs.CommandLine, 400) ?? str(parsedArgs.command, 400)
+        toolSummary = str(parsedArgs.toolSummary, 200) ?? str(parsedArgs.tool_summary, 200)
+      }
+    }
+    const renderDetails = record(msg.renderDetails)
+    const title = cleanMessageTitle(str(renderDetails.messageTitle, 200)) ?? toolSummary ?? command
+    const exitCode = parseExitCode(content)
+    const durationMs = parseDurationMs(content)
+    const finishedAt = parseTimestamp(msg.timestamp)
+    completions.set(stepIndex, {
+      stepIndex,
+      taskId: safeId(sender) ?? `${sessionId}/task-${stepIndex}`,
+      toolCallId: safeId(toolCall.id),
+      title,
+      command,
+      finishedAt,
+      durationMs,
+      exitCode
+    })
   }
 
   const taskLogTimes = new Map<number, { birthtimeMs: number; mtimeMs: number }>()
@@ -370,6 +444,7 @@ export async function readBrainTasks(home: string, sessionId: string): Promise<B
     try {
       entries = (await readdir(tasksDir))
         .filter((name) => TASK_FILE_RE.test(name))
+        .sort((a, b) => Number(TASK_FILE_RE.exec(b)![1]) - Number(TASK_FILE_RE.exec(a)![1]))
         .slice(0, MAX_TASKS)
     } catch {
       entries = []
@@ -392,7 +467,8 @@ export async function readBrainTasks(home: string, sessionId: string): Promise<B
   }
 
   const results: BrainTaskEntry[] = []
-  for (const stepIndex of [...indices].slice(0, MAX_TASKS)) {
+  const selected = [...indices].sort((a, b) => b - a).slice(0, MAX_TASKS)
+  for (const stepIndex of selected) {
     const step = stepsByIndex.get(stepIndex)
     const done = completions.get(stepIndex)
     const logTime = taskLogTimes.get(stepIndex)
@@ -455,11 +531,17 @@ export async function readBrainTaskLog(
   const stepPath = join(sysDir, 'steps', String(stepIndex), 'output.txt')
   const taskFile = await readSafeFile(taskPath, TASK_LOG_LIMIT, 'tail')
   if (taskFile && taskFile.text.trim()) {
-    return { log: maskText(taskFile.text), truncated: taskFile.truncated }
+    return {
+      log: maskText(stripVTControlCharacters(taskFile.text)),
+      truncated: taskFile.truncated
+    }
   }
   const stepFile = await readSafeFile(stepPath, TASK_LOG_LIMIT, 'tail')
   if (stepFile && stepFile.text.trim()) {
-    return { log: maskText(stepFile.text), truncated: stepFile.truncated }
+    return {
+      log: maskText(stripVTControlCharacters(stepFile.text)),
+      truncated: stepFile.truncated
+    }
   }
   if (taskFile || stepFile) {
     return { log: '', truncated: false, emptyReason: 'empty' }
@@ -550,12 +632,41 @@ function formatModelName(raw: string | undefined): string | undefined {
   return `${family} ${body}${tier}`.trim()
 }
 
+function stripTagBlock(raw: string, tag: string): string {
+  const openTag = `<${tag.toLowerCase()}>`
+  const closeTag = `</${tag.toLowerCase()}>`
+  const lower = raw.toLowerCase()
+  let out = ''
+  let cursor = 0
+  while (cursor < raw.length) {
+    const start = lower.indexOf(openTag, cursor)
+    if (start < 0) {
+      out += raw.slice(cursor)
+      break
+    }
+    const end = lower.indexOf(closeTag, start + openTag.length)
+    if (end < 0) {
+      out += raw.slice(cursor)
+      break
+    }
+    out += raw.slice(cursor, start)
+    cursor = end + closeTag.length
+  }
+  return out
+}
+
 function stripPromptWrapper(raw: string): string {
-  const reqMatch = /<USER_REQUEST>\s*([\s\S]*?)\s*<\/USER_REQUEST>/i.exec(raw)
-  let body = reqMatch ? reqMatch[1] : raw
-  body = body
-    .replace(/<ADDITIONAL_METADATA>[\s\S]*?<\/ADDITIONAL_METADATA>/gi, '')
-    .replace(/<USER_SETTINGS_CHANGE>[\s\S]*?<\/USER_SETTINGS_CHANGE>/gi, '')
+  const lower = raw.toLowerCase()
+  const openTag = '<user_request>'
+  const closeTag = '</user_request>'
+  let body = raw
+  const start = lower.indexOf(openTag)
+  if (start >= 0) {
+    const end = lower.indexOf(closeTag, start + openTag.length)
+    if (end >= 0) body = raw.slice(start + openTag.length, end)
+  }
+  body = stripTagBlock(body, 'ADDITIONAL_METADATA')
+  body = stripTagBlock(body, 'USER_SETTINGS_CHANGE')
   return body.trim()
 }
 
@@ -691,22 +802,16 @@ function parseInvokeCall(row: Record<string, unknown>): ParentInvokeInfo | null 
     const rawPrompt = typeof args.Prompt === 'string' ? args.Prompt : undefined
     return {
       model: str(args.Model, 80) ?? str(args.model, 80),
-      prompt: rawPrompt ? maskText(rawPrompt.trim().slice(0, PROMPT_LIMIT)) : undefined,
+      prompt: rawPrompt ? cleanText(rawPrompt, PROMPT_LIMIT) : undefined,
       createdAt: parseTimestamp(row.created_at)
     }
   }
   return null
 }
 
-async function readParentInvokeSteps(sysDir: string): Promise<Map<number, ParentInvokeInfo>> {
+function parseParentInvokeSteps(transcriptLines: string[]): Map<number, ParentInvokeInfo> {
   const map = new Map<number, ParentInvokeInfo>()
-  const transcript = await readSafeFile(
-    join(sysDir, 'logs', 'transcript.jsonl'),
-    TRANSCRIPT_LIMIT,
-    'tail'
-  )
-  if (!transcript) return map
-  for (const line of transcript.text.split(/\r?\n/)) {
+  for (const line of transcriptLines) {
     if (!line.trim()) continue
     const row = parseJson(line)
     if (!row) continue
@@ -721,23 +826,11 @@ async function readParentInvokeSteps(sysDir: string): Promise<Map<number, Parent
 const IDLE_RE = /Subagent\s+([\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12})\s+has gone idle/i
 const REPLY_RE = /most recent response:\s*([\s\S]*)$/i
 
-async function readSubagentIdleMessages(sysDir: string): Promise<Map<string, SubagentIdleInfo>> {
+function parseSubagentIdleMessages(
+  messages: Record<string, unknown>[]
+): Map<string, SubagentIdleInfo> {
   const map = new Map<string, SubagentIdleInfo>()
-  const messagesDir = join(sysDir, 'messages')
-  if (!(await isSafeDir(messagesDir))) return map
-  let entries: string[]
-  try {
-    entries = (await readdir(messagesDir))
-      .filter((name) => name.toLowerCase() !== 'read.json' && JSON_FILE_RE.test(name))
-      .slice(0, MAX_MESSAGES)
-  } catch {
-    return map
-  }
-  for (const file of entries) {
-    const data = await readSafeFile(join(messagesDir, file), MESSAGE_LIMIT, 'full')
-    if (!data) continue
-    const msg = parseJson(data.text)
-    if (!msg) continue
+  for (const msg of messages) {
     const content = typeof msg.content === 'string' ? msg.content : ''
     const idleMatch = IDLE_RE.exec(content)
     const meta = record(msg.sourceMetadata)
@@ -749,9 +842,7 @@ async function readSubagentIdleMessages(sysDir: string): Promise<Map<string, Sub
     const prev = map.get(convId)
     if (prev && prev.idleAt !== undefined && ts !== undefined && ts < prev.idleAt) continue
     const replyMatch = REPLY_RE.exec(content)
-    const reply = replyMatch?.[1]?.trim()
-      ? maskText(replyMatch[1].trim().slice(0, PROMPT_LIMIT))
-      : undefined
+    const reply = replyMatch?.[1]?.trim() ? cleanText(replyMatch[1], PROMPT_LIMIT) : undefined
     const stepIndex =
       typeof meta.stepIndex === 'number' && validStepIndex(meta.stepIndex)
         ? meta.stepIndex
@@ -781,20 +872,28 @@ async function readChildTranscriptSummary(
   )
   if (!file) return null
 
-  const rows: Record<string, unknown>[] = []
+  const activeRows: { stepIndex?: number; ts?: number }[] = []
+  const stepStatuses = new Map<number, string>()
+  let unindexedRunning = false
+  let rowCount = 0
   const steps: ActivitySubagentStep[] = []
   let pendingCounts: ActivitySubagentCounts | null = null
-  let pendingDetails: string[] = []
+  const pendingDetailSet = new Set<string>()
+  const pushDetail = (detail: string | undefined): void => {
+    if (!detail || pendingDetailSet.size >= MAX_GROUP_DETAILS) return
+    pendingDetailSet.add(detail)
+  }
   const flushGroup = (): void => {
     if (!pendingCounts) return
     steps.push({
       kind: 'group',
       label: formatGroupLabel(pendingCounts),
       counts: pendingCounts,
-      details: pendingDetails.slice(0, 40)
+      details: [...pendingDetailSet]
     })
+    if (steps.length > MAX_SUBAGENT_STEPS) steps.splice(0, steps.length - MAX_SUBAGENT_STEPS)
     pendingCounts = null
-    pendingDetails = []
+    pendingDetailSet.clear()
   }
 
   let prompt: string | undefined
@@ -802,14 +901,13 @@ async function readChildTranscriptSummary(
   let stepCount = 0
   let firstTimestamp: number | undefined
   let lastTimestamp: number | undefined
-  let hasRunningStep = false
   let lastAssistantText: string | undefined
 
   for (const line of file.text.split(/\r?\n/)) {
     if (!line.trim()) continue
     const row = parseJson(line)
     if (!row) continue
-    rows.push(row)
+    rowCount++
     const ts = parseTimestamp(row.created_at)
     if (ts !== undefined) {
       if (firstTimestamp === undefined || ts < firstTimestamp) firstTimestamp = ts
@@ -817,10 +915,21 @@ async function readChildTranscriptSummary(
     }
     const type = typeof row.type === 'string' ? row.type.toUpperCase() : ''
     const status = typeof row.status === 'string' ? row.status.toUpperCase() : ''
-    if (status === 'RUNNING') hasRunningStep = true
+    const stepIndex = typeof row.step_index === 'number' ? row.step_index : undefined
+    if (ACTIVE_STEP_TYPES.has(type)) {
+      activeRows.push({ stepIndex, ts })
+      if (activeRows.length > MAX_SUBAGENT_STEPS) {
+        activeRows.splice(0, activeRows.length - MAX_SUBAGENT_STEPS)
+      }
+    }
+    if (stepIndex !== undefined && validStepIndex(stepIndex)) {
+      stepStatuses.set(stepIndex, status)
+    } else if (status === 'RUNNING') {
+      unindexedRunning = true
+    }
     if (!prompt && (type === 'USER_INPUT' || type === 'SYSTEM_MESSAGE')) {
       const content = typeof row.content === 'string' ? stripPromptWrapper(row.content) : ''
-      if (content) prompt = maskText(content.slice(0, PROMPT_LIMIT))
+      if (content) prompt = cleanText(content, PROMPT_LIMIT)
     }
     if (!model && typeof row.model === 'string' && row.model.trim()) {
       model = formatModelName(row.model)
@@ -830,8 +939,9 @@ async function readChildTranscriptSummary(
       const content = typeof row.content === 'string' ? row.content.trim() : ''
       if (content) {
         flushGroup()
-        const safe = maskText(content.slice(0, PROMPT_LIMIT))
+        const safe = cleanText(content, PROMPT_LIMIT)
         steps.push({ kind: 'text', text: safe })
+        if (steps.length > MAX_SUBAGENT_STEPS) steps.splice(0, steps.length - MAX_SUBAGENT_STEPS)
         lastAssistantText = safe
       }
       const toolCalls = Array.isArray(row.tool_calls) ? row.tool_calls : []
@@ -847,19 +957,18 @@ async function readChildTranscriptSummary(
         const kind = classifyTool(name)
         if (!pendingCounts) pendingCounts = {}
         pendingCounts[kind] = (pendingCounts[kind] ?? 0) + 1
-        const detail = describeToolCall(kind, args)
-        if (detail && !pendingDetails.includes(detail)) pendingDetails.push(detail)
+        pushDetail(describeToolCall(kind, args))
       }
     } else if (type === 'RUN_COMMAND') {
       const args = extractCommandArgs(row)
       if (!pendingCounts) pendingCounts = {}
       pendingCounts.execute = (pendingCounts.execute ?? 0) + 1
-      const detail = args.toolSummary ?? args.command
-      if (detail && !pendingDetails.includes(detail)) pendingDetails.push(detail)
+      pushDetail(args.toolSummary ?? args.command)
     }
   }
   flushGroup()
-  if (stepCount === 0 && rows.length > 1) stepCount = rows.length - 1
+  if (stepCount === 0 && rowCount > 1) stepCount = rowCount - 1
+  const hasRunningStep = unindexedRunning || [...stepStatuses.values()].some((s) => s === 'RUNNING')
 
   return {
     ...(prompt ? { prompt } : {}),
@@ -871,16 +980,12 @@ async function readChildTranscriptSummary(
     steps,
     ...(lastAssistantText ? { reply: lastAssistantText } : {}),
     reawakenedAfter: (idle: SubagentIdleInfo): boolean => {
-      for (const row of rows) {
-        const type = typeof row.type === 'string' ? row.type.toUpperCase() : ''
-        if (!ACTIVE_STEP_TYPES.has(type)) continue
-        const stepIndex = typeof row.step_index === 'number' ? row.step_index : undefined
-        const ts = parseTimestamp(row.created_at)
-        if (idle.idleStepIndex !== undefined && stepIndex !== undefined) {
-          if (stepIndex > idle.idleStepIndex) return true
-          if (stepIndex === idle.idleStepIndex) continue
+      for (const row of activeRows) {
+        if (idle.idleStepIndex !== undefined && row.stepIndex !== undefined) {
+          if (row.stepIndex > idle.idleStepIndex) return true
+          if (row.stepIndex === idle.idleStepIndex) continue
         }
-        if (idle.idleAt !== undefined && ts !== undefined && ts > idle.idleAt) return true
+        if (idle.idleAt !== undefined && row.ts !== undefined && row.ts > idle.idleAt) return true
       }
       return false
     }
@@ -927,40 +1032,62 @@ async function readSwarmMembersFile(sysDir: string): Promise<[string, Record<str
     .map(([name, value]) => [name, record(value)])
 }
 
+function assignSwarmMemberKeys(
+  rawMembers: [string, Record<string, unknown>][]
+): { memberKey: string; member: Record<string, unknown> }[] {
+  const used = new Set<string>()
+  const out: { memberKey: string; member: Record<string, unknown> }[] = []
+  for (const [rawName, member] of rawMembers) {
+    const base = cleanText(rawName, 80)
+    if (!base) continue
+    let memberKey = base
+    let n = 2
+    while (used.has(memberKey)) {
+      const suffix = `-${n++}`
+      memberKey = `${base.slice(0, 80 - suffix.length)}${suffix}`
+    }
+    used.add(memberKey)
+    out.push({ memberKey, member })
+  }
+  return out
+}
+
 export async function readBrainSubagents(
   home: string,
-  sessionId: string
+  sessionId: string,
+  parent?: BrainParentSnapshot | null
 ): Promise<BrainSubagentEntry[]> {
-  const sysDir = await findBrainSystemDir(home, sessionId)
-  if (!sysDir) return []
+  const snapshot = parent === undefined ? await readBrainParentSnapshot(home, sessionId) : parent
+  if (!snapshot) return []
+  const { sysDir, transcriptLines, messages } = snapshot
 
   const results: BrainSubagentEntry[] = []
   const seenConvIds = new Set<string>([sessionId.toLowerCase()])
 
   const subagentsDir = join(sysDir, 'subagents')
   if (await isSafeDir(subagentsDir)) {
-    const [invokes, idleMap] = await Promise.all([
-      readParentInvokeSteps(sysDir),
-      readSubagentIdleMessages(sysDir)
-    ])
+    const invokes = parseParentInvokeSteps(transcriptLines)
+    const idleMap = parseSubagentIdleMessages(messages)
 
     let entries: string[]
     try {
-      entries = (await readdir(subagentsDir))
-        .filter((name) => SUBAGENT_FILE_RE.test(name))
-        .slice(0, MAX_SUBAGENTS)
+      const names = (await readdir(subagentsDir)).filter((name) => SUBAGENT_FILE_RE.test(name))
+      entries = (await sortFilesNewestFirst(subagentsDir, names)).slice(0, MAX_SUBAGENTS)
     } catch {
       entries = []
     }
 
     for (const file of entries) {
+      const fileMatch = SUBAGENT_FILE_RE.exec(file)
+      if (!fileMatch) continue
+      const fileUuid = fileMatch[1].toLowerCase()
       const filePath = join(subagentsDir, file)
       const raw = await readSafeFile(filePath, SUBAGENT_DESCRIPTOR_LIMIT, 'full')
       if (!raw) continue
       const desc = parseJson(raw.text)
       if (!desc) continue
       const convId = typeof desc.conversationId === 'string' ? desc.conversationId : ''
-      if (!UUID_RE.test(convId)) continue
+      if (!UUID_RE.test(convId) || convId.toLowerCase() !== fileUuid) continue
       const convKey = convId.toLowerCase()
       if (seenConvIds.has(convKey)) continue
       seenConvIds.add(convKey)
@@ -1014,10 +1141,8 @@ export async function readBrainSubagents(
     }
   }
 
-  const swarmMembers = await readSwarmMembersFile(sysDir)
-  for (const [rawName, member] of swarmMembers) {
-    const memberKey = maskText(rawName.trim().slice(0, 80))
-    if (!memberKey) continue
+  const swarmMembers = assignSwarmMemberKeys(await readSwarmMembersFile(sysDir))
+  for (const { memberKey, member } of swarmMembers) {
     const rawConvId = typeof member.conversation_id === 'string' ? member.conversation_id : ''
     const hasUuid = UUID_RE.test(rawConvId)
     if (hasUuid) {
@@ -1059,17 +1184,20 @@ export async function readBrainSubagents(
 export async function readBrainSubagentDetail(
   home: string,
   sessionId: string,
-  targetId: string
+  targetId: string,
+  parent?: BrainParentSnapshot | null
 ): Promise<BrainSubagentDetailResult | null> {
-  const sysDir = await findBrainSystemDir(home, sessionId)
-  if (!sysDir) return null
+  const snapshot = parent === undefined ? await readBrainParentSnapshot(home, sessionId) : parent
+  if (!snapshot) return null
+  const { sysDir, transcriptLines, messages } = snapshot
 
   if (targetId.startsWith('swarm:')) {
     const memberName = targetId.slice('swarm:'.length)
-    const members = await readSwarmMembersFile(sysDir)
-    const match = members.find(([name]) => maskText(name.trim().slice(0, 80)) === memberName)
+    const members = assignSwarmMemberKeys(await readSwarmMembersFile(sysDir))
+    const match = members.find((entry) => entry.memberKey === memberName)
     if (!match) return null
-    const convId = typeof match[1].conversation_id === 'string' ? match[1].conversation_id : ''
+    const convId =
+      typeof match.member.conversation_id === 'string' ? match.member.conversation_id : ''
     if (!UUID_RE.test(convId) || convId.toLowerCase() === sessionId.toLowerCase()) {
       return { steps: [], emptyReason: 'missing' }
     }
@@ -1095,15 +1223,19 @@ export async function readBrainSubagentDetail(
   )
   const desc = rawDesc ? parseJson(rawDesc.text) : null
   if (!desc) return null
+  if (
+    typeof desc.conversationId !== 'string' ||
+    desc.conversationId.toLowerCase() !== convId.toLowerCase()
+  ) {
+    return null
+  }
   const spawnStepIndex =
     typeof desc.spawnStepIndex === 'number' && validStepIndex(desc.spawnStepIndex)
       ? desc.spawnStepIndex
       : undefined
-  const [invokes, idleMap, child] = await Promise.all([
-    readParentInvokeSteps(sysDir),
-    readSubagentIdleMessages(sysDir),
-    readChildTranscriptSummary(home, convId)
-  ])
+  const invokes = parseParentInvokeSteps(transcriptLines)
+  const idleMap = parseSubagentIdleMessages(messages)
+  const child = await readChildTranscriptSummary(home, convId)
   const invoke = spawnStepIndex !== undefined ? invokes.get(spawnStepIndex) : undefined
   const idle = idleMap.get(convId.toLowerCase())
   const prompt = child?.prompt ?? invoke?.prompt

@@ -1,14 +1,22 @@
 import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { useState } from 'react'
+import { useEffect } from 'react'
 import { describe, expect, test, vi } from 'vitest'
 import type { ActivityDetail, ActivityItem, ActivitySnapshot } from '../../src/shared/activity'
 import type { HostBroadcast } from '../../src/shared/ipc-contract'
 import { SessionRail } from '../../src/renderer/src/components/SessionRail'
 import { Chat } from '../../src/renderer/src/components/Chat'
+import { ToolRow } from '../../src/renderer/src/components/ToolRow'
+import { ActivityPanel } from '../../src/renderer/src/components/ActivityPanel'
+import { ActivityStepBody } from '../../src/renderer/src/components/ActivityStepBody'
+import {
+  resolveActivityItemId,
+  useActivitySnapshot
+} from '../../src/renderer/src/components/activity-state'
 import { WorkspaceTools } from '../../src/renderer/src/components/WorkspaceTools'
 import App from '../../src/renderer/src/App'
 import { useDevDock } from '../../src/renderer/src/components/dev-dock'
+import { FilePreviewContext } from '../../src/renderer/src/file-links'
 import { I18nProvider } from '../../src/renderer/src/I18nProvider'
 import { PluginProvider } from '../../src/renderer/src/plugins/PluginProvider'
 import { ForkProvider } from '../../src/renderer/src/components/SessionForks'
@@ -64,11 +72,10 @@ function DockHarness({
 }) {
   const view = turn1View()
   const dock = useDevDock(api, view.sessionId)
-  const [seeded, setSeeded] = useState(false)
-  if (!seeded) {
-    setSeeded(true)
-    dock.open({ kind: 'activity', key: 'activity', resource: initialItemId })
-  }
+  const { open } = dock
+  useEffect(() => {
+    open({ kind: 'activity', key: 'activity', resource: initialItemId })
+  }, [open, initialItemId])
   if (!dock.active) return <div data-testid="rail-restored">rail</div>
   return (
     <WorkspaceTools
@@ -720,5 +727,306 @@ describe('Activity overview completed history & clearing', () => {
       .querySelector('button.inline-action') as HTMLElement
     await userEvent.click(subDetailBtn)
     expect(await screen.findByText(/SCOUT_REPLY/)).toBeInTheDocument()
+  })
+
+  test('Stage 3 renderer regressions: no cross-session stale detail flash, chevron inside row button, watch errors swallowed, exact match preferred, empty sessionId resets snapshot', async () => {
+    const api = fakeApi()
+    let resolveSecondDetail: ((d: ActivityDetail | null) => void) | undefined
+    api.activityWatch.mockRejectedValue(new Error('watch fail'))
+    api.activityList.mockImplementation(async (sid: string) => ({
+      sessionId: sid,
+      running: [],
+      completed: [
+        {
+          kind: 'task',
+          source: 'brain',
+          id: 'brain:4',
+          title: `Task ${sid}`,
+          status: 'completed',
+          exitCode: 0,
+          finishedAt: 1000,
+          hasDetail: true
+        }
+      ],
+      updatedAt: 10
+    }))
+    api.activityDetail.mockImplementation((sid: string) => {
+      if (sid === 's1') {
+        return Promise.resolve({
+          item: {
+            kind: 'task',
+            source: 'brain',
+            id: 'brain:4',
+            title: 'Task s1',
+            status: 'completed',
+            hasDetail: true
+          },
+          log: 'STALE_S1_LOG'
+        })
+      }
+      return new Promise((resolve) => {
+        resolveSecondDetail = resolve
+      })
+    })
+
+    const { rerender, unmount } = render(
+      <I18nProvider initial="en">
+        <ActivityPanel
+          sessionId="s1"
+          api={api}
+          selectedItemId="brain:4"
+          wide={false}
+          onBack={() => {}}
+          onSelect={() => {}}
+          onToggleWide={() => {}}
+          onClose={() => {}}
+        />
+      </I18nProvider>
+    )
+    expect(await screen.findByText('STALE_S1_LOG')).toBeInTheDocument()
+
+    // Switch session with identical itemId: stale s1 log must NOT flash while s2 is loading.
+    rerender(
+      <I18nProvider initial="en">
+        <ActivityPanel
+          sessionId="s2"
+          api={api}
+          selectedItemId="brain:4"
+          wide={false}
+          onBack={() => {}}
+          onSelect={() => {}}
+          onToggleWide={() => {}}
+          onClose={() => {}}
+        />
+      </I18nProvider>
+    )
+    expect(screen.queryByText('STALE_S1_LOG')).toBeNull()
+    await act(async () => {
+      resolveSecondDetail?.({
+        item: {
+          kind: 'task',
+          source: 'brain',
+          id: 'brain:4',
+          title: 'Task s2',
+          status: 'completed',
+          hasDetail: true
+        },
+        log: 'FRESH_S2_LOG'
+      })
+    })
+    expect(await screen.findByText('FRESH_S2_LOG')).toBeInTheDocument()
+
+    // Overview completed row puts trailing chevron INSIDE the clickable row button.
+    const onSelect = vi.fn()
+    rerender(
+      <I18nProvider initial="en">
+        <ActivityPanel
+          sessionId="s2"
+          api={api}
+          selectedItemId={undefined}
+          wide={false}
+          onBack={() => {}}
+          onSelect={onSelect}
+          onToggleWide={() => {}}
+          onClose={() => {}}
+        />
+      </I18nProvider>
+    )
+    const completedSec = await screen.findByRole('region', { name: 'Completed' })
+    const rowBtn = within(completedSec).getByRole('button', { name: /^Task s2/ })
+    const chev = rowBtn.querySelector('.act-row-chev')
+    expect(chev).not.toBeNull()
+    await userEvent.click(chev!)
+    expect(onSelect).toHaveBeenCalledWith('brain:4')
+    unmount()
+
+    // resolveActivityItemId prefers exact normalized match over ambiguous partial substring.
+    const exactSnap: ActivitySnapshot = {
+      sessionId: 's1',
+      running: [],
+      completed: [
+        {
+          kind: 'subagent',
+          source: 'brain',
+          id: 'subagent:short',
+          title: 'Scout',
+          role: 'Scout',
+          status: 'idle',
+          hasDetail: true
+        },
+        {
+          kind: 'subagent',
+          source: 'brain',
+          id: 'subagent:exact',
+          title: 'Rail   Scout',
+          role: 'Rail   Scout',
+          status: 'idle',
+          hasDetail: true
+        }
+      ],
+      updatedAt: 1
+    }
+    expect(
+      resolveActivityItemId(exactSnap, {
+        type: 'tool',
+        id: 'tc-x',
+        name: 'invoke_subagent',
+        kind: 'other',
+        status: 'completed',
+        title: 'Rail Scout',
+        paths: [],
+        diffs: []
+      })
+    ).toBe('subagent:exact')
+    expect(
+      resolveActivityItemId(exactSnap, {
+        type: 'tool',
+        id: 'tc-amb',
+        name: 'invoke_subagent',
+        kind: 'other',
+        status: 'completed',
+        title: 'Invoke Rail Scout Plus',
+        paths: [],
+        diffs: []
+      })
+    ).toBeUndefined()
+
+    // useActivitySnapshot resets to empty when sessionId becomes ''.
+    function SnapProbe({ sid }: { sid: string }) {
+      const snap = useActivitySnapshot(api, sid)
+      return <div data-testid="snap-probe">{`${snap.sessionId}:${snap.completed.length}`}</div>
+    }
+    const probe = render(<SnapProbe sid="s1" />)
+    await waitFor(() => expect(probe.getByTestId('snap-probe')).toHaveTextContent('s1:1'))
+    probe.rerender(<SnapProbe sid="" />)
+    await waitFor(() => expect(probe.getByTestId('snap-probe')).toHaveTextContent(':0'))
+  })
+
+  test('Stage 3 live ToolRow hides raw JSON behind capped toggle, makes paths clickable, limits Details button to execute/subagent, and strips Command output prefix at index 0', async () => {
+    const openPreview = vi.fn()
+    const onOpenActivity = vi.fn()
+    const huge = 'x'.repeat(70_000)
+    render(
+      <I18nProvider initial="en">
+        <FilePreviewContext.Provider value={openPreview}>
+          <ToolRow
+            live
+            onOpenActivity={onOpenActivity}
+            item={{
+              type: 'tool',
+              id: 'r-live',
+              name: 'read_file',
+              kind: 'read',
+              status: 'in_progress',
+              title: 'Read foo.ts',
+              paths: ['C:\\repo\\foo.ts'],
+              diffs: [],
+              rawInput: { Path: 'C:\\repo\\foo.ts', big: huge }
+            }}
+          />
+          <ToolRow
+            live
+            onOpenActivity={onOpenActivity}
+            item={{
+              type: 'tool',
+              id: 'c-live',
+              name: 'run_command',
+              kind: 'execute',
+              status: 'in_progress',
+              title: 'Run tests',
+              paths: [],
+              diffs: []
+            }}
+          />
+          <ActivityStepBody
+            calls={[
+              {
+                type: 'tool',
+                id: 'c-done',
+                name: 'run_command',
+                kind: 'execute',
+                status: 'completed',
+                title: 'echo',
+                paths: [],
+                diffs: [],
+                output: 'Command output:\nONLY_BODY\n'
+              }
+            ]}
+          />
+        </FilePreviewContext.Provider>
+      </I18nProvider>
+    )
+
+    const rows = screen.getAllByTestId('tool-row')
+    // Running read_file must NOT show Details button.
+    expect(within(rows[0]).queryByRole('button', { name: /Details/ })).toBeNull()
+    // Running run_command MUST show Details button.
+    await userEvent.click(within(rows[1]).getByRole('button', { name: /Details/ }))
+    expect(onOpenActivity).toHaveBeenCalledWith(expect.objectContaining({ id: 'c-live' }))
+
+    // Expanding live read_file shows clickable path and hides raw JSON behind toggle.
+    await userEvent.click(within(rows[0]).getByRole('button', { name: /Read foo\.ts/ }))
+    expect(rows[0].querySelector('.raw-json')).toBeNull()
+    const pathBtn = within(rows[0]).getByRole('button', { name: /^C:\\repo\\foo\.ts$/ })
+    await userEvent.click(pathBtn)
+    expect(openPreview).toHaveBeenCalledWith({ path: 'C:\\repo\\foo.ts', line: undefined }, pathBtn)
+
+    await userEvent.click(within(rows[0]).getByRole('button', { name: 'View raw parameters' }))
+    const rawPre = rows[0].querySelector('.raw-json')!
+    expect(rawPre.textContent!.length).toBeLessThanOrEqual(64 * 1024 + 8)
+    expect(rawPre.textContent!.endsWith('…')).toBe(true)
+
+    // Command output:\n at index 0 is stripped.
+    expect(screen.getByText('ONLY_BODY')).toBeVisible()
+    expect(screen.queryByText(/Command output:/)).toBeNull()
+  })
+
+  test('Stage 3 App keeps running brain Background Tasks in Chat live zone and aligns EN More tools label', async () => {
+    const api = fakeApi()
+    let eventCb: ((e: import('../../src/shared/types').ManagerEvent) => void) | undefined
+    api.onEvent.mockImplementation((cb) => {
+      eventCb = cb
+      return () => {}
+    })
+    api.listSessions.mockResolvedValue([
+      { sessionId: 's1', title: 'BG Task Session', cwd: 'C:\\work\\proj', source: 'app' }
+    ])
+    api.loadSession.mockImplementation(async (id: string) => {
+      eventCb?.({ sessionId: id, type: 'host', event: { kind: 'turn_start', text: 'run bg' } })
+      eventCb?.({
+        sessionId: id,
+        type: 'update',
+        update: {
+          sessionUpdate: 'tool_call',
+          toolCallId: 'bg-1',
+          name: 'run_command',
+          kind: 'execute',
+          status: 'completed',
+          title: 'Start bg test'
+        }
+      })
+      return { sessionId: id, configOptions: [] }
+    })
+    api.activityList.mockResolvedValue({
+      sessionId: 's1',
+      running: [runningTask],
+      completed: [],
+      updatedAt: 10
+    })
+    await api.updateSettings({ lang: 'en' })
+
+    render(<App api={api} />)
+    await userEvent.click(await screen.findByText('BG Task Session'))
+
+    const chatLog = await screen.findByRole('log')
+    const liveRow = await within(chatLog).findByRole('button', { name: /npm test -- git-service/ })
+    expect(liveRow).toHaveClass('live-row')
+    expect(screen.queryByLabelText('Working')).toBeNull()
+    expect(within(chatLog).queryByRole('button', { name: /stop|cancel/i })).toBeNull()
+
+    await userEvent.click(liveRow)
+    expect(await screen.findByRole('button', { name: 'Back to activity list' })).toBeVisible()
+    await userEvent.click(screen.getByRole('button', { name: 'Back to activity list' }))
+    expect(await screen.findByRole('button', { name: 'More tools' })).toBeVisible()
   })
 })
