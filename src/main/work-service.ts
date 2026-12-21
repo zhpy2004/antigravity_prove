@@ -8,7 +8,7 @@ import type { SessionManager } from './session-manager'
 import type { GitService } from './git/git-service'
 import type { HostBroadcast } from '../shared/ipc-contract'
 import type { PluginToolDef } from '../shared/plugin-api'
-import type { ManagerEvent } from '../shared/types'
+import type { ManagerEvent, SessionSummary } from '../shared/types'
 import {
   WORK_MODEL_UNAVAILABLE,
   formatUnavailableModelError,
@@ -502,7 +502,7 @@ export class WorkService {
   ): Promise<unknown> {
     const cwd = this.cwd(id)
     if (!valid()) throw Error('WORK_CANCELLED')
-    const savedHere = async (): Promise<import('../shared/types').SessionSummary[]> => {
+    const savedHere = async (): Promise<SessionSummary[]> => {
       const list = await this.manager().listSessions()
       return list.filter((row) => {
         if (!row.cwd) return false

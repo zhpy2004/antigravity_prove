@@ -72,7 +72,7 @@ import { EXTENSION_TOOL, manageExtension } from './extension-agent'
 import type { AgyPluginInfo } from '../shared/agy-cli-data'
 import { McpRuntime } from './mcp-runtime'
 import type { ExtensionAction, InspectAction } from '../shared/extensions'
-import type { McpChange } from '../shared/managed-mcp'
+import type { McpChange, McpChangeResult } from '../shared/managed-mcp'
 import { IPC, isAgyMethod } from '../shared/ipc-contract'
 import type { ManagerEvent, SessionInit } from '../shared/types'
 import type { PluginInfo, SessionFeatureInfo } from '../shared/plugin-api'
@@ -792,7 +792,7 @@ async function setPluginEnabled(id: unknown, on: unknown): Promise<void> {
 async function changeManagedMcp(
   action: McpChange,
   agent?: Parameters<McpStore['change']>[1]
-): Promise<import('../shared/managed-mcp').McpChangeResult> {
+): Promise<McpChangeResult> {
   if (!managedMcp) throw Error('MCP_STORAGE')
   if (!action || typeof action !== 'object') throw new Error('MCP_ID')
   const previous = managedMcp

@@ -34,6 +34,47 @@ const localPlugin = {
           }
         }
       }
+    },
+    'no-inline-import-type': {
+      meta: {
+        type: 'problem',
+        docs: { description: 'Require top-level import type instead of inline import() types.' },
+        schema: []
+      },
+      create(context) {
+        return {
+          TSImportType(node) {
+            context.report({
+              node,
+              message: 'Use a top-level import type declaration instead of an inline import() type.'
+            })
+          }
+        }
+      }
+    },
+    'no-lazy-dotall-regex': {
+      meta: {
+        type: 'problem',
+        docs: {
+          description:
+            'Disallow unguarded lazy [\\s\\S]*? regexes in main-process code to avoid O(n^2) stalls.'
+        },
+        schema: []
+      },
+      create(context) {
+        return {
+          Literal(node) {
+            if (!node.regex) return
+            if (/\[\\s\\S\]\*\?|\[\\S\\s\]\*\?/.test(node.regex.pattern)) {
+              context.report({
+                node,
+                message:
+                  'Avoid unguarded lazy [\\s\\S]*? regexes in main-process code; use linear indexOf or line-bounded matching.'
+              })
+            }
+          }
+        }
+      }
     }
   }
 }
@@ -99,6 +140,20 @@ export default defineConfig(
     plugins: { local: localPlugin },
     rules: {
       'local/imports-first': 'error'
+    }
+  },
+  {
+    files: ['src/**/*.{ts,tsx}'],
+    plugins: { local: localPlugin },
+    rules: {
+      'local/no-inline-import-type': 'error'
+    }
+  },
+  {
+    files: ['src/main/**/*.{ts,tsx}'],
+    plugins: { local: localPlugin },
+    rules: {
+      'local/no-lazy-dotall-regex': 'error'
     }
   },
   eslintConfigPrettier

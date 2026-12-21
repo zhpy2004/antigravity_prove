@@ -25,6 +25,7 @@ import { normalizeCwd } from '../shared/paths'
 import { branchName, ForkHistory, type ForkRecord, type SessionForks } from './session-forks'
 import { orderedConfigIds } from '../shared/config-order'
 import type { UsageEntry } from '../shared/usage-summary'
+import type { PluginToolDef } from '../shared/plugin-api'
 import type { PluginSessionPort } from './plugins/feature-service'
 import { restoreTurnDurations } from './brain-activity'
 import type {
@@ -96,7 +97,7 @@ export interface SessionManagerDeps {
   /** Plugin features: prompt snippets and agyhost tools injected per session (feature-service.ts). */
   plugins?: PluginSessionPort
   dev?: {
-    tools: import('../shared/plugin-api').PluginToolDef[]
+    tools: PluginToolDef[]
     model: (
       id: string,
       tool: string,

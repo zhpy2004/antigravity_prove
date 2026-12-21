@@ -3,6 +3,7 @@ import { unlink, rename } from 'node:fs/promises'
 import type { Stats } from 'node:fs'
 import { open, readdir, realpath, stat } from 'node:fs/promises'
 import { dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path'
+import type { EditorFile } from '../shared/dev-workspace'
 import type { FilePreview, PreviewEntry, PreviewPathInfo } from '../shared/ipc-contract'
 import { normalizeAgyPath } from '../shared/paths'
 import { DOCUMENT_LIMIT, isOfficeFile, previewDocument } from './document-preview'
@@ -191,7 +192,7 @@ export async function editText(
   cwd: string,
   path: string,
   save?: { revision: string; text: string }
-): Promise<import('../shared/dev-workspace').EditorFile> {
+): Promise<EditorFile> {
   const checked = await checkPath(cwd, path)
   if (
     checked.kind !== 'file' ||
