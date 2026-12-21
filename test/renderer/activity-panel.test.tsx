@@ -72,23 +72,16 @@ function DockHarness({
 }) {
   const view = turn1View()
   const dock = useDevDock(api, view.sessionId)
-  const { open } = dock
+  const { open, layout } = dock
   useEffect(() => {
     open({ kind: 'activity', key: 'activity', resource: initialItemId })
   }, [open, initialItemId])
+  useEffect(() => {
+    if (layout.tabs.length === 0) onClosed?.()
+  }, [layout.tabs.length, onClosed])
   if (!dock.active) return <div data-testid="rail-restored">rail</div>
   return (
-    <WorkspaceTools
-      dock={dock}
-      view={view}
-      onDiff={() => {}}
-      onActivate={() => {}}
-      onCloseActivity={() => {
-        dock.close('activity')
-        dock.patch({ hidden: true })
-        onClosed?.()
-      }}
-    >
+    <WorkspaceTools dock={dock} view={view} onDiff={() => {}} onActivate={() => {}}>
       {null}
     </WorkspaceTools>
   )
@@ -152,8 +145,8 @@ describe('Unified right-rail ActivityCard', () => {
   })
 })
 
-describe('Claude-style minimal ActivityPanel in WorkspaceTools', () => {
-  test('renders no multi-tab strip, watches on demand, streams live log, and navigates with < / ⤢ / ×', async () => {
+describe('ActivityPanel unified inside WorkspaceTools tab bar', () => {
+  test('keeps tablist visible across detail and overview, streams live log, navigates with <, switches tabs cleanly, and closes back to rail', async () => {
     const api = fakeApi()
     const bus = makeHostBus()
     api.onHost.mockImplementation(bus.onHost)
@@ -184,10 +177,15 @@ describe('Claude-style minimal ActivityPanel in WorkspaceTools', () => {
     )
 
     expect(api.activityWatch).toHaveBeenCalledWith('s1')
-    expect(screen.queryByRole('tablist')).toBeNull()
+    const tablist = screen.getByRole('tablist', { name: '工具标签页' })
+    expect(within(tablist).getByRole('tab', { name: '活动' })).toHaveAttribute(
+      'aria-selected',
+      'true'
+    )
     expect(await screen.findByText(/running test 1/)).toBeInTheDocument()
     expect(screen.getByText(/运行中 ·/)).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /stop|cancel|停止|取消/i })).toBeNull()
+    expect(screen.queryByRole('button', { name: /加宽面板|恢复面板宽度|关闭面板/ })).toBeNull()
     // No internal filenames leaked in UI.
     expect(screen.queryByText(/task-4\.log|\.system_generated|brain:4/)).toBeNull()
 
@@ -199,24 +197,26 @@ describe('Claude-style minimal ActivityPanel in WorkspaceTools', () => {
     expect(await screen.findByText(/PASS \(12 tests\)/)).toBeInTheDocument()
     expect(screen.getByText(/已完成 · 退出码 0 · 19 秒/)).toBeInTheDocument()
 
-    // Widen toggle switches width between 360px and 480px.
-    const dockEl = screen.getByRole('complementary', { name: '活动' })
-    expect(dockEl).toHaveStyle({ width: '360px' })
-    await userEvent.click(screen.getByRole('button', { name: '加宽面板' }))
-    expect(dockEl).toHaveStyle({ width: '480px' })
-    await userEvent.click(screen.getByRole('button', { name: '恢复面板宽度' }))
-    expect(dockEl).toHaveStyle({ width: '360px' })
-
-    // Back button returns to overview (and hides back button on overview).
+    // Back button returns to overview (hides slim detail header while keeping tablist visible).
     await userEvent.click(screen.getByRole('button', { name: '返回活动列表' }))
     expect(screen.queryByRole('button', { name: '返回活动列表' })).toBeNull()
+    expect(screen.getByRole('tablist', { name: '工具标签页' })).toBeVisible()
     expect(await screen.findByText('运行中')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /npm test -- git-service/ })).toBeInTheDocument()
 
-    // Close button returns to right rail.
-    await userEvent.click(screen.getByRole('button', { name: '关闭面板' }))
-    expect(onClosed).toHaveBeenCalledTimes(1)
-    expect(screen.getByTestId('rail-restored')).toBeInTheDocument()
+    // Opening another tab and switching back to Activity keeps the tab bar visible the entire time.
+    await userEvent.click(screen.getByRole('button', { name: '新建标签页' }))
+    await userEvent.click(screen.getByRole('menuitem', { name: '定时任务' }))
+    expect(screen.getByRole('tab', { name: '定时任务' })).toHaveAttribute('aria-selected', 'true')
+    await userEvent.click(screen.getByRole('tab', { name: '活动' }))
+    expect(screen.getByRole('tab', { name: '活动' })).toHaveAttribute('aria-selected', 'true')
+    expect(screen.getByRole('tablist', { name: '工具标签页' })).toBeVisible()
+    await userEvent.click(screen.getByRole('button', { name: '关闭 定时任务' }))
+
+    // Closing the Activity tab restores the right rail when it was the last tab.
+    await userEvent.click(screen.getByRole('button', { name: '关闭 活动' }))
+    expect(await screen.findByTestId('rail-restored')).toBeInTheDocument()
+    expect(onClosed).toHaveBeenCalled()
 
     unmount()
     expect(api.activityWatch).toHaveBeenCalledWith(null)
@@ -540,7 +540,7 @@ describe('Activity overview completed history & clearing', () => {
     expect(screen.getByRole('region', { name: '已完成' })).toBeVisible()
   })
 
-  test('TitleBar Tools button shows running-first count badge, opens Activity overview, and keeps WorkspaceTools menu reachable', async () => {
+  test('TitleBar Tools button shows running-only badge, toggles normal dock tabs without hijacking, and opens Activity inside the shared tab bar', async () => {
     const api = fakeApi()
     const bus = makeHostBus()
     api.onHost.mockImplementation(bus.onHost)
@@ -572,25 +572,28 @@ describe('Activity overview completed history & clearing', () => {
     await userEvent.click(await screen.findByText('Main Session'))
 
     const toolsBtn = await screen.findByRole('button', { name: '工具' })
-    // Prefers running.length (2) over completed.length (1).
+    // Shows running.length (2) when running > 0.
     await waitFor(() => expect(toolsBtn.querySelector('.tb-badge')).toHaveTextContent('2'))
 
-    // When running drops to 0, falls back to completed.length (1).
+    // When running drops to 0, hides badge even when completed history exists.
     snap = { sessionId: 's1', running: [], completed: [doneTask], updatedAt: 2 }
     await act(async () => {
       bus.emit({ type: 'activity', sessionId: 's1' })
     })
-    await waitFor(() => expect(toolsBtn.querySelector('.tb-badge')).toHaveTextContent('1'))
+    await waitFor(() => expect(toolsBtn.querySelector('.tb-badge')).toBeNull())
 
-    // Clicking Tools with badge > 0 opens Activity overview directly.
+    // Clicking Tools toggles the normal WorkspaceTools tab bar (terminal), NOT hijacked to Activity.
     await userEvent.click(toolsBtn)
+    expect(await screen.findByRole('tablist', { name: '工具标签页' })).toBeVisible()
+    expect(screen.getByRole('tab', { name: /终端/ })).toHaveAttribute('aria-selected', 'true')
+
+    // Opening Activity via New tab menu keeps the shared tab bar visible alongside existing tabs.
+    await userEvent.click(screen.getByRole('button', { name: '新建标签页' }))
+    await userEvent.click(screen.getByRole('menuitem', { name: '活动' }))
+    expect(screen.getByRole('tab', { name: '活动' })).toHaveAttribute('aria-selected', 'true')
+    expect(screen.getByRole('tab', { name: /终端/ })).toBeVisible()
     expect(await screen.findByRole('region', { name: '已完成' })).toBeVisible()
     expect(screen.getByText('npm run lint')).toBeVisible()
-
-    // Existing WorkspaceTools menu items remain reachable from overview header menu.
-    await userEvent.click(screen.getByRole('button', { name: '更多工具' }))
-    await userEvent.click(screen.getByRole('menuitem', { name: '定时任务' }))
-    expect(await screen.findByRole('tab', { name: '定时任务' })).toBeVisible()
   })
 
   test('expanded Turn Trail links completed command and subagent steps into right Activity detail (falling back to overview when unmatched)', async () => {
@@ -775,11 +778,8 @@ describe('Activity overview completed history & clearing', () => {
           sessionId="s1"
           api={api}
           selectedItemId="brain:4"
-          wide={false}
           onBack={() => {}}
           onSelect={() => {}}
-          onToggleWide={() => {}}
-          onClose={() => {}}
         />
       </I18nProvider>
     )
@@ -792,11 +792,8 @@ describe('Activity overview completed history & clearing', () => {
           sessionId="s2"
           api={api}
           selectedItemId="brain:4"
-          wide={false}
           onBack={() => {}}
           onSelect={() => {}}
-          onToggleWide={() => {}}
-          onClose={() => {}}
         />
       </I18nProvider>
     )
@@ -824,11 +821,8 @@ describe('Activity overview completed history & clearing', () => {
           sessionId="s2"
           api={api}
           selectedItemId={undefined}
-          wide={false}
           onBack={() => {}}
           onSelect={onSelect}
-          onToggleWide={() => {}}
-          onClose={() => {}}
         />
       </I18nProvider>
     )
@@ -1027,6 +1021,8 @@ describe('Activity overview completed history & clearing', () => {
     await userEvent.click(liveRow)
     expect(await screen.findByRole('button', { name: 'Back to activity list' })).toBeVisible()
     await userEvent.click(screen.getByRole('button', { name: 'Back to activity list' }))
-    expect(await screen.findByRole('button', { name: 'More tools' })).toBeVisible()
+    expect(screen.getByRole('tablist', { name: 'Tool tabs' })).toBeVisible()
+    expect(screen.getByRole('tab', { name: 'Activity' })).toHaveAttribute('aria-selected', 'true')
+    expect(screen.getByRole('button', { name: 'New tab' })).toBeVisible()
   })
 })

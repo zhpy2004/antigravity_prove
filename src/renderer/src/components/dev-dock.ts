@@ -33,7 +33,6 @@ type Layout = {
   current?: string
   hidden?: boolean
   big?: boolean
-  activityWide?: boolean
   server?: string
   width?: number
   browser?: string

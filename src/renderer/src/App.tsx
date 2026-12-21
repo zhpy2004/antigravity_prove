@@ -221,11 +221,6 @@ function Shell({ api, host }: { api: AgyApi; host: HostState }): React.JSX.Eleme
       ),
     [activitySnapshot.running]
   )
-  const closeActivity = (): void => {
-    closeTab('activity')
-    dock.patch({ hidden: true })
-    if (!railShown) toggleRail()
-  }
   // "View" on the composer's pending-comments note.
   useEffect(() => {
     const onOpen = (): void => openDiff()
@@ -383,6 +378,12 @@ function Shell({ api, host }: { api: AgyApi; host: HostState }): React.JSX.Eleme
                                 label: lang === 'zh' ? '查看文件差异' : 'View file changes',
                                 terms: 'diff changes 文件 改动 差异',
                                 run: () => openDiff()
+                              },
+                              {
+                                id: 'activity',
+                                label: lang === 'zh' ? '查看活动' : 'View activity',
+                                terms: 'activity tasks subagents 活动 任务 子代理',
+                                run: () => openActivity()
                               }
                             ]
                           : [])
@@ -390,12 +391,7 @@ function Shell({ api, host }: { api: AgyApi; host: HostState }): React.JSX.Eleme
                     />
                   )}
                   {dock.id ? (
-                    <DevButtons
-                      dock={dock}
-                      runningCount={activitySnapshot.running.length}
-                      completedCount={activitySnapshot.completed.length}
-                      onOpenActivity={() => openActivity()}
-                    />
+                    <DevButtons dock={dock} runningCount={activitySnapshot.running.length} />
                   ) : null}
                 </>
               }
@@ -629,7 +625,6 @@ function Shell({ api, host }: { api: AgyApi; host: HostState }): React.JSX.Eleme
                     catalogOptions={catalogOptions}
                     onDiff={openDiff}
                     onActivate={s.setActive}
-                    onCloseActivity={closeActivity}
                   >
                     {tool.kind === 'diff' && (
                       <DiffPane

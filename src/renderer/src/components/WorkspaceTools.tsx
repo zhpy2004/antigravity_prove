@@ -45,7 +45,6 @@ export function WorkspaceTools({
   catalogOptions,
   onDiff,
   onActivate,
-  onCloseActivity,
   children
 }: {
   dock: Dock
@@ -53,7 +52,6 @@ export function WorkspaceTools({
   catalogOptions?: ConfigOption[]
   onDiff: (path?: string) => void
   onActivate: (id: string) => void
-  onCloseActivity?: () => void
   children: ReactNode
 }): React.JSX.Element {
   const { state, act, error, zh } = useWorkspace(d)
@@ -174,114 +172,6 @@ export function WorkspaceTools({
     'review',
     'pr'
   ] as const
-  if (active?.kind === 'activity') {
-    const wide = !!l.activityWide
-    const otherTabs = l.tabs.filter((t) => t.kind !== 'activity')
-    return (
-      <aside
-        aria-label={zh ? '活动' : 'Activity'}
-        className={'workspace-tools activity-dock' + (wide ? ' activity-dock-wide' : '')}
-        style={{ width: wide ? '480px' : '360px' }}
-      >
-        <ActivityPanel
-          sessionId={d.id}
-          api={d.api}
-          selectedItemId={active.resource}
-          wide={wide}
-          onBack={() => d.open({ kind: 'activity', key: 'activity', resource: undefined })}
-          onSelect={(itemId) => d.open({ kind: 'activity', key: 'activity', resource: itemId })}
-          onToggleWide={() => patch({ activityWide: !wide })}
-          onClose={() => (onCloseActivity ? onCloseActivity() : d.close('activity'))}
-          headerMenu={
-            <div
-              className="activity-tools-menu-wrap"
-              ref={header}
-              onKeyDown={(e) => {
-                if (menu && e.key === 'Escape') {
-                  e.stopPropagation()
-                  e.preventDefault()
-                  setMenu(undefined)
-                  header.current?.querySelector<HTMLElement>('[aria-expanded=true]')?.focus()
-                }
-                if (menu && ['ArrowDown', 'ArrowUp'].includes(e.key)) {
-                  e.preventDefault()
-                  const rows = Array.from(
-                    header.current!.querySelectorAll<HTMLElement>('[role=menuitem]')
-                  )
-                  rows[
-                    (rows.indexOf(document.activeElement as HTMLElement) +
-                      (e.key === 'ArrowDown' ? 1 : -1) +
-                      rows.length) %
-                      rows.length
-                  ]?.focus()
-                }
-              }}
-            >
-              <button
-                type="button"
-                className="activity-dock-icon-btn"
-                aria-label={zh ? '更多工具' : 'More tools'}
-                title={zh ? '更多工具' : 'More tools'}
-                aria-haspopup="menu"
-                aria-expanded={menu === 'add'}
-                onClick={() => setMenu(menu === 'add' ? undefined : 'add')}
-              >
-                <Icon name="more" size={14} />
-              </button>
-              {menu === 'add' && (
-                <div
-                  role="menu"
-                  className="tools-menu activity-tools-menu"
-                  onBlur={(e) => {
-                    if (e.relatedTarget && !header.current?.contains(e.relatedTarget))
-                      setMenu(undefined)
-                  }}
-                >
-                  {otherTabs.map((tab) => (
-                    <button
-                      role="menuitem"
-                      key={tab.key}
-                      onClick={() => {
-                        setMenu(undefined)
-                        d.open(tab)
-                      }}
-                    >
-                      {tabName(tab)}
-                    </button>
-                  ))}
-                  {d.apps
-                    ?.filter((e) => e.surface === 'aux_pane')
-                    .map((entry) => (
-                      <button
-                        role="menuitem"
-                        key={entry.id}
-                        title={entry.server}
-                        onClick={() => {
-                          setMenu(undefined)
-                          d.openApp?.(entry)
-                        }}
-                      >
-                        {entry.title}
-                      </button>
-                    ))}
-                  {(state.shells ?? ['PowerShell']).map((shell) => (
-                    <button role="menuitem" key={shell} onClick={() => void add('terminal', shell)}>
-                      {shell}
-                    </button>
-                  ))}
-                  {addMenuKinds.map((kind) => (
-                    <button key={kind} role="menuitem" onClick={() => void add(kind)}>
-                      {label(kind)}
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
-          }
-        />
-      </aside>
-    )
-  }
   return (
     <aside
       aria-label={zh ? '工作区工具' : 'Workspace tools'}
@@ -523,6 +413,15 @@ export function WorkspaceTools({
         )}
         {active?.kind === 'browser' && active.resource === pageId && pageId && (
           <BrowserPanel key={pageId} dock={d} />
+        )}
+        {active?.kind === 'activity' && (
+          <ActivityPanel
+            sessionId={d.id}
+            api={d.api}
+            selectedItemId={active.resource}
+            onBack={() => d.open({ kind: 'activity', key: 'activity', resource: undefined })}
+            onSelect={(itemId) => d.open({ kind: 'activity', key: 'activity', resource: itemId })}
+          />
         )}
         {active &&
           ['plan', 'tasks', 'parallel', 'schedule', 'review', 'pr'].includes(active.kind) && (

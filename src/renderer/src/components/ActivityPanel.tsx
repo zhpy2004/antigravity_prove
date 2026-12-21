@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useState } from 'react'
 import type {
   ActivityDetail,
   ActivityItem,
@@ -228,30 +228,22 @@ function TaskDetailView({
 }
 
 /**
- * Claude-style minimal master-detail Activity panel inside the right dock.
- * Single 44px header: < back (detail only), truncated title, widen toggle, close.
+ * Claude-style minimal master-detail Activity view rendered inside WorkspaceTools.
+ * Shows a slim `< title` sub-header only on detail views; overview flows straight under the tab bar.
  * Strictly read-only with zero per-item stop controls and zero disclaimer boxes.
  */
 export function ActivityPanel({
   sessionId,
   api,
   selectedItemId,
-  wide,
   onBack,
-  onSelect,
-  onToggleWide,
-  onClose,
-  headerMenu
+  onSelect
 }: {
   sessionId: string
   api: AgyApi
   selectedItemId?: string
-  wide: boolean
   onBack: () => void
   onSelect: (itemId: string) => void
-  onToggleWide: () => void
-  onClose: () => void
-  headerMenu?: ReactNode
 }): React.JSX.Element {
   const { t } = useI18n()
   const snapshot = useActivitySnapshot(api, sessionId)
@@ -307,9 +299,9 @@ export function ActivityPanel({
   const isSubagentDetail = (detail?.item ?? selectedItem)?.kind === 'subagent'
 
   return (
-    <>
-      <div className="activity-dock-head">
-        {selectedItemId && (
+    <section className="activity-pane" aria-label={t('activityPanel')}>
+      {selectedItemId && (
+        <div className="activity-dock-head">
           <button
             type="button"
             className="activity-dock-icon-btn"
@@ -319,30 +311,11 @@ export function ActivityPanel({
           >
             <Icon name="chevronLeft" size={15} />
           </button>
-        )}
-        <div className="activity-dock-title" title={headerTitle}>
-          {headerTitle}
+          <div className="activity-dock-title" title={headerTitle}>
+            {headerTitle}
+          </div>
         </div>
-        {!selectedItemId && headerMenu}
-        <button
-          type="button"
-          className="activity-dock-icon-btn"
-          aria-label={wide ? t('activityNarrow') : t('activityWiden')}
-          title={wide ? t('activityNarrow') : t('activityWiden')}
-          onClick={onToggleWide}
-        >
-          <Icon name={wide ? 'shrink' : 'expand'} size={14} />
-        </button>
-        <button
-          type="button"
-          className="activity-dock-icon-btn"
-          aria-label={t('activityClose')}
-          title={t('activityClose')}
-          onClick={onClose}
-        >
-          <Icon name="x" size={15} />
-        </button>
-      </div>
+      )}
       <div className="activity-dock-body">
         {selectedItemId ? (
           isSubagentDetail ? (
@@ -443,6 +416,6 @@ export function ActivityPanel({
           </>
         )}
       </div>
-    </>
+    </section>
   )
 }
