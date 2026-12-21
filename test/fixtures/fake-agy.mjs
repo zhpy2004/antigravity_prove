@@ -263,12 +263,15 @@ async function handleRequest(id, method, params) {
     case 'authenticate':
       return {}
     case 'session/new':
-    case 'session/load': {
+    case 'session/load':
+    case 'session/resume': {
       if (method === 'session/load' && params.cwd === 'C:\\fail')
         throw Object.assign(new Error('load failed'), { code: -32000 })
+      if (method === 'session/resume' && params.sessionId === 'missing-session')
+        throw Object.assign(new Error('session not found'), { code: -32002 })
       sessionCount++
       const sessionId =
-        method === 'session/load'
+        method === 'session/load' || method === 'session/resume'
           ? params.sessionId
           : sessionCount === 1
             ? SESSION_NEW.sessionId

@@ -1,3 +1,4 @@
+import { parseUsage } from './agy-cli-data'
 import { isPluginId } from './plugin-api'
 import type { ConfigOption, RuntimeCatalog, SlashCommand, Tier } from './types'
 
@@ -48,6 +49,10 @@ export interface AppSettings {
   lastCatalog?: RuntimeCatalog
   /** Highest agy Core version already seen/acknowledged for the one-time changelog notice. */
   lastSeenAgyVersion?: string
+  /** Last successful Account Quota payload for instant cold-start display. */
+  lastQuota?: { data: unknown; text: string; fetchedAt: number }
+  /** Reusable hidden zero-MCP ACP utility session ID for fast Account Quota refreshes. */
+  quotaProbeSessionId?: string
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {
@@ -153,8 +158,36 @@ export function normalizeSettings(raw: unknown): AppSettings {
     ...(normalizeCatalog(r.lastCatalog) ? { lastCatalog: normalizeCatalog(r.lastCatalog)! } : {}),
     ...(typeof r.lastSeenAgyVersion === 'string' && r.lastSeenAgyVersion.trim()
       ? { lastSeenAgyVersion: r.lastSeenAgyVersion.trim() }
+      : {}),
+    ...(normalizeLastQuota(r.lastQuota) ? { lastQuota: normalizeLastQuota(r.lastQuota)! } : {}),
+    ...(normalizeProbeSessionId(r.quotaProbeSessionId)
+      ? { quotaProbeSessionId: normalizeProbeSessionId(r.quotaProbeSessionId)! }
       : {})
   }
+}
+
+const PROBE_SESSION_ID_RE = /^[A-Za-z0-9._-]{1,128}$/
+
+function normalizeProbeSessionId(raw: unknown): string | undefined {
+  if (typeof raw !== 'string') return undefined
+  const trimmed = raw.trim()
+  if (!trimmed || trimmed.includes('..') || !PROBE_SESSION_ID_RE.test(trimmed)) return undefined
+  return trimmed
+}
+
+function normalizeLastQuota(
+  raw: unknown
+): { data: unknown; text: string; fetchedAt: number } | undefined {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return undefined
+  const q = raw as Record<string, unknown>
+  if (
+    typeof q.text !== 'string' ||
+    typeof q.fetchedAt !== 'number' ||
+    !Number.isFinite(q.fetchedAt) ||
+    !parseUsage(q.data)
+  )
+    return undefined
+  return { data: q.data, text: q.text, fetchedAt: q.fetchedAt }
 }
 
 function isTierShape(v: unknown): v is Tier {

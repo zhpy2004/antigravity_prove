@@ -4,10 +4,20 @@ import { searchFiles } from './file-search'
 import type { AgyCli } from './agy/agy-cli'
 import { compareVersions, parseAgyVersion } from './agy/locate'
 import type { AppSettingsStore } from './app-settings'
-import type { AgyCliCommand, AgyCliResult } from '../shared/agy-cli-data'
+import {
+  mergeAcpQuotaIntoUsage,
+  parseUsage,
+  type AgyCliCommand,
+  type AgyCliResult
+} from '../shared/agy-cli-data'
 import type { AppSettings, SettingsPatch } from '../shared/app-settings'
 import { FULL_ACCESS, withFullAccess } from './full-access'
-import type { HostBroadcast, CatalogSurface, RefreshCatalogResult } from '../shared/ipc-contract'
+import type {
+  AccountQuotaRefreshState,
+  CatalogSurface,
+  HostBroadcast,
+  RefreshCatalogResult
+} from '../shared/ipc-contract'
 import type {
   AgentInfo,
   AgyUpgradeInfo,
@@ -27,7 +37,12 @@ import type { UsageEntry } from '../shared/usage-summary'
 const LOGIN_POLL_MS = 15_000
 const LOGIN_LIMIT_MS = 10 * 60_000
 export const CATALOG_REFRESH_INTERVAL_MS = 12 * 60 * 60_000
+export const QUOTA_IDLE_EVICT_MS = 15 * 60_000
+export const QUOTA_FOREGROUND_COOLDOWN_MS = 60_000
 const DEFAULT_PROBE_TIMEOUT_MS = 30_000
+const USAGE_COMMANDS_WAIT_MS = 800
+const USAGE_CAPTURE_LIMIT = 64 * 1024
+const MAX_RECENT_COMMAND_ADS = 4
 
 /** Never default new sessions to host-side full access; ensure full-access is listed when auto is present. */
 export function normalizeCatalogOptions(options: ConfigOption[]): ConfigOption[] {
@@ -57,6 +72,7 @@ export const HOST_METHODS = [
   'appInfo',
   'runtimeCatalog',
   'refreshRuntimeCatalog',
+  'refreshAccountQuota',
   'setCatalogSurface',
   'agyUpgradeState',
   'acknowledgeAgyVersion',
@@ -99,8 +115,16 @@ export class HostServices {
           mcpServers: McpServerSpec[],
           systemPromptAppend: string
         ) => Promise<SessionInit>
+        resumeSession?: (
+          sessionId: string,
+          cwd: string,
+          mcpServers: McpServerSpec[],
+          systemPromptAppend: string
+        ) => Promise<SessionInit>
+        prompt?: (sessionId: string, content: string) => Promise<unknown>
         closeSession?: (sessionId: string) => Promise<void>
         canCloseSession?: boolean
+        canResumeSession?: boolean
       } | null
       /** Neutral directory used for zero-quota ACP Runtime Catalog probes (agyHome). */
       probeCwd?: string
@@ -125,6 +149,18 @@ export class HostServices {
     }
   ) {
     this.catalog = d.settings.get().lastCatalog ?? null
+    const savedQuota = d.settings.get().lastQuota
+    if (savedQuota) {
+      this.latestUsage = {
+        ok: true,
+        command: 'usage',
+        data: savedQuota.data,
+        text: savedQuota.text,
+        fetchedAt: savedQuota.fetchedAt
+      }
+      this.hasGoodUsage = true
+      this.hydratedUsageOnly = true
+    }
   }
 
   /** When agy was last seen logged out; older cached answers can't clear that. */
@@ -132,9 +168,170 @@ export class HostServices {
 
   /** Whether a successful /usage response has been seen for the current login. */
   private hasGoodUsage = false
+  private hydratedUsageOnly = false
+  private latestUsage: Extract<AgyCliResult, { ok: true }> | null = null
+  private quotaRefreshState: AccountQuotaRefreshState = 'idle'
+  private quotaGen = 0
+  private inFlightQuota: Promise<AgyCliResult> | null = null
+  private pendingForceQuota: Promise<AgyCliResult> | null = null
+  private utilitySessionId: string | null = null
+  private utilityAcp: {
+    closeSession?: (sessionId: string) => Promise<void>
+    canCloseSession?: boolean
+  } | null = null
+  private utilityHasUsageCmd: boolean | null = null
+  private readonly recentCommandAds = new Map<string, boolean>()
+  private readonly commandsWaiters = new Set<() => void>()
+  private capturingUsage = false
+  private usageCaptureBuf = ''
+  private idleTimer: ReturnType<typeof setTimeout> | null = null
 
   /** The Google login running in its own window, if any. */
   private login: { stop(): void } | null = null
+
+  private now(): number {
+    return (this.d.now ?? Date.now)()
+  }
+
+  private setQuotaRefreshState(state: AccountQuotaRefreshState): void {
+    if (this.quotaRefreshState === state) return
+    this.quotaRefreshState = state
+    this.d.broadcast({ type: 'quota-refresh', state })
+  }
+
+  private latestUsageResult(): AgyCliResult {
+    if (this.latestUsage) return this.latestUsage
+    return { ok: false, command: 'usage', reason: 'failed', text: '', fetchedAt: this.now() }
+  }
+
+  private recordSuccessfulUsage(
+    result: Extract<AgyCliResult, { ok: true }>,
+    gen: number,
+    opts: { allowSnapshot?: boolean } = {}
+  ): void {
+    if (gen !== this.quotaGen) return
+    this.hasGoodUsage = true
+    this.hydratedUsageOnly = false
+    this.latestUsage = result
+    if (parseUsage(result.data)) {
+      this.d.settings.patch({
+        lastQuota: { data: result.data, text: result.text, fetchedAt: result.fetchedAt }
+      })
+    }
+    if (opts.allowSnapshot !== false) {
+      try {
+        const snap = snapshotFromUsage(result.data, result.fetchedAt)
+        if (snap) this.d.usageSnapshots?.record(snap)
+      } catch {
+        /* a failed snapshot write must never break the /usage answer */
+      }
+    }
+  }
+
+  private clearQuotaState(opts: { clearProbeSessionId: boolean }): void {
+    this.quotaGen++
+    this.hasGoodUsage = false
+    this.hydratedUsageOnly = false
+    this.latestUsage = null
+    this.evictUtilitySession()
+    if (opts.clearProbeSessionId) {
+      this.d.settings.patch({ lastQuota: undefined, quotaProbeSessionId: undefined })
+    } else {
+      this.d.settings.patch({ lastQuota: undefined })
+    }
+    this.d.cli.clearCache?.()
+  }
+
+  private scheduleIdleEvict(): void {
+    if (this.idleTimer) clearTimeout(this.idleTimer)
+    if (!this.utilitySessionId) {
+      this.idleTimer = null
+      return
+    }
+    this.idleTimer = setTimeout(() => {
+      this.idleTimer = null
+      this.evictUtilitySession()
+    }, QUOTA_IDLE_EVICT_MS)
+    this.idleTimer.unref?.()
+  }
+
+  private resolveCommandsWaiters(): void {
+    for (const resolve of this.commandsWaiters) resolve()
+    this.commandsWaiters.clear()
+  }
+
+  private evictUtilitySession(): void {
+    this.probeGen++
+    if (this.idleTimer) {
+      clearTimeout(this.idleTimer)
+      this.idleTimer = null
+    }
+    const sid = this.utilitySessionId
+    const acp = this.utilityAcp
+    this.utilitySessionId = null
+    this.utilityAcp = null
+    this.utilityHasUsageCmd = null
+    this.recentCommandAds.clear()
+    this.capturingUsage = false
+    this.usageCaptureBuf = ''
+    this.resolveCommandsWaiters()
+    if (sid && acp?.canCloseSession && typeof acp.closeSession === 'function') {
+      void acp.closeSession(sid).catch(() => {})
+    }
+  }
+
+  /** Receives ACP session/update notifications for the hidden utility session. */
+  onAcpUpdate(sessionId: string, update: { sessionUpdate: string; [k: string]: unknown }): void {
+    if (
+      update.sessionUpdate === 'available_commands_update' &&
+      Array.isArray(update.availableCommands)
+    ) {
+      const hasUsage = update.availableCommands.some(
+        (c) => typeof c === 'object' && c !== null && (c as { name?: unknown }).name === 'usage'
+      )
+      if (this.utilitySessionId === sessionId) {
+        this.utilityHasUsageCmd = hasUsage
+        this.resolveCommandsWaiters()
+      } else if (this.utilitySessionId === null) {
+        if (this.recentCommandAds.size >= MAX_RECENT_COMMAND_ADS) {
+          const oldest = this.recentCommandAds.keys().next().value
+          if (oldest !== undefined) this.recentCommandAds.delete(oldest)
+        }
+        this.recentCommandAds.set(sessionId, hasUsage)
+      }
+      return
+    }
+    if (
+      update.sessionUpdate === 'agent_message_chunk' &&
+      this.capturingUsage &&
+      sessionId === this.utilitySessionId
+    ) {
+      const content = update.content as { type?: unknown; text?: unknown } | undefined
+      if (content?.type === 'text' && typeof content.text === 'string') {
+        const remaining = USAGE_CAPTURE_LIMIT - this.usageCaptureBuf.length
+        if (remaining > 0) this.usageCaptureBuf += content.text.slice(0, remaining)
+      }
+    }
+  }
+
+  /** Closes the hidden warm utility session when minimized to tray; keeps quotaProbeSessionId. */
+  onWindowHide(): void {
+    this.evictUtilitySession()
+  }
+
+  /** Symmetric teardown across agy Core reloads; keeps quotaProbeSessionId and cached quota. */
+  resetAgent(): void {
+    this.quotaGen++
+    this.inFlightQuota = null
+    this.pendingForceQuota = null
+    this.evictUtilitySession()
+    this.setQuotaRefreshState('idle')
+  }
+
+  /** Final teardown on app quit; closes utility session and clears idle timers. */
+  dispose(): void {
+    this.resetAgent()
+  }
 
   getSettings(): AppSettings {
     return this.d.settings.get()
@@ -173,23 +370,30 @@ export class HostServices {
       )
     )
       throw new Error(`Not a read-only agy command: ${String(cmd)}`)
+    if (cmd === 'usage' && !force && this.hydratedUsageOnly && this.latestUsage) {
+      return this.latestUsage
+    }
+    const gen = this.quotaGen
+    const keepCachedUsageBefore = cmd === 'usage' && this.hasGoodUsage
     const result = await this.d.cli.run(cmd, { force })
-    if (cmd === 'usage' && result.ok) this.hasGoodUsage = true
-    const keepCachedUsage = cmd === 'usage' && !result.ok && this.hasGoodUsage
+    if (cmd === 'mcp' || cmd === 'plugins') {
+      this.d.broadcast({ type: 'cli', result })
+      return result
+    }
+    const keepCachedUsage = cmd === 'usage' && !result.ok && keepCachedUsageBefore
+    if (!result.ok && result.reason === 'logged-out') {
+      this.clearQuotaState({ clearProbeSessionId: true })
+      this.setLoggedOut(true)
+    } else if (!result.ok && cmd === 'usage' && result.reason === 'no-account-quota') {
+      this.clearQuotaState({ clearProbeSessionId: true })
+    }
+    if (cmd === 'usage' && result.ok) {
+      this.recordSuccessfulUsage(result, gen)
+    }
     if (!keepCachedUsage) this.d.broadcast({ type: 'cli', result })
-    if (cmd === 'mcp' || cmd === 'plugins') return result
-    if (!result.ok && result.reason === 'logged-out') this.setLoggedOut(true)
     // A fresh answer means agy is logged in (e.g. after a login in a terminal). A cached one
     // from before a logout says nothing about now.
     if (result.ok && result.fetchedAt >= this.loggedOutAt) this.setLoggedOut(false)
-    if (result.ok && cmd === 'usage') {
-      try {
-        const snap = snapshotFromUsage(result.data, result.fetchedAt)
-        if (snap) this.d.usageSnapshots?.record(snap)
-      } catch {
-        /* a failed snapshot write must never break the /usage answer */
-      }
-    }
     return result
   }
 
@@ -205,8 +409,7 @@ export class HostServices {
     const acp = this.d.acp?.()
     if (!acp) throw new Error('agy is not running')
     await acp.logout()
-    this.hasGoodUsage = false
-    this.d.cli.clearCache?.() // cached quota / credits are from the old login
+    this.clearQuotaState({ clearProbeSessionId: true })
     this.setLoggedOut(true)
   }
 
@@ -448,42 +651,237 @@ export class HostServices {
     return this.catalog
   }
 
-  /** Lazily refresh the Runtime Catalog on window focus/wake after 12 hours on idle surfaces. */
+  /** Lazily refresh Runtime Catalog (12 h, welcome/settings) and Account Quota (60 s cooldown). */
   async onForeground(): Promise<RuntimeCatalog | null> {
+    const now = this.now()
+    if (
+      !this.loggedOut &&
+      (!this.latestUsage || now - this.latestUsage.fetchedAt >= QUOTA_FOREGROUND_COOLDOWN_MS)
+    ) {
+      void this.refreshAccountQuota(false)
+    }
     if (this.surface !== 'welcome' && this.surface !== 'settings') return this.catalog
-    const now = (this.d.now ?? Date.now)()
     if (this.catalog && now - this.catalog.fetchedAt < CATALOG_REFRESH_INTERVAL_MS)
       return this.catalog
     return this.probeCatalog()
   }
 
-  /** Single-shot zero-quota ACP probe: session/new with empty MCP list, then session/close. */
+  /**
+   * Warms (or reuses) the single hidden zero-MCP ACP utility session via `session/resume`
+   * (falling back to `session/new`), populates Runtime Catalog, and defers `session/close` until
+   * 15 minutes of inactivity or tray hide.
+   */
   probeCatalog(): Promise<RuntimeCatalog | null> {
     return this.runProbeCatalog().then((r) => r.catalog)
   }
 
-  /** Forces both a fresh ACP Runtime Catalog probe and a forced /usage refresh. */
+  /** Forces a fresh ACP Runtime Catalog probe (decoupled from Account Quota). */
   async refreshRuntimeCatalog(): Promise<RefreshCatalogResult> {
-    const now = (this.d.now ?? Date.now)()
-    const usagePromise = this.agyCli('usage', true).catch((e: unknown): AgyCliResult => ({
-      ok: false,
-      command: 'usage',
-      reason: 'failed',
-      text: e instanceof Error ? e.message : String(e),
-      fetchedAt: now
-    }))
-    const [probe, usage] = await Promise.all([this.runProbeCatalog(), usagePromise])
+    const probe = await this.runProbeCatalog()
     return {
       catalog: probe.catalog,
-      usage,
-      ok: probe.ok && usage.ok
+      usage: this.latestUsageResult(),
+      ok: probe.ok
     }
+  }
+
+  /**
+   * Fast hybrid Account Quota refresh: runs zero-quota ACP `/usage` on the warm utility session
+   * only when `available_commands_update` advertises `usage` and a structured base mapping exists;
+   * automatically falls back to structured JSON CLI otherwise.
+   */
+  refreshAccountQuota(force = true): Promise<AgyCliResult> {
+    const running = this.inFlightQuota
+    if (!force && running) return running
+    if (running) {
+      if (this.pendingForceQuota) return this.pendingForceQuota
+      const gen = this.quotaGen
+      const next: Promise<AgyCliResult> = running
+        .catch(() => undefined)
+        .then((prev): Promise<AgyCliResult> | AgyCliResult => {
+          if (this.pendingForceQuota === next) this.pendingForceQuota = null
+          if (gen !== this.quotaGen) {
+            return (
+              prev ?? {
+                ok: false,
+                command: 'usage',
+                reason: 'failed',
+                text: '',
+                fetchedAt: this.now()
+              }
+            )
+          }
+          return this.startQuotaRefresh()
+        })
+      this.pendingForceQuota = next
+      return next
+    }
+    return this.startQuotaRefresh()
+  }
+
+  private startQuotaRefresh(): Promise<AgyCliResult> {
+    const gen = this.quotaGen
+    const p = this.executeQuotaRefresh(gen).finally(() => {
+      if (this.inFlightQuota === p) this.inFlightQuota = null
+    })
+    this.inFlightQuota = p
+    return p
+  }
+
+  private async waitForUsageCommand(timeoutMs = USAGE_COMMANDS_WAIT_MS): Promise<boolean> {
+    if (this.utilityHasUsageCmd !== null) return this.utilityHasUsageCmd
+    await new Promise<void>((resolve) => {
+      let done = false
+      const finish = (): void => {
+        if (done) return
+        done = true
+        clearTimeout(timer)
+        this.commandsWaiters.delete(finish)
+        resolve()
+      }
+      const timer = setTimeout(finish, timeoutMs)
+      timer.unref?.()
+      this.commandsWaiters.add(finish)
+    })
+    return this.utilityHasUsageCmd === true
+  }
+
+  private async executeQuotaRefresh(gen: number): Promise<AgyCliResult> {
+    this.setQuotaRefreshState('refreshing')
+    const fast = await this.tryFastAcpUsage(gen)
+    if (fast) return fast
+
+    if (gen !== this.quotaGen) {
+      return {
+        ok: false,
+        command: 'usage',
+        reason: 'failed',
+        text: '',
+        fetchedAt: this.now()
+      }
+    }
+    try {
+      const result = await this.agyCli('usage', true)
+      if (gen === this.quotaGen) this.setQuotaRefreshState(result.ok ? 'idle' : 'error')
+      return result
+    } catch (e) {
+      const result: AgyCliResult = {
+        ok: false,
+        command: 'usage',
+        reason: 'failed',
+        text: e instanceof Error ? e.message : String(e),
+        fetchedAt: this.now()
+      }
+      if (gen === this.quotaGen) this.setQuotaRefreshState('error')
+      return result
+    }
+  }
+
+  private async tryFastAcpUsage(gen: number): Promise<AgyCliResult | null> {
+    if (this.loggedOut) return null
+    const acp = this.d.acp?.()
+    if (!acp || typeof acp.prompt !== 'function') return null
+    if (!this.latestUsage?.ok || !parseUsage(this.latestUsage.data)) return null
+
+    if (!this.utilitySessionId || this.utilityAcp !== acp) {
+      await this.warmUtilitySession(acp)
+      if (gen !== this.quotaGen || !this.utilitySessionId || this.utilityAcp !== acp) return null
+    }
+    const sid = this.utilitySessionId
+    const hasUsageCmd = await this.waitForUsageCommand()
+    if (
+      !hasUsageCmd ||
+      gen !== this.quotaGen ||
+      this.utilitySessionId !== sid ||
+      this.utilityAcp !== acp
+    ) {
+      return null
+    }
+
+    if (this.idleTimer) {
+      clearTimeout(this.idleTimer)
+      this.idleTimer = null
+    }
+    const timeoutMs = this.d.probeTimeoutMs ?? DEFAULT_PROBE_TIMEOUT_MS
+    let timer: ReturnType<typeof setTimeout> | undefined
+    this.usageCaptureBuf = ''
+    this.capturingUsage = true
+    try {
+      const timeout = new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error('ACP /usage timed out')), timeoutMs)
+        timer.unref?.()
+      })
+      const run = acp.prompt(sid, '/usage')
+      run.catch(() => {})
+      await Promise.race([run, timeout])
+    } catch {
+      return null
+    } finally {
+      if (timer) clearTimeout(timer)
+      this.capturingUsage = false
+      if (this.utilitySessionId === sid) this.scheduleIdleEvict()
+    }
+
+    if (gen !== this.quotaGen || !this.latestUsage?.ok) return null
+    const now = this.now()
+    const merged = mergeAcpQuotaIntoUsage(this.latestUsage.data, this.usageCaptureBuf, now)
+    this.usageCaptureBuf = ''
+    if (!merged.ok) return null
+
+    const result: Extract<AgyCliResult, { ok: true }> = {
+      ok: true,
+      command: 'usage',
+      data: merged.data,
+      text: merged.text,
+      fetchedAt: now
+    }
+    this.recordSuccessfulUsage(result, gen)
+    this.d.broadcast({ type: 'cli', result })
+    this.setQuotaRefreshState('idle')
+    return result
+  }
+
+  /**
+   * Merges in-session `/usage` Markdown directly into the shared Account Quota state.
+   * Falls back to a forced host refresh when parsing or group matching fails.
+   */
+  ingestSessionUsageMarkdown(markdown: string, fetchedAt?: number): boolean {
+    const at = fetchedAt ?? this.now()
+    const base = this.latestUsage?.ok ? this.latestUsage.data : null
+    const merged = mergeAcpQuotaIntoUsage(base, markdown, at)
+    if (!merged.ok) {
+      void this.refreshAccountQuota(true)
+      return false
+    }
+    const result: Extract<AgyCliResult, { ok: true }> = {
+      ok: true,
+      command: 'usage',
+      data: merged.data,
+      text: merged.text,
+      fetchedAt: at
+    }
+    this.recordSuccessfulUsage(result, this.quotaGen)
+    this.d.broadcast({ type: 'cli', result })
+    this.setQuotaRefreshState('idle')
+    return true
   }
 
   private runProbeCatalog(): Promise<{ catalog: RuntimeCatalog | null; ok: boolean }> {
     const acp = this.d.acp?.()
-    if (!acp || typeof acp.newSession !== 'function')
+    if (!acp || (typeof acp.newSession !== 'function' && typeof acp.resumeSession !== 'function')) {
       return Promise.resolve({ catalog: this.catalog, ok: false })
+    }
+    // If the utility session is already warm on this ACP instance, run a one-shot probe + close
+    // so manual/12h catalog refreshes never disturb the warm quota worker.
+    if (this.utilitySessionId && this.utilityAcp === acp && typeof acp.newSession === 'function') {
+      return this.runOneShotCatalogProbe(acp)
+    }
+    return this.warmUtilitySession(acp)
+  }
+
+  private runOneShotCatalogProbe(
+    acp: NonNullable<ReturnType<NonNullable<HostServices['d']['acp']>>>
+  ): Promise<{ catalog: RuntimeCatalog | null; ok: boolean }> {
     if (this.inFlightProbe && this.inFlightProbe.acp === acp) return this.inFlightProbe.promise
     const gen = ++this.probeGen
     const timeoutMs = this.d.probeTimeoutMs ?? DEFAULT_PROBE_TIMEOUT_MS
@@ -528,9 +926,83 @@ export class HostServices {
     return promise
   }
 
+  private warmUtilitySession(
+    acp: NonNullable<ReturnType<NonNullable<HostServices['d']['acp']>>>
+  ): Promise<{ catalog: RuntimeCatalog | null; ok: boolean }> {
+    if (this.inFlightProbe && this.inFlightProbe.acp === acp) return this.inFlightProbe.promise
+    const gen = ++this.probeGen
+    const timeoutMs = this.d.probeTimeoutMs ?? DEFAULT_PROBE_TIMEOUT_MS
+    const cwd = this.d.probeCwd ?? process.cwd()
+    const savedId = this.d.settings.get().quotaProbeSessionId
+    const promise = (async (): Promise<{ catalog: RuntimeCatalog | null; ok: boolean }> => {
+      let timedOut = false
+      let timer: ReturnType<typeof setTimeout> | undefined
+      const timeout = new Promise<never>((_, reject) => {
+        timer = setTimeout(() => {
+          timedOut = true
+          reject(new Error('Runtime catalog probe timed out'))
+        }, timeoutMs)
+        timer.unref?.()
+      })
+      const openSession = async (): Promise<SessionInit> => {
+        if (savedId && acp.canResumeSession && typeof acp.resumeSession === 'function') {
+          try {
+            return await acp.resumeSession(savedId, cwd, [], '')
+          } catch {
+            if (typeof acp.newSession !== 'function') throw new Error('resume failed')
+            return acp.newSession(cwd, [], '')
+          }
+        }
+        if (typeof acp.newSession !== 'function') throw new Error('newSession unavailable')
+        return acp.newSession(cwd, [], '')
+      }
+      const run = openSession().then(async (init) => {
+        if (timedOut || gen !== this.probeGen || this.d.acp?.() !== acp) {
+          if (acp.canCloseSession && typeof acp.closeSession === 'function') {
+            await acp.closeSession(init.sessionId).catch(() => {})
+          }
+        }
+        return init
+      })
+      run.catch(() => {})
+      try {
+        const init = await Promise.race([run, timeout])
+        if (timedOut || gen !== this.probeGen || this.d.acp?.() !== acp) {
+          return { catalog: this.catalog, ok: false }
+        }
+        this.utilitySessionId = init.sessionId
+        this.utilityAcp = acp
+        if (this.recentCommandAds.has(init.sessionId)) {
+          this.utilityHasUsageCmd = this.recentCommandAds.get(init.sessionId)!
+          this.recentCommandAds.delete(init.sessionId)
+        } else {
+          this.utilityHasUsageCmd = null
+        }
+        if (init.sessionId && init.sessionId !== savedId) {
+          this.d.settings.patch({ quotaProbeSessionId: init.sessionId })
+        }
+        this.scheduleIdleEvict()
+        if (!init.configOptions?.length) return { catalog: this.catalog, ok: false }
+        const next = this.recordCatalog({
+          configOptions: init.configOptions,
+          ...(init.tier ? { tier: init.tier } : {})
+        })
+        return { catalog: next, ok: true }
+      } catch {
+        return { catalog: this.catalog, ok: false }
+      } finally {
+        clearTimeout(timer)
+      }
+    })().finally(() => {
+      if (this.inFlightProbe?.promise === promise) this.inFlightProbe = null
+    })
+    this.inFlightProbe = { acp, promise }
+    return promise
+  }
+
   /** Session events the host reacts to: a finished turn changes the quota, so refresh it. */
   onManagerEvent(e: ManagerEvent): void {
-    if (e.type === 'host' && e.event.kind === 'turn_end') void this.agyCli('usage', true)
+    if (e.type === 'host' && e.event.kind === 'turn_end') void this.refreshAccountQuota(true)
   }
 
   /** Local /usage snapshots of the last `days` days (quota trend). */

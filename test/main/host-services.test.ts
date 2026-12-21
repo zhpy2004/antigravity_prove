@@ -240,9 +240,12 @@ test('a finished turn refreshes /usage (forced) and broadcasts it', async () => 
     event: { kind: 'turn_end', result: { stopReason: 'end_turn' } }
   })
   host.onManagerEvent({ sessionId: 's1', type: 'host', event: { kind: 'turn_start', text: 'x' } })
-  await vi.waitFor(() => expect(sent).toHaveLength(1))
+  await vi.waitFor(() =>
+    expect(sent.some((e) => e.type === 'cli' && e.result.command === 'usage')).toBe(true)
+  )
   expect(run).toHaveBeenCalledTimes(1)
   expect(run).toHaveBeenCalledWith('usage', { force: true })
+  expect(sent.at(-1)).toEqual({ type: 'quota-refresh', state: 'idle' })
 })
 
 test('appInfo reports the app version and the agy path in use', () => {
@@ -306,7 +309,7 @@ describe('runtime catalog', () => {
     }
   ]
 
-  test('loads persisted lastCatalog as startup fallback, probes with empty MCP and closes immediately', async () => {
+  test('loads persisted lastCatalog as startup fallback, keeps utility session warm until hide/dispose, and persists quotaProbeSessionId', async () => {
     const sent: HostBroadcast[] = []
     const settings = new AppSettingsStore(join(mkdtempSync(join(tmpdir(), 'cat-')), 's.json'))
     const cached = { configOptions: rawOptions, fetchedAt: 100 }
@@ -339,8 +342,9 @@ describe('runtime catalog', () => {
     const result = await host.probeCatalog()
     expect(acp.newSession).toHaveBeenCalledTimes(1)
     expect(acp.newSession).toHaveBeenCalledWith('C:\\agy-home', [], '')
-    expect(acp.closeSession).toHaveBeenCalledTimes(1)
-    expect(acp.closeSession).toHaveBeenCalledWith('probe-1')
+    // Utility session stays warm rather than closing immediately (ADR-0004).
+    expect(acp.closeSession).not.toHaveBeenCalled()
+    expect(settings.get().quotaProbeSessionId).toBe('probe-1')
 
     const mode = result?.configOptions.find((o) => o.id === 'mode')
     expect(mode?.currentValue).toBe('auto')
@@ -349,6 +353,12 @@ describe('runtime catalog', () => {
     expect(result?.fetchedAt).toBe(5_000)
     expect(settings.get().lastCatalog).toEqual(result)
     expect(sent).toContainEqual({ type: 'catalog', catalog: result })
+
+    // Hiding to tray closes the warm worker while keeping quotaProbeSessionId for next session/resume.
+    host.onWindowHide()
+    expect(acp.closeSession).toHaveBeenCalledTimes(1)
+    expect(acp.closeSession).toHaveBeenCalledWith('probe-1')
+    expect(settings.get().quotaProbeSessionId).toBe('probe-1')
   })
 
   test('skips session/close when unsupported and deduplicates concurrent probes', async () => {
@@ -470,9 +480,10 @@ describe('runtime catalog', () => {
       newSession: vi.fn(async () => ({ sessionId: 'p', configOptions: rawOptions })),
       closeSession: vi.fn(async () => {})
     }
+    const cliRun = vi.fn(async () => ok('usage'))
     const host = new HostServices({
       settings,
-      cli: { run: vi.fn(async () => ok('usage')), changelog: vi.fn() } as never,
+      cli: { run: cliRun, changelog: vi.fn() } as never,
       broadcast: () => {},
       applyTheme: () => {},
       acp: () => acp,
@@ -481,25 +492,52 @@ describe('runtime catalog', () => {
 
     host.recordCatalog({ configOptions: rawOptions })
     clock = 1_000 + TWELVE_HOURS - 1
-    host.setCatalogSurface('welcome')
-    await host.onForeground()
+    // Keep quota fresh so this test isolates the 12-hour catalog rule.
+    const freshQuotaHost = new HostServices({
+      settings: (() => {
+        const s = new AppSettingsStore(join(mkdtempSync(join(tmpdir(), 'cat2-')), 's.json'))
+        s.patch({
+          lastCatalog: { configOptions: rawOptions, fetchedAt: 1_000 },
+          lastQuota: {
+            data: {
+              groups: [
+                {
+                  name: 'G',
+                  buckets: [{ id: 'w', name: 'Weekly', window: 'weekly', remaining_fraction: 0.5 }]
+                }
+              ]
+            },
+            text: '',
+            fetchedAt: clock
+          }
+        })
+        return s
+      })(),
+      cli: { run: cliRun, changelog: vi.fn() } as never,
+      broadcast: () => {},
+      applyTheme: () => {},
+      acp: () => acp,
+      now: () => clock
+    })
+    freshQuotaHost.setCatalogSurface('welcome')
+    await freshQuotaHost.onForeground()
     expect(acp.newSession).not.toHaveBeenCalled()
 
     clock = 1_000 + TWELVE_HOURS
-    host.setCatalogSurface('session')
-    await host.onForeground()
+    freshQuotaHost.setCatalogSurface('session')
+    await freshQuotaHost.onForeground()
     expect(acp.newSession).not.toHaveBeenCalled()
 
-    host.setCatalogSurface('settings')
-    await host.onForeground()
+    freshQuotaHost.setCatalogSurface('settings')
+    await freshQuotaHost.onForeground()
     expect(acp.newSession).toHaveBeenCalledTimes(1)
-    expect(host.runtimeCatalog()?.fetchedAt).toBe(clock)
+    expect(freshQuotaHost.runtimeCatalog()?.fetchedAt).toBe(clock)
 
-    await host.onForeground()
+    await freshQuotaHost.onForeground()
     expect(acp.newSession).toHaveBeenCalledTimes(1)
   })
 
-  test('refreshRuntimeCatalog forces both ACP probe and /usage refresh, retaining cached catalog on error', async () => {
+  test('refreshRuntimeCatalog is decoupled from /usage and retains cached catalog on error', async () => {
     const sent: HostBroadcast[] = []
     const settings = new AppSettingsStore(join(mkdtempSync(join(tmpdir(), 'cat-')), 's.json'))
     const cached = { configOptions: rawOptions, fetchedAt: 200 }
@@ -546,10 +584,9 @@ describe('runtime catalog', () => {
 
     const res = await host.refreshRuntimeCatalog()
     expect(acp.newSession).toHaveBeenCalledTimes(1)
-    expect(cliRun).toHaveBeenCalledWith('usage', { force: true })
+    expect(cliRun).not.toHaveBeenCalled()
     expect(res.ok).toBe(true)
     expect(res.catalog?.configOptions.some((o) => o.id === 'speed')).toBe(true)
-    expect(res.usage.ok).toBe(true)
 
     // When probe fails, cached catalog is preserved and ok is false.
     failProbe = true
@@ -557,10 +594,10 @@ describe('runtime catalog', () => {
     expect(failed.ok).toBe(false)
     expect(failed.catalog).toEqual(res.catalog)
     expect(host.runtimeCatalog()).toEqual(res.catalog)
-    expect(cliRun).toHaveBeenCalledTimes(2)
+    expect(cliRun).not.toHaveBeenCalled()
   })
 
-  test('refreshRuntimeCatalog reports failure when /usage throws or returns failed result', async () => {
+  test('refreshRuntimeCatalog succeeds independently even when no /usage result exists or CLI would fail', async () => {
     const settings = new AppSettingsStore(join(mkdtempSync(join(tmpdir(), 'cat-')), 's.json'))
     const acp = {
       logout: vi.fn(async () => {}),
@@ -581,9 +618,9 @@ describe('runtime catalog', () => {
       now: () => 7_000
     })
     const res = await host.refreshRuntimeCatalog()
-    expect(res.ok).toBe(false)
+    expect(res.ok).toBe(true)
     expect(res.catalog?.fetchedAt).toBe(7_000)
-    expect(res.usage.ok).toBe(false)
+    expect(cliRun).not.toHaveBeenCalled()
   })
 })
 
@@ -732,9 +769,9 @@ test('failed /usage refresh after a cached ok result does not broadcast failure,
   expect(sent.filter((e) => e.type === 'cli')).toHaveLength(1)
 
   nextResult = { ok: false, command: 'usage', reason: 'failed', text: 'offline', fetchedAt: 200 }
-  const manual = await host.refreshRuntimeCatalog()
+  const manual = await host.agyCli('usage', true)
   expect(manual.ok).toBe(false)
-  expect(manual.usage).toEqual(nextResult)
+  expect(manual).toEqual(nextResult)
   expect(sent.filter((e) => e.type === 'cli')).toHaveLength(1)
 
   nextResult = {
@@ -755,4 +792,371 @@ test('failed /usage refresh after a cached ok result does not broadcast failure,
   nextResult = { ok: false, command: 'usage', reason: 'no-account-quota', text: '', fetchedAt: 400 }
   await host.agyCli('usage', true)
   expect(sent.filter((e) => e.type === 'cli')).toHaveLength(2)
+})
+
+describe('warm ACP utility session and fast Account Quota refresh engine', () => {
+  const baseUsage = {
+    groups: [
+      {
+        name: 'Gemini Models',
+        description: 'Models within this group: Gemini 4 Hydrogen, Gemini 3.8 Flash',
+        buckets: [
+          {
+            id: 'gemini-weekly',
+            name: 'Weekly Limit Remaining',
+            window: 'weekly',
+            remaining_fraction: 0.7,
+            reset_time: '2026-12-27T08:53:45Z'
+          }
+        ]
+      }
+    ]
+  }
+  const rawOptions = [
+    {
+      id: 'model',
+      name: 'Model',
+      currentValue: 'gemini-3.8-flash',
+      options: [{ value: 'gemini-3.8-flash', name: 'Gemini 3.8 Flash' }]
+    }
+  ]
+
+  test('hydrates lastQuota on cold start, returns it instantaneously, and clears persisted quota/session on logout, logged-out, and no-account-quota', async () => {
+    const settings = new AppSettingsStore(join(mkdtempSync(join(tmpdir(), 'q-hyd-')), 's.json'))
+    settings.patch({
+      lastQuota: { data: baseUsage, text: 'cached', fetchedAt: 1_000 },
+      quotaProbeSessionId: 'saved-util'
+    })
+    const clearCache = vi.fn()
+    const cliRun = vi.fn(async () => ({
+      ok: false as const,
+      command: 'usage' as const,
+      reason: 'timeout' as const,
+      text: 'offline',
+      fetchedAt: 2_000
+    }))
+    const acp = {
+      logout: vi.fn(async () => {}),
+      authenticate: vi.fn(async () => {}),
+      canCloseSession: true,
+      canResumeSession: true,
+      resumeSession: vi.fn(async () => ({ sessionId: 'saved-util', configOptions: rawOptions })),
+      closeSession: vi.fn(async () => {})
+    }
+    const sent: HostBroadcast[] = []
+    const host = new HostServices({
+      settings,
+      cli: { run: cliRun, changelog: vi.fn(), clearCache } as never,
+      broadcast: (e) => sent.push(e),
+      applyTheme: () => {},
+      acp: () => acp,
+      now: () => 2_000
+    })
+
+    // Cold-start non-forced read returns cached lastQuota immediately without spawning CLI.
+    const cold = await host.agyCli('usage', false)
+    expect(cold).toEqual({
+      ok: true,
+      command: 'usage',
+      data: baseUsage,
+      text: 'cached',
+      fetchedAt: 1_000
+    })
+    expect(cliRun).not.toHaveBeenCalled()
+
+    // Transient timeout failure keeps persisted lastQuota and broadcasts quota-refresh error.
+    await host.probeCatalog()
+    const failed = await host.refreshAccountQuota(true)
+    expect(failed.ok).toBe(false)
+    expect(settings.get().lastQuota).toEqual({ data: baseUsage, text: 'cached', fetchedAt: 1_000 })
+    expect(settings.get().quotaProbeSessionId).toBe('saved-util')
+    expect(sent.at(-1)).toEqual({ type: 'quota-refresh', state: 'error' })
+
+    // logout clears persisted lastQuota, quotaProbeSessionId, closes utility session, and clears CLI cache.
+    await host.logout()
+    expect(settings.get().lastQuota).toBeUndefined()
+    expect(settings.get().quotaProbeSessionId).toBeUndefined()
+    expect(acp.closeSession).toHaveBeenCalledWith('saved-util')
+    expect(clearCache).toHaveBeenCalledTimes(1)
+
+    // no-account-quota also clears persisted quota and utility session ID.
+    settings.patch({
+      lastQuota: { data: baseUsage, text: 'cached2', fetchedAt: 3_000 },
+      quotaProbeSessionId: 'saved-util-2'
+    })
+    cliRun.mockResolvedValueOnce({
+      ok: false,
+      command: 'usage',
+      reason: 'no-account-quota',
+      text: '',
+      fetchedAt: 4_000
+    })
+    await host.agyCli('usage', true)
+    expect(settings.get().lastQuota).toBeUndefined()
+    expect(settings.get().quotaProbeSessionId).toBeUndefined()
+  })
+
+  test('warms via session/resume, falls back to session/new when rejected (-32002), and reclaims worker on 15m idle and dispose', async () => {
+    vi.useFakeTimers()
+    try {
+      const settings = new AppSettingsStore(join(mkdtempSync(join(tmpdir(), 'q-warm-')), 's.json'))
+      settings.patch({ quotaProbeSessionId: 'missing-id' })
+      const acp = {
+        logout: vi.fn(async () => {}),
+        authenticate: vi.fn(async () => {}),
+        canCloseSession: true,
+        canResumeSession: true,
+        resumeSession: vi.fn(async () => {
+          throw Object.assign(new Error('not found'), { code: -32002 })
+        }),
+        newSession: vi.fn(async () => ({ sessionId: 'fresh-util', configOptions: rawOptions })),
+        closeSession: vi.fn(async () => {})
+      }
+      const host = new HostServices({
+        settings,
+        cli: { run: vi.fn(async () => ok('usage')), changelog: vi.fn() } as never,
+        broadcast: () => {},
+        applyTheme: () => {},
+        acp: () => acp,
+        probeCwd: 'C:\\agy-home',
+        now: () => Date.now()
+      })
+
+      await host.probeCatalog()
+      expect(acp.resumeSession).toHaveBeenCalledWith('missing-id', 'C:\\agy-home', [], '')
+      expect(acp.newSession).toHaveBeenCalledWith('C:\\agy-home', [], '')
+      expect(settings.get().quotaProbeSessionId).toBe('fresh-util')
+      expect(acp.closeSession).not.toHaveBeenCalled()
+
+      // Idle eviction after 15 minutes closes the worker while retaining quotaProbeSessionId.
+      await vi.advanceTimersByTimeAsync(15 * 60_000)
+      expect(acp.closeSession).toHaveBeenCalledTimes(1)
+      expect(acp.closeSession).toHaveBeenCalledWith('fresh-util')
+      expect(settings.get().quotaProbeSessionId).toBe('fresh-util')
+
+      // Next wake resumes fresh-util; resetAgent closes cleanly without erasing ID.
+      acp.resumeSession.mockResolvedValueOnce({
+        sessionId: 'fresh-util',
+        configOptions: rawOptions
+      })
+      await host.probeCatalog()
+      expect(acp.resumeSession).toHaveBeenCalledTimes(2)
+      expect(acp.resumeSession).toHaveBeenLastCalledWith('fresh-util', 'C:\\agy-home', [], '')
+      host.resetAgent()
+      expect(acp.closeSession).toHaveBeenCalledTimes(2)
+      expect(settings.get().quotaProbeSessionId).toBe('fresh-util')
+
+      host.dispose()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  test('runs zero-quota ACP /usage only when available_commands_update lists usage (including early arrival), merges, persists, and snapshots', async () => {
+    const settings = new AppSettingsStore(join(mkdtempSync(join(tmpdir(), 'q-fast-')), 's.json'))
+    settings.patch({
+      lastQuota: { data: baseUsage, text: 'seed', fetchedAt: 1_000 },
+      quotaProbeSessionId: 'u1'
+    })
+    const sent: HostBroadcast[] = []
+    const record = vi.fn(() => true)
+    const cliRun = vi.fn(async () => ok('usage'))
+    const ref: { host?: HostServices } = {}
+    const acp = {
+      logout: vi.fn(async () => {}),
+      authenticate: vi.fn(async () => {}),
+      canCloseSession: true,
+      canResumeSession: true,
+      resumeSession: vi.fn(async () => {
+        // Simulate available_commands_update arriving right before resumeSession resolves.
+        ref.host!.onAcpUpdate('u1', {
+          sessionUpdate: 'available_commands_update',
+          availableCommands: [{ name: 'usage', description: 'Show usage' }]
+        })
+        return { sessionId: 'u1', configOptions: rawOptions }
+      }),
+      prompt: vi.fn(async () => {
+        ref.host!.onAcpUpdate('u1', {
+          sessionUpdate: 'agent_message_chunk',
+          content: {
+            type: 'text',
+            text: '### Quota\n- **Gemini Models**\n  - Weekly Limit Remaining: 52% (resets 2026-12-27 08:53:45 UTC)\n'
+          }
+        })
+        return { stopReason: 'end_turn' }
+      }),
+      closeSession: vi.fn(async () => {})
+    }
+    const host = new HostServices({
+      settings,
+      cli: { run: cliRun, changelog: vi.fn() } as never,
+      broadcast: (e) => sent.push(e),
+      applyTheme: () => {},
+      usageSnapshots: { record, read: () => [] },
+      acp: () => acp,
+      now: () => 50_000
+    })
+    ref.host = host
+
+    const res = await host.refreshAccountQuota(true)
+    expect(acp.prompt).toHaveBeenCalledWith('u1', '/usage')
+    expect(cliRun).not.toHaveBeenCalled()
+    expect(res.ok).toBe(true)
+    expect(settings.get().lastQuota?.fetchedAt).toBe(50_000)
+    expect(record).toHaveBeenCalledWith({
+      at: 50_000,
+      buckets: [{ group: 'Gemini Models', window: 'weekly', remaining: 0.52 }]
+    })
+    expect(sent).toContainEqual({ type: 'quota-refresh', state: 'refreshing' })
+    expect(sent).toContainEqual({ type: 'cli', result: res })
+    expect(sent.at(-1)).toEqual({ type: 'quota-refresh', state: 'idle' })
+  })
+
+  test('never sends ACP /usage when usage command is absent (agy 1.5.9-1.5.30), unparseable, or reports unseen group; falls back to JSON CLI', async () => {
+    const settings = new AppSettingsStore(join(mkdtempSync(join(tmpdir(), 'q-fb-')), 's.json'))
+    settings.patch({
+      lastQuota: { data: baseUsage, text: 'seed', fetchedAt: 1_000 },
+      quotaProbeSessionId: 'u-old'
+    })
+    const ref: { host?: HostServices } = {}
+    const cliRun = vi.fn(async () => ({
+      ok: true as const,
+      command: 'usage' as const,
+      data: baseUsage,
+      text: 'cli-fallback',
+      fetchedAt: 9_000
+    }))
+    let promptMarkdown = ''
+    const acp = {
+      logout: vi.fn(async () => {}),
+      authenticate: vi.fn(async () => {}),
+      canCloseSession: true,
+      canResumeSession: true,
+      resumeSession: vi.fn(async () => ({ sessionId: 'u-old', configOptions: rawOptions })),
+      prompt: vi.fn(async () => {
+        ref.host!.onAcpUpdate('u-old', {
+          sessionUpdate: 'agent_message_chunk',
+          content: { type: 'text', text: promptMarkdown }
+        })
+        return { stopReason: 'end_turn' }
+      }),
+      closeSession: vi.fn(async () => {})
+    }
+    const host = new HostServices({
+      settings,
+      cli: { run: cliRun, changelog: vi.fn() } as never,
+      broadcast: () => {},
+      applyTheme: () => {},
+      acp: () => acp,
+      now: () => 9_000
+    })
+    ref.host = host
+
+    // Case 1: available_commands_update omits usage -> never calls acp.prompt.
+    await host.probeCatalog()
+    host.onAcpUpdate('u-old', {
+      sessionUpdate: 'available_commands_update',
+      availableCommands: [{ name: 'compact', description: 'Compact' }]
+    })
+    const r1 = await host.refreshAccountQuota(true)
+    expect(acp.prompt).not.toHaveBeenCalled()
+    expect(cliRun).toHaveBeenCalledTimes(1)
+    expect(r1).toMatchObject({ ok: true, text: 'cli-fallback' })
+
+    // Case 2: usage advertised, but Markdown is unparseable -> falls back to JSON CLI.
+    host.onAcpUpdate('u-old', {
+      sessionUpdate: 'available_commands_update',
+      availableCommands: [{ name: 'usage', description: 'Usage' }]
+    })
+    promptMarkdown = '### Quota\nQuota info unavailable'
+    const r2 = await host.refreshAccountQuota(true)
+    expect(acp.prompt).toHaveBeenCalledTimes(1)
+    expect(cliRun).toHaveBeenCalledTimes(2)
+    expect(r2).toMatchObject({ ok: true, text: 'cli-fallback' })
+
+    // Case 3: unseen group name -> falls back to JSON CLI.
+    promptMarkdown = '### Quota\n- **New Vendor**\n  - Weekly Limit Remaining: 90%'
+    const r3 = await host.refreshAccountQuota(true)
+    expect(acp.prompt).toHaveBeenCalledTimes(2)
+    expect(cliRun).toHaveBeenCalledTimes(3)
+    expect(r3).toMatchObject({ ok: true, text: 'cli-fallback' })
+  })
+
+  test('onForeground triggers silent fast quota refresh when >= 60 s elapsed, and ingestSessionUsageMarkdown merges or falls back', async () => {
+    const settings = new AppSettingsStore(join(mkdtempSync(join(tmpdir(), 'q-fg-')), 's.json'))
+    let clock = 10_000
+    settings.patch({
+      lastQuota: { data: baseUsage, text: 'seed', fetchedAt: clock },
+      lastCatalog: { configOptions: rawOptions, fetchedAt: clock },
+      quotaProbeSessionId: 'u-fg'
+    })
+    const sent: HostBroadcast[] = []
+    const cliRun = vi.fn(async () => ({
+      ok: true as const,
+      command: 'usage' as const,
+      data: baseUsage,
+      text: 'cli',
+      fetchedAt: clock
+    }))
+    const ref: { host?: HostServices } = {}
+    const acp = {
+      logout: vi.fn(async () => {}),
+      authenticate: vi.fn(async () => {}),
+      canCloseSession: true,
+      canResumeSession: true,
+      resumeSession: vi.fn(async () => {
+        ref.host!.onAcpUpdate('u-fg', {
+          sessionUpdate: 'available_commands_update',
+          availableCommands: [{ name: 'usage', description: 'Usage' }]
+        })
+        return { sessionId: 'u-fg', configOptions: rawOptions }
+      }),
+      prompt: vi.fn(async () => {
+        ref.host!.onAcpUpdate('u-fg', {
+          sessionUpdate: 'agent_message_chunk',
+          content: {
+            type: 'text',
+            text: '### Quota\n- **Gemini Models**\n  - Weekly Limit Remaining: 61%\n'
+          }
+        })
+        return { stopReason: 'end_turn' }
+      }),
+      closeSession: vi.fn(async () => {})
+    }
+    const host = new HostServices({
+      settings,
+      cli: { run: cliRun, changelog: vi.fn() } as never,
+      broadcast: (e) => sent.push(e),
+      applyTheme: () => {},
+      acp: () => acp,
+      now: () => clock
+    })
+    ref.host = host
+
+    // < 60 s elapsed: skipped.
+    clock += 59_000
+    await host.onForeground()
+    expect(acp.prompt).not.toHaveBeenCalled()
+
+    // >= 60 s elapsed: triggers silent fast refresh.
+    clock += 2_000
+    await host.onForeground()
+    await vi.waitFor(() => expect(acp.prompt).toHaveBeenCalledTimes(1))
+    await vi.waitFor(() => expect(settings.get().lastQuota?.fetchedAt).toBe(clock))
+
+    // ingestSessionUsageMarkdown merges valid markdown without calling CLI.
+    clock += 5_000
+    expect(
+      host.ingestSessionUsageMarkdown(
+        '### Quota\n- **Gemini Models**\n  - Weekly Limit Remaining: 44%\n',
+        clock
+      )
+    ).toBe(true)
+    expect(settings.get().lastQuota?.fetchedAt).toBe(clock)
+    expect(cliRun).not.toHaveBeenCalled()
+
+    // ingestSessionUsageMarkdown triggers refreshAccountQuota(true) when unparseable.
+    expect(host.ingestSessionUsageMarkdown('not quota output', clock + 1_000)).toBe(false)
+    await vi.waitFor(() => expect(acp.prompt).toHaveBeenCalledTimes(2))
+  })
 })

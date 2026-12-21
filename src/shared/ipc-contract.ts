@@ -43,6 +43,8 @@ import type {
 
 export type CatalogSurface = 'welcome' | 'settings' | 'session'
 
+export type AccountQuotaRefreshState = 'idle' | 'refreshing' | 'error'
+
 export interface RefreshCatalogResult {
   catalog: RuntimeCatalog | null
   usage: AgyCliResult
@@ -55,6 +57,7 @@ export const IPC = { invoke: 'agy:invoke', event: 'agy:event', host: 'agy:host' 
 export type HostBroadcast =
   | { type: 'settings'; settings: AppSettings }
   | { type: 'cli'; result: AgyCliResult }
+  | { type: 'quota-refresh'; state: AccountQuotaRefreshState }
   | { type: 'agent'; info: AgentInfo | null; loggedOut: boolean }
   /** Updated shared Runtime Catalog (options, tier, commands, fetchedAt). */
   | { type: 'catalog'; catalog: RuntimeCatalog }
@@ -143,6 +146,7 @@ export type AgyMethod =
   | 'appInfo'
   | 'runtimeCatalog'
   | 'refreshRuntimeCatalog'
+  | 'refreshAccountQuota'
   | 'setCatalogSurface'
   | 'agyUpgradeState'
   | 'acknowledgeAgyVersion'
@@ -217,6 +221,7 @@ const METHODS: ReadonlySet<string> = new Set<AgyMethod>([
   'appInfo',
   'runtimeCatalog',
   'refreshRuntimeCatalog',
+  'refreshAccountQuota',
   'setCatalogSurface',
   'agyUpgradeState',
   'acknowledgeAgyVersion',
@@ -313,8 +318,10 @@ export interface AgyApi {
   authSelected(): Promise<string | null>
   appInfo(): Promise<{ appVersion: string; agyPath: string }>
   runtimeCatalog(): Promise<RuntimeCatalog | null>
-  /** Forces both a fresh ACP Runtime Catalog probe and a forced /usage CLI refresh. */
+  /** Forces a fresh ACP Runtime Catalog probe (decoupled from Account Quota). */
   refreshRuntimeCatalog(): Promise<RefreshCatalogResult>
+  /** Refreshes Account Quota via the warm ACP /usage fast path (with JSON CLI fallback). */
+  refreshAccountQuota(force?: boolean): Promise<AgyCliResult>
   setCatalogSurface(surface: CatalogSurface): Promise<void>
   agyUpgradeState(): Promise<{
     upgrade: AgyUpgradeInfo | null

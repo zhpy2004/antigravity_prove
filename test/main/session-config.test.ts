@@ -237,7 +237,7 @@ describe('SessionManager re-applies remembered config after session/load', () =>
     expect(mode?.currentValue).toBe('auto')
   })
 
-  test('ACP catalog probe via fake-agy sends empty mcpServers, closes session, and leaves own-sessions empty', async () => {
+  test('ACP catalog probe via fake-agy sends empty mcpServers, leaves own-sessions empty, and closes on hide', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'probe-'))
     const own = new OwnSessions(join(dir, 'own-sessions.json'))
     const settings = new AppSettingsStore(join(dir, 'app-settings.json'))
@@ -253,12 +253,19 @@ describe('SessionManager re-applies remembered config after session/load', () =>
     const catalog = await host.probeCatalog()
     expect(catalog?.configOptions.length).toBeGreaterThan(0)
     expect(own.ids().size).toBe(0)
+    expect(settings.get().quotaProbeSessionId).toBeTruthy()
 
-    const log = methods()
-    const probeNew = log.find((m) => m.method === 'session/new')
-    const probeClose = log.find((m) => m.method === 'session/close')
+    const beforeHide = methods()
+    const probeNew = beforeHide.find((m) => m.method === 'session/new')
     expect(probeNew?.params.cwd).toBe(dir)
     expect(probeNew?.params.mcpServers).toEqual([])
-    expect(probeClose?.params.sessionId).toBeTruthy()
+    expect(beforeHide.find((m) => m.method === 'session/close')).toBeUndefined()
+
+    host.onWindowHide()
+    await vi.waitFor(() =>
+      expect(methods().find((m) => m.method === 'session/close')?.params.sessionId).toBe(
+        settings.get().quotaProbeSessionId
+      )
+    )
   })
 })

@@ -70,6 +70,13 @@ export function fakeApi(): AgyApi & { [K in keyof AgyApi]: ReturnType<typeof vi.
       usage: { ok: false, command: 'usage', reason: 'failed', text: '', fetchedAt: 0 },
       ok: false
     })),
+    refreshAccountQuota: vi.fn(async () => ({
+      ok: false,
+      command: 'usage',
+      reason: 'failed',
+      text: '',
+      fetchedAt: 0
+    })),
     setCatalogSurface: vi.fn(async () => {}),
     agyUpgradeState: vi.fn(async () => ({ upgrade: null, versionNotice: null })),
     acknowledgeAgyVersion: vi.fn(async () => {}),

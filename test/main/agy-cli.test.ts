@@ -386,3 +386,47 @@ test('clearCache prevents stale in-flight changelog() from poisoning changelogCa
   expect(await freshLog).toBe('fresh 1.6.1 notes\n')
   expect(await cli.changelog()).toBe('fresh 1.6.1 notes\n')
 })
+
+test('force: true never returns an older pre-trigger in-flight request and coalesces concurrent forced triggers', async () => {
+  const cli = make()
+  const preTrigger = cli.run('usage')
+  await flush()
+  expect(procs).toHaveLength(1)
+
+  const forced1 = cli.run('usage', { force: true })
+  const forced2 = cli.run('usage', { force: true })
+  expect(forced1).not.toBe(preTrigger)
+  expect(forced2).toBe(forced1)
+  // Does not spawn concurrently while the first run is still active.
+  await flush()
+  expect(procs).toHaveLength(1)
+
+  clock += 5_000
+  procs[0].finish(JSON.stringify({ command: { data: { version: 'old' } }, response: 'old' }))
+  expect(await preTrigger).toMatchObject({ ok: true, data: { version: 'old' } })
+
+  await flush()
+  expect(procs).toHaveLength(2)
+  clock += 5_000
+  procs[1].finish(JSON.stringify({ command: { data: { version: 'new' } }, response: 'new' }))
+
+  const [r1, r2] = await Promise.all([forced1, forced2])
+  expect(r1).toMatchObject({ ok: true, data: { version: 'new' }, fetchedAt: 1_010_000 })
+  expect(r2).toBe(r1)
+  // Latest forced result populates the cache.
+  expect(await cli.run('usage')).toMatchObject({ ok: true, data: { version: 'new' } })
+  expect(procs).toHaveLength(2)
+})
+
+test('clearCache drops pendingForce so a pre-clear forced request does not spawn after cache reset', async () => {
+  const cli = make()
+  const initial = cli.run('usage')
+  await flush()
+  const pendingForce = cli.run('usage', { force: true })
+  cli.clearCache()
+
+  procs[0].finish(JSON.stringify({ command: { data: { version: 'stale' } }, response: 'stale' }))
+  await Promise.all([initial, pendingForce])
+  await flush()
+  expect(procs).toHaveLength(1)
+})

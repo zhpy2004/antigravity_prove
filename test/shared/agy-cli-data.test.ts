@@ -3,6 +3,8 @@ import { resolve } from 'node:path'
 import {
   groupForModel,
   groupStatus,
+  mergeAcpQuotaIntoUsage,
+  parseAcpUsageMarkdown,
   parseConfig,
   parseCredits,
   parseResetIn,
@@ -112,4 +114,171 @@ test('skill records preserve every entry and its metadata even when descriptions
     { name: 'one', description: 'first\ncontinued' },
     { name: 'two', description: 'second' }
   ])
+})
+
+describe('parseAcpUsageMarkdown and mergeAcpQuotaIntoUsage', () => {
+  const baseData = fx('usage.json').command.data
+
+  test('parses only the ### Quota section with local wall-clock timestamps, unambiguous offsets, and relative countdowns', () => {
+    const now = Date.UTC(2026, 11, 20, 12, 0, 0)
+    const md = [
+      '### Plan',
+      '- **Pro**',
+      '### Quota',
+      '- **Gemini Models**',
+      '  - Weekly Limit Remaining: 58% (resets 2026-12-27 00:53 CST)',
+      '  - Five Hour Limit Remaining: 100%',
+      '- **Claude and GPT models**',
+      '  - Weekly Limit Remaining: 75% (resets 2026-12-27 00:53:45 UTC)',
+      '  - Five Hour Limit Remaining: 40% (resets in 3d 3h 59m)',
+      '### Credits',
+      '- **Bonus**: ignored 0%'
+    ].join('\n')
+
+    const parsed = parseAcpUsageMarkdown(md, now)
+    expect(parsed).not.toBeNull()
+    expect(parsed).toHaveLength(2)
+
+    // Ambiguous CST must be interpreted as local wall-clock time, never US-Central via Date.parse.
+    const expectedLocalMs = new Date(2026, 11, 27, 0, 53, 0).getTime()
+    expect(parsed![0]).toEqual({
+      name: 'Gemini Models',
+      buckets: [
+        { name: 'Weekly Limit Remaining', remainingPct: 58, resetAtMs: expectedLocalMs },
+        { name: 'Five Hour Limit Remaining', remainingPct: 100, resetAtMs: null }
+      ]
+    })
+    expect(parsed![1]).toEqual({
+      name: 'Claude and GPT models',
+      buckets: [
+        {
+          name: 'Weekly Limit Remaining',
+          remainingPct: 75,
+          resetAtMs: Date.UTC(2026, 11, 27, 0, 53, 45)
+        },
+        {
+          name: 'Five Hour Limit Remaining',
+          remainingPct: 40,
+          resetAtMs: now + ((3 * 24 + 3) * 60 + 59) * 60_000
+        }
+      ]
+    })
+
+    // Explicit numeric offset is applied directly.
+    const offsetParsed = parseAcpUsageMarkdown(
+      '### Quota\n- **Gemini Models**\n  - Weekly Limit Remaining: 10% (resets 2026-12-27 08:53 +08:00)',
+      now
+    )
+    expect(offsetParsed![0].buckets[0].resetAtMs).toBe(Date.UTC(2026, 11, 27, 0, 53, 0))
+  })
+
+  test('returns null for missing quota section, non-percentage/unavailable lines, or out-of-range percentages', () => {
+    const now = Date.UTC(2026, 11, 20, 12, 0, 0)
+    expect(parseAcpUsageMarkdown('### Plan\n- **Pro**', now)).toBeNull()
+    expect(parseAcpUsageMarkdown('### Quota\n', now)).toBeNull()
+    expect(
+      parseAcpUsageMarkdown(
+        '### Quota\n- **Gemini Models**\n  - Weekly Limit Remaining: Quota info unavailable',
+        now
+      )
+    ).toBeNull()
+    expect(
+      parseAcpUsageMarkdown(
+        '### Quota\n- **Gemini Models**\n  - Weekly Limit Remaining: 5 remaining',
+        now
+      )
+    ).toBeNull()
+    expect(
+      parseAcpUsageMarkdown('### Quota\n- **Gemini Models**\n  - Weekly Limit Remaining: 120%', now)
+    ).toBeNull()
+    expect(
+      parseAcpUsageMarkdown(
+        '### Quota\n- **Gemini Models**\n  - Weekly Limit Remaining: 50% (resets 2026-02-30 12:00 UTC)',
+        now
+      )
+    ).toBeNull()
+  })
+
+  test('merges updated percentages, preserves base UTC reset_time within ±90s, clears resetAt at 100% with no reset string, and never mutates base', () => {
+    const baseUtc = '2026-12-03T10:47:47Z'
+    const baseMs = Date.parse(baseUtc)
+    const localMatch = new Date(baseMs - 47_000) // within ±90s of baseUtc
+    const pad = (n: number): string => String(n).padStart(2, '0')
+    const localStr = `${localMatch.getFullYear()}-${pad(localMatch.getMonth() + 1)}-${pad(localMatch.getDate())} ${pad(localMatch.getHours())}:${pad(localMatch.getMinutes())}`
+
+    const baseCopy = structuredClone(baseData)
+    baseCopy.groups[1].buckets[1].remaining_fraction = 0.4
+    baseCopy.groups[1].buckets[1].reset_time = '2026-12-03T08:00:00Z'
+    const snapshotBefore = structuredClone(baseCopy)
+
+    const md = [
+      '### Quota',
+      '- **Gemini Models**',
+      `  - Weekly Limit Remaining: 58% (resets ${localStr} CST)`,
+      '- **Claude and GPT models**',
+      '  - Weekly Limit Remaining: 80% (resets 2026-12-10 12:00:15 UTC)',
+      '  - Five Hour Limit Remaining: 100%'
+    ].join('\n')
+
+    const merged = mergeAcpQuotaIntoUsage(baseCopy, md, baseMs)
+    expect(merged.ok).toBe(true)
+    if (!merged.ok) return
+    expect(baseCopy).toEqual(snapshotBefore)
+
+    const usageMerged = parseUsage(merged.data)!
+    expect(usageMerged.groups[0].models).toEqual(['Gemini 4 Hydrogen', 'Gemini 3.8 Flash'])
+    expect(usageMerged.groups[0].buckets[0]).toMatchObject({
+      remaining: 0.58,
+      resetAt: baseUtc
+    })
+    expect(usageMerged.groups[1].models).toEqual([
+      'Claude Sonnet 4.6',
+      'Claude Opus 4.6',
+      'GPT-OSS 120B'
+    ])
+    expect(usageMerged.groups[1].buckets[0]).toMatchObject({
+      remaining: 0.8,
+      resetAt: '2026-12-10T12:00:15.000Z'
+    })
+    expect(usageMerged.groups[1].buckets[1]).toMatchObject({
+      remaining: 1,
+      resetAt: null
+    })
+    expect(merged.text).toContain(
+      'Gemini Models\tWeekly Limit Remaining\t58%\t2026-12-03T10:47:47Z'
+    )
+    expect(merged.text).toContain('Claude and GPT models\tFive Hour Limit Remaining\t100%\t')
+  })
+
+  test('detects unseen groups, unseen buckets, missing base, and unparseable markdown', () => {
+    const now = Date.UTC(2026, 11, 20, 12, 0, 0)
+    expect(
+      mergeAcpQuotaIntoUsage(
+        null,
+        '### Quota\n- **Gemini Models**\n  - Weekly Limit Remaining: 50%',
+        now
+      )
+    ).toEqual({ ok: false, reason: 'unseen-group' })
+
+    expect(
+      mergeAcpQuotaIntoUsage(
+        baseData,
+        '### Quota\n- **Brand New Models**\n  - Weekly Limit Remaining: 50%',
+        now
+      )
+    ).toEqual({ ok: false, reason: 'unseen-group' })
+
+    expect(
+      mergeAcpQuotaIntoUsage(
+        baseData,
+        '### Quota\n- **Gemini Models**\n  - Monthly Limit Remaining: 50%',
+        now
+      )
+    ).toEqual({ ok: false, reason: 'unseen-group' })
+
+    expect(mergeAcpQuotaIntoUsage(baseData, '### Quota\nQuota info unavailable', now)).toEqual({
+      ok: false,
+      reason: 'unparsed'
+    })
+  })
 })

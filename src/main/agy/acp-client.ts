@@ -24,11 +24,15 @@ export class AcpClient extends EventEmitter {
   private child: ChildProcess | null = null
   private loadSupported = false
   private closeSupported = false
+  private resumeSupported = false
   get canCloseSession(): boolean {
     return this.closeSupported
   }
   get canLoadSession(): boolean {
     return this.loadSupported
+  }
+  get canResumeSession(): boolean {
+    return this.resumeSupported
   }
 
   private permissionHandler: PermissionHandler | null = null
@@ -94,6 +98,10 @@ export class AcpClient extends EventEmitter {
     this.loadSupported = info.canLoadSession === true
     const close = r?.agentCapabilities?.sessionCapabilities?.close
     this.closeSupported = !!close && typeof close === 'object' && !Array.isArray(close)
+    const resume =
+      r?.agentCapabilities?.sessionCapabilities?.resume ??
+      r?.agentCapabilities?.session_capabilities?.resume
+    this.resumeSupported = !!resume && typeof resume === 'object' && !Array.isArray(resume)
     return info
   }
 
@@ -131,6 +139,22 @@ export class AcpClient extends EventEmitter {
   ): Promise<SessionInit> {
     if (!this.canLoadSession) throw new Error('MCP_NO_LOAD')
     const r = await this.peer.request<WireInit>('session/load', {
+      sessionId,
+      cwd,
+      mcpServers,
+      _meta: metaFor(systemPromptAppend)
+    })
+    return toInit({ ...r, sessionId: r?.sessionId ?? sessionId })
+  }
+
+  async resumeSession(
+    sessionId: string,
+    cwd: string,
+    mcpServers: McpServerSpec[],
+    systemPromptAppend: string
+  ): Promise<SessionInit> {
+    if (!this.canResumeSession) throw new Error('SESSION_NO_RESUME')
+    const r = await this.peer.request<WireInit>('session/resume', {
       sessionId,
       cwd,
       mcpServers,
@@ -227,7 +251,8 @@ function toInit(r: WireInit): SessionInit {
 interface WireInitialize {
   agentCapabilities?: {
     loadSession?: unknown
-    sessionCapabilities?: { close?: unknown }
+    sessionCapabilities?: { close?: unknown; resume?: unknown }
+    session_capabilities?: { resume?: unknown }
     promptCapabilities?: { image?: unknown; embeddedContext?: unknown }
     auth?: { logout?: unknown }
   }

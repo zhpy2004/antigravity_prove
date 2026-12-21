@@ -316,6 +316,16 @@ const api: AgyApi = {
     }
     return { catalog: { configOptions: previewOptions, fetchedAt: Date.now() }, usage, ok: true }
   },
+  async refreshAccountQuota() {
+    const f = CLI.usage
+    return {
+      ok: true as const,
+      command: 'usage' as const,
+      data: f.command.data,
+      text: f.response,
+      fetchedAt: Date.now()
+    }
+  },
   setCatalogSurface: ok,
   async agyUpgradeState() {
     return { upgrade: null, versionNotice: null }

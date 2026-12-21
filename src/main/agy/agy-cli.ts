@@ -50,6 +50,7 @@ export class AgyCli {
   private agyPath: string
   private readonly cache = new Map<AgyCliCommand, AgyCliResult>()
   private readonly inflight = new Map<AgyCliCommand, Promise<AgyCliResult>>()
+  private readonly pendingForce = new Map<AgyCliCommand, Promise<AgyCliResult>>()
   private changelogCache: { text: string; at: number } | null = null
   private generation = 0
   private active = 0
@@ -71,10 +72,38 @@ export class AgyCli {
   run(cmd: AgyCliCommand, opts: { force?: boolean } = {}): Promise<AgyCliResult> {
     const hit = this.cache.get(cmd)
     if (!opts.force && hit && this.now() - hit.fetchedAt < TTL[cmd]) return Promise.resolve(hit)
-    // A call for a command already running shares that run, forced or not.
     const running = this.inflight.get(cmd)
-    if (running) return running
+    if (!opts.force) {
+      if (running) return running
+      return this.startRun(cmd, this.generation)
+    }
+    if (!running) return this.startRun(cmd, this.generation)
+    // Forced refresh never reuses an older in-flight run started before this trigger.
+    const existingForce = this.pendingForce.get(cmd)
+    if (existingForce) return existingForce
     const gen = this.generation
+    const next: Promise<AgyCliResult> = running
+      .catch(() => undefined)
+      .then((prev): Promise<AgyCliResult> | AgyCliResult => {
+        if (this.pendingForce.get(cmd) === next) this.pendingForce.delete(cmd)
+        if (gen !== this.generation) {
+          return (
+            prev ?? {
+              ok: false,
+              command: cmd,
+              reason: 'failed',
+              text: '',
+              fetchedAt: this.now()
+            }
+          )
+        }
+        return this.startRun(cmd, gen)
+      })
+    this.pendingForce.set(cmd, next)
+    return next
+  }
+
+  private startRun(cmd: AgyCliCommand, gen: number): Promise<AgyCliResult> {
     const args =
       cmd === 'mcp'
         ? ['mcp', 'list']
@@ -99,6 +128,7 @@ export class AgyCli {
     this.generation++
     this.cache.clear()
     this.inflight.clear()
+    this.pendingForce.clear()
     this.changelogCache = null
   }
 
