@@ -79,6 +79,10 @@ test('a tool row expands on click in work details', async () => {
 test('Context card collapses from its header', async () => {
   render(<ContextCard usage={{ used: 10676, size: 1048576 }} sessionId="s1" api={fakeApi()} />)
   const head = screen.getByRole('button', { name: /Context · 1%/ })
+  expect(head).toHaveAttribute('aria-expanded', 'false')
+  await userEvent.click(head)
+  expect(head).toHaveAttribute('aria-expanded', 'true')
+  expect(screen.getByText('10.7K / 1M tokens')).toBeInTheDocument()
   await userEvent.click(head)
   expect(head).toHaveAttribute('aria-expanded', 'false')
   expect(screen.queryByText('10.7K / 1M tokens')).toBeNull()

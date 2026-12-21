@@ -13,7 +13,9 @@ export function ChangesCard({
   summary,
   onOpenDiff,
   pr,
-  api
+  api,
+  open,
+  onToggle
 }: {
   view: SessionView
   summary: ChangesSummary | null
@@ -21,6 +23,8 @@ export function ChangesCard({
   /** The PR bound to the session's branch; needs `api` to open it. */
   pr?: PrInfo | null
   api?: AgyApi
+  open?: boolean
+  onToggle?: () => void
 }): React.JSX.Element {
   const { t } = useI18n()
   const hasChanges = summary?.repo.kind === 'repo' && summary.files.length > 0
@@ -63,7 +67,7 @@ export function ChangesCard({
     }
   }
   return (
-    <RailCard title={t('changes')} aside={totals}>
+    <RailCard title={t('changes')} aside={totals} open={open} onToggle={onToggle}>
       {body}
       {pr && (
         <div className="changes-pr">

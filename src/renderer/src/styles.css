@@ -3037,7 +3037,7 @@ body.resizing .sidebar-resize {
 .rail {
   width: 300px;
   flex: none;
-  padding: 12px;
+  padding: 12px 2px 12px 12px;
   border-left: 1px solid var(--border);
   /* The edge glow is a second background layer, not a pseudo-element: the rail scrolls, and a
      background (default attachment) stays put with the box while the content moves. */
@@ -3046,6 +3046,7 @@ body.resizing .sidebar-resize {
     var(--rail-grad);
   backdrop-filter: blur(var(--blur));
   overflow-y: auto;
+  scrollbar-gutter: stable;
 }
 .rail-card {
   border: 1px solid var(--border);

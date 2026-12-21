@@ -12,21 +12,22 @@ import { usePathMenu } from './use-path-menu'
 export function RailCard({
   title,
   aside,
+  open: controlledOpen,
+  onToggle,
   children
 }: {
   title: string
   /** Control shown on the title row, outside the collapse button (buttons cannot nest). */
   aside?: React.ReactNode
+  open?: boolean
+  onToggle?: () => void
   children: React.ReactNode
 }): React.JSX.Element {
-  const [open, setOpen] = useState(true)
+  const [localOpen, setLocalOpen] = useState(false)
+  const open = controlledOpen ?? localOpen
+  const toggle = onToggle ?? (() => setLocalOpen((prev) => !prev))
   const head = (
-    <button
-      type="button"
-      className="rail-card-head"
-      aria-expanded={open}
-      onClick={() => setOpen(!open)}
-    >
+    <button type="button" className="rail-card-head" aria-expanded={open} onClick={toggle}>
       <h4>{title}</h4>
       <Icon name={open ? 'chevronDown' : 'chevronRight'} size={14} />
     </button>
@@ -76,12 +77,16 @@ function CopyButton({ text, label }: { text: string; label: string }): React.JSX
 export function SessionCard({
   view,
   summary = null,
-  row
+  row,
+  open,
+  onToggle
 }: {
   view: SessionView
   summary?: ChangesSummary | null
   /** The session's sidebar row: carries the worktree annotation (state and source branch). */
   row?: SessionSummary
+  open?: boolean
+  onToggle?: () => void
 }): React.JSX.Element {
   const { t, optionName } = useI18n()
   const nameOf = (id: string): string | undefined => {
@@ -95,7 +100,7 @@ export function SessionCard({
   const repo = summary?.repo.kind === 'repo' ? summary.repo : null
   const worktree = row?.worktree
   return (
-    <RailCard title={t('session')}>
+    <RailCard title={t('session')} open={open} onToggle={onToggle}>
       <dl className="rail-facts">
         {view.cwd && (
           <>
@@ -186,18 +191,22 @@ function filesTouched(view: SessionView): { path: string; label: MessageKey }[] 
 export function FilesCard({
   view,
   sessionId,
-  api
+  api,
+  open,
+  onToggle
 }: {
   view: SessionView
   sessionId: string
   api: AgyApi
+  open?: boolean
+  onToggle?: () => void
 }): React.JSX.Element {
   const { t } = useI18n()
   const files = filesTouched(view)
-  const open = useContext(FilePreviewContext)
+  const openPreview = useContext(FilePreviewContext)
   const paths = usePathMenu(api, sessionId, true)
   return (
-    <RailCard title={t('files')}>
+    <RailCard title={t('files')} open={open} onToggle={onToggle}>
       {files.length === 0 ? (
         <div className="rail-empty">{t('noFiles')}</div>
       ) : (
@@ -210,7 +219,7 @@ export function FilesCard({
                 <button
                   type="button"
                   className="file-name"
-                  onClick={(e) => open({ path }, e.currentTarget)}
+                  onClick={(e) => openPreview({ path }, e.currentTarget)}
                 >
                   {name}
                 </button>

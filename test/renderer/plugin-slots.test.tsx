@@ -472,6 +472,7 @@ test('file row menu has reveal and plugin items', async () => {
     </PluginProvider>
   )
   await act(async () => {})
+  await userEvent.click(screen.getByRole('button', { name: 'Files' }))
   const more = screen.getByRole('button', { name: 'File actions: app.ts' })
   expect(more).toHaveAttribute('aria-haspopup', 'menu')
   await userEvent.click(more)
@@ -499,6 +500,7 @@ test('file row menu without plugins offers reveal and copy path', async () => {
     </PluginProvider>
   )
   await act(async () => {})
+  await userEvent.click(screen.getByRole('button', { name: 'Files' }))
   await userEvent.click(screen.getByRole('button', { name: 'File actions: app.ts' }))
   expect(
     within(screen.getByRole('menu'))
