@@ -24,6 +24,8 @@ const hostWith = (cli: HostState['cli'] = {}): HostState => ({
   catalog: null,
   catalogRefresh: { state: 'idle' },
   refreshCatalog: vi.fn(async () => ({ catalog: null, usage: okUsage, ok: true })),
+  quotaRefresh: { state: 'idle' },
+  refreshQuota: vi.fn(async () => okUsage),
   cli,
   refreshCli: vi.fn(async () => {})
 })
@@ -54,30 +56,84 @@ test('one block per group, one card per window; a single window spans the row', 
   expect(other).toHaveTextContent('Claude Sonnet 4.6, Claude Opus 4.6, GPT-OSS 120B')
 })
 
-test('asks agy on open (cached) and on Refresh (forced); shows a wait note meanwhile', async () => {
+test('asks agy on open when missing and awaits refreshQuota before reloading stats', async () => {
+  const api = fakeApi()
+  let resolveRefresh!: (r: AgyCliResult) => void
   const host = hostWith()
-  render(<UsageSection api={fakeApi()} host={host} />)
+  host.refreshQuota = vi.fn(
+    () =>
+      new Promise<AgyCliResult>((resolve) => {
+        resolveRefresh = resolve
+      })
+  )
+  render(<UsageSection api={api} host={host} />)
   expect(screen.getByText('Asking agy… (about 8 s)')).toBeInTheDocument()
-  expect(host.refreshCli).toHaveBeenCalledWith('usage', false)
-  await userEvent.click(screen.getByRole('button', { name: 'Refresh' }))
-  expect(host.refreshCatalog).toHaveBeenCalledTimes(1)
+  expect(host.refreshQuota).toHaveBeenCalledWith(false)
+  expect(api.usageLog).toHaveBeenCalledTimes(1)
+  expect(api.usageSnapshots).toHaveBeenCalledTimes(1)
+
+  await act(async () => {
+    resolveRefresh(okUsage)
+    await Promise.resolve()
+  })
+  expect(api.usageLog).toHaveBeenCalledTimes(2)
+  expect(api.usageSnapshots).toHaveBeenCalledTimes(2)
 })
 
-test('refreshes every 5 minutes while open', () => {
-  vi.useFakeTimers()
-  const host = hostWith({ usage: okUsage })
-  const { unmount } = render(<UsageSection api={fakeApi()} host={host} />)
-  expect(host.refreshCli).toHaveBeenCalledTimes(1)
-  act(() => {
-    vi.advanceTimersByTime(5 * 60_000)
+test('Refresh awaits refreshQuota(true) before reloading usageLog and usageSnapshots', async () => {
+  vi.useFakeTimers({ now: Date.parse('2026-11-27T08:00:00Z'), toFake: ['Date'] })
+  const api = fakeApi()
+  const host = hostWith({ usage: { ...okUsage, fetchedAt: Date.now() - 10_000 } })
+  render(<UsageSection api={api} host={host} />)
+  // Fresh (< 60 s) on mount: no redundant refreshQuota call.
+  expect(host.refreshQuota).not.toHaveBeenCalled()
+  await screen.findByText('No turns recorded yet')
+  expect(api.usageLog).toHaveBeenCalledTimes(1)
+  expect(api.usageSnapshots).toHaveBeenCalledTimes(1)
+
+  let release!: (r: AgyCliResult) => void
+  host.refreshQuota.mockImplementationOnce(
+    () =>
+      new Promise<AgyCliResult>((resolve) => {
+        release = resolve
+      })
+  )
+  await userEvent.click(screen.getByRole('button', { name: 'Refresh' }))
+  expect(host.refreshQuota).toHaveBeenCalledWith(true)
+  // Must NOT reload log/snapshots before refreshQuota resolves!
+  expect(api.usageLog).toHaveBeenCalledTimes(1)
+  expect(api.usageSnapshots).toHaveBeenCalledTimes(1)
+
+  await act(async () => {
+    release(okUsage)
+    await Promise.resolve()
   })
-  expect(host.refreshCli).toHaveBeenLastCalledWith('usage', true)
-  expect(host.refreshCli).toHaveBeenCalledTimes(2)
+  expect(api.usageLog).toHaveBeenCalledTimes(2)
+  expect(api.usageSnapshots).toHaveBeenCalledTimes(2)
+})
+
+test('refreshes every 5 minutes while open and reloads snapshots after completion', async () => {
+  vi.useFakeTimers({ now: Date.parse('2026-11-27T08:00:00Z') })
+  const api = fakeApi()
+  const host = hostWith({ usage: { ...okUsage, fetchedAt: Date.now() } })
+  const { unmount } = render(<UsageSection api={api} host={host} />)
+  expect(host.refreshQuota).not.toHaveBeenCalled()
+  expect(api.usageSnapshots).toHaveBeenCalledTimes(1)
+
+  await act(async () => {
+    vi.advanceTimersByTime(5 * 60_000)
+    await Promise.resolve()
+  })
+  expect(host.refreshQuota).toHaveBeenCalledTimes(1)
+  expect(host.refreshQuota).toHaveBeenLastCalledWith(true)
+  expect(api.usageSnapshots).toHaveBeenCalledTimes(2)
+
   unmount()
-  act(() => {
+  await act(async () => {
     vi.advanceTimersByTime(5 * 60_000)
+    await Promise.resolve()
   })
-  expect(host.refreshCli).toHaveBeenCalledTimes(2)
+  expect(host.refreshQuota).toHaveBeenCalledTimes(1)
 })
 
 test('API-key logins and unreadable output get a plain explanation', () => {
@@ -109,7 +165,8 @@ const snap = (at: number, g: string, w: string, remaining: number) => ({
   buckets: [{ group: g, window: w, remaining }]
 })
 
-test('opening loads the whole log once and the 7-day snapshots', async () => {
+test('opening loads the whole log once and the 7-day snapshots when quota is fresh', async () => {
+  vi.useFakeTimers({ now: Date.parse('2026-11-27T08:00:00Z'), toFake: ['Date'] })
   const api = fakeApi()
   render(<UsageSection api={api} host={hostWith({ usage: okUsage })} />)
   await screen.findByText('No turns recorded yet')
@@ -231,7 +288,7 @@ test('a slow earlier load cannot overwrite a newer one', async () => {
   api.usageLog
     .mockImplementationOnce(() => new Promise<UsageEntry[]>((r) => (resolveFirst = r)))
     .mockResolvedValueOnce([entry(1, { model: 'Newer Model' })])
-  render(<UsageSection api={api} host={hostWith({ usage: okUsage })} />)
+  render(<UsageSection api={api} host={hostWith({ usage: { ...okUsage, fetchedAt: NOW } })} />)
   await userEvent.click(screen.getByRole('button', { name: 'Refresh' }))
   const models = await screen.findByRole('region', { name: 'By model' })
   expect(within(models).getByText('Newer Model')).toBeInTheDocument()
@@ -240,25 +297,41 @@ test('a slow earlier load cannot overwrite a newer one', async () => {
   expect(screen.queryByText('Older Model')).toBeNull()
 })
 
-test('shows inline error feedback and retry button when manual catalog refresh fails even if /usage succeeded', async () => {
+test('shows inline error feedback bound to quotaRefresh and retains cached quota cards', async () => {
+  const fetchedAt = new Date(2026, 10, 27, 9, 5).getTime()
+  vi.useFakeTimers({ now: fetchedAt, toFake: ['Date'] })
+  const api = fakeApi()
   const cachedHost: HostState = {
-    ...hostWith({ usage: okUsage }),
-    catalog: {
-      configOptions: [],
-      fetchedAt: new Date(2026, 10, 27, 9, 5).getTime()
-    },
-    catalogRefresh: { state: 'error' }
+    ...hostWith({ usage: { ...okUsage, fetchedAt } }),
+    quotaRefresh: { state: 'error' }
   }
-  const { rerender } = render(<UsageSection api={fakeApi()} host={cachedHost} />)
-  expect(screen.getByText(/Retained cached Runtime Catalog from 09:05/)).toBeInTheDocument()
+  const { rerender } = render(<UsageSection api={api} host={cachedHost} />)
+  expect(screen.getByText('Refresh failed. Retained cached quota from 09:05')).toBeInTheDocument()
+  // Cached quota cards remain rendered below the error bar.
+  expect(screen.getByRole('region', { name: 'Gemini Models' })).toBeInTheDocument()
+
+  let release!: (r: AgyCliResult) => void
+  cachedHost.refreshQuota = vi.fn(
+    () =>
+      new Promise<AgyCliResult>((resolve) => {
+        release = resolve
+      })
+  )
+  rerender(<UsageSection api={api} host={{ ...cachedHost }} />)
+  const callsBefore = api.usageSnapshots.mock.calls.length
   await userEvent.click(screen.getByRole('button', { name: 'Retry' }))
-  expect(cachedHost.refreshCatalog).toHaveBeenCalledTimes(1)
+  expect(cachedHost.refreshQuota).toHaveBeenCalledWith(true)
+  expect(api.usageSnapshots).toHaveBeenCalledTimes(callsBefore)
+  await act(async () => {
+    release(okUsage)
+    await Promise.resolve()
+  })
+  expect(api.usageSnapshots).toHaveBeenCalledTimes(callsBefore + 1)
 
   const uncachedHost: HostState = {
-    ...hostWith({ usage: okUsage }),
-    catalog: null,
-    catalogRefresh: { state: 'error' }
+    ...hostWith({}),
+    quotaRefresh: { state: 'error' }
   }
-  rerender(<UsageSection api={fakeApi()} host={uncachedHost} />)
-  expect(screen.getByText(/No cached Runtime Catalog available yet/)).toBeInTheDocument()
+  rerender(<UsageSection api={api} host={uncachedHost} />)
+  expect(screen.getByText('Refresh failed. No cached quota available yet.')).toBeInTheDocument()
 })
