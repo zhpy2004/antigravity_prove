@@ -1,5 +1,7 @@
 import { EventEmitter } from 'node:events'
 import { randomUUID } from 'node:crypto'
+import { stripVTControlCharacters } from 'node:util'
+import { maskText } from './mcp-mask'
 import type { McpStore } from './mcp-store'
 import type { McpMount, McpChangeResult } from '../shared/managed-mcp'
 import type { AcpClient } from './agy/acp-client'
@@ -111,6 +113,9 @@ export interface SessionManagerDeps {
 const QUOTA_ERROR = /RESOURCE_EXHAUSTED|quota reached/i
 const DIRECT_USAGE_CMD = /^\s*\/usage\s*$/i
 const USAGE_CAPTURE_LIMIT = 64 * 1024
+const USAGE_RAW_CAPTURE_LIMIT = 256 * 1024
+const sanitizeUsageText = (raw: string): string =>
+  maskText(stripVTControlCharacters(raw)).slice(0, USAGE_CAPTURE_LIMIT)
 
 type AskResult = { answers: AskAnswers } | { cancelled: true }
 
@@ -251,7 +256,7 @@ export class SessionManager extends EventEmitter {
         if (typeof text === 'string') {
           if (QUOTA_ERROR.test(text)) s.turnQuotaError = true
           if (s.turnIsUsageCmd && (content?.type === undefined || content.type === 'text')) {
-            const remaining = USAGE_CAPTURE_LIMIT - s.turnUsageText.length
+            const remaining = USAGE_RAW_CAPTURE_LIMIT - s.turnUsageText.length
             if (remaining > 0) s.turnUsageText += text.slice(0, remaining)
           }
         }
@@ -1256,15 +1261,18 @@ export class SessionManager extends EventEmitter {
       : this.logTurn(s, result.stopReason, false, result.usage)
     s.running = false
     this.settlePending(s)
-    const usageCommandText =
+    const sanitizedUsage =
       isUsageCmd && result.stopReason === 'end_turn' && !s.cancelRequested && rawUsageText
-        ? rawUsageText
-        : undefined
+        ? sanitizeUsageText(rawUsageText)
+        : ''
+    const usageCommandText = sanitizedUsage.length > 0 ? sanitizedUsage : undefined
+    const skipQuotaRefresh =
+      isUsageCmd && (result.stopReason === 'cancelled' || s.cancelRequested || !!usageCommandText)
     this.emitHost(s.sessionId, {
       kind: 'turn_end',
       result,
       durationMs,
-      ...(isUsageCmd ? { skipQuotaRefresh: true } : {}),
+      ...(skipQuotaRefresh ? { skipQuotaRefresh: true } : {}),
       ...(usageCommandText ? { usageCommandText } : {})
     })
     if (this.sessions.get(s.sessionId) !== s) return // reloaded meanwhile

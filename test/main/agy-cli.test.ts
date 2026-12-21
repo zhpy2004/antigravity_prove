@@ -418,7 +418,7 @@ test('force: true never returns an older pre-trigger in-flight request and coale
   expect(procs).toHaveLength(2)
 })
 
-test('clearCache drops pendingForce so a pre-clear forced request does not spawn after cache reset', async () => {
+test('clearCache drops pendingForce so a pre-clear forced request returns failed instead of stale prev and does not spawn', async () => {
   const cli = make()
   const initial = cli.run('usage')
   await flush()
@@ -426,7 +426,9 @@ test('clearCache drops pendingForce so a pre-clear forced request does not spawn
   cli.clearCache()
 
   procs[0].finish(JSON.stringify({ command: { data: { version: 'stale' } }, response: 'stale' }))
-  await Promise.all([initial, pendingForce])
+  const [initialRes, pendingRes] = await Promise.all([initial, pendingForce])
+  expect(initialRes).toMatchObject({ ok: true, data: { version: 'stale' } })
+  expect(pendingRes).toMatchObject({ ok: false, command: 'usage', reason: 'failed', text: '' })
   await flush()
   expect(procs).toHaveLength(1)
 })

@@ -552,6 +552,7 @@ const en = {
   close: 'Close',
   // usage
   refresh: 'Refresh',
+  refreshing: 'Refreshing…',
   refreshCatalog: 'Refresh catalog',
   refreshingCatalog: 'Refreshing…',
   retryRefreshCatalog: 'Retry refresh',
@@ -1241,6 +1242,7 @@ const zh: Record<MessageKey, string> = {
   gotIt: '知道了',
   close: '关闭',
   refresh: '刷新',
+  refreshing: '正在刷新…',
   refreshCatalog: '刷新目录',
   refreshingCatalog: '正在刷新…',
   retryRefreshCatalog: '重新刷新',

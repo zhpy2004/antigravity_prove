@@ -338,4 +338,55 @@ test('lastQuota and quotaProbeSessionId are optional, sanitized, persisted, and 
   const cleared = new AppSettingsStore(f).get()
   expect(cleared.lastQuota).toBeUndefined()
   expect(cleared.quotaProbeSessionId).toBeUndefined()
+
+  // Extra untrusted fields on lastQuota.data are stripped and text is stripped of ANSI + bounded to 64 KB.
+  const dirty = normalizeSettings({
+    lastQuota: {
+      data: {
+        description: 'Quota summary',
+        extra: 'should-drop',
+        groups: [
+          {
+            name: 'Gemini Models',
+            description: 'Models within this group: Gemini 3.8 Flash',
+            bogus: 123,
+            buckets: [
+              {
+                id: 'gemini-weekly',
+                name: 'Weekly',
+                window: 'weekly',
+                description: '7d limit',
+                remaining_fraction: 0.4,
+                reset_time: '2026-12-27T08:53:45Z',
+                injected: true
+              }
+            ]
+          }
+        ]
+      },
+      text: '\u001b[31m' + 'x'.repeat(70_000),
+      fetchedAt: 5_000
+    }
+  }).lastQuota
+  expect(dirty?.data).toEqual({
+    description: 'Quota summary',
+    groups: [
+      {
+        name: 'Gemini Models',
+        description: 'Models within this group: Gemini 3.8 Flash',
+        buckets: [
+          {
+            id: 'gemini-weekly',
+            name: 'Weekly',
+            window: 'weekly',
+            description: '7d limit',
+            remaining_fraction: 0.4,
+            reset_time: '2026-12-27T08:53:45Z'
+          }
+        ]
+      }
+    ]
+  })
+  expect(dirty?.text).toHaveLength(64 * 1024)
+  expect(dirty?.text).not.toContain('\u001b')
 })

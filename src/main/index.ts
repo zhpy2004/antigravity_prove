@@ -462,7 +462,7 @@ async function doRestart(): Promise<void> {
   await upgradeWatcher?.recordActive(found)
   host?.recordActiveAgyVersion(found.version)
   void host?.probeCatalog()
-  void host?.agyCli('usage', true)
+  void host?.syncAccountQuotaFromCli()
 }
 
 async function boot(settings: AppSettingsStore): Promise<void> {
@@ -744,9 +744,9 @@ async function boot(settings: AppSettingsStore): Promise<void> {
     console.warn('Could not load local schedules')
   }
   worktrees.start()
-  // Warm utility session (Runtime Catalog + fast /usage), background JSON mapping refresh, and credits; never blocks startup.
+  // Warm utility session (Runtime Catalog + fast /usage), coordinated JSON mapping refresh, and credits; never blocks startup.
   void host.probeCatalog()
-  void host.agyCli('usage', true)
+  void host.syncAccountQuotaFromCli()
   void host.agyCli('credits')
 }
 
@@ -990,8 +990,11 @@ async function dispatch(method: string, args: unknown[]): Promise<unknown> {
   }
   if (method === 'updateSettings' && typeof args[0] === 'object' && args[0] !== null) {
     // Plugin on/off goes through setPluginEnabled, which also starts / stops the plugin.
+    // Quota cache and utility session ID are host-owned and never writable from the renderer.
     const patch = { ...(args[0] as Record<string, unknown>) }
     delete patch.plugins
+    delete patch.lastQuota
+    delete patch.quotaProbeSessionId
     args = [patch]
   }
   if (isHostMethod(method)) {

@@ -175,6 +175,9 @@ function normalizeProbeSessionId(raw: unknown): string | undefined {
   return trimmed
 }
 
+const MAX_QUOTA_TEXT_LENGTH = 64 * 1024
+const ANSI_CSI_RE = new RegExp(String.fromCharCode(0x1b) + '\\[[0-9;?]*[ -/]*[@-~]', 'g')
+
 function normalizeLastQuota(
   raw: unknown
 ): { data: unknown; text: string; fetchedAt: number } | undefined {
@@ -183,11 +186,31 @@ function normalizeLastQuota(
   if (
     typeof q.text !== 'string' ||
     typeof q.fetchedAt !== 'number' ||
-    !Number.isFinite(q.fetchedAt) ||
-    !parseUsage(q.data)
+    !Number.isFinite(q.fetchedAt)
   )
     return undefined
-  return { data: q.data, text: q.text, fetchedAt: q.fetchedAt }
+  const parsed = parseUsage(q.data)
+  if (!parsed) return undefined
+  for (const g of parsed.groups) {
+    if (g.buckets.some((b) => !Number.isFinite(b.remaining))) return undefined
+  }
+  const data = {
+    ...(parsed.description !== undefined ? { description: parsed.description } : {}),
+    groups: parsed.groups.map((g) => ({
+      name: g.name,
+      ...(g.description !== undefined ? { description: g.description } : {}),
+      buckets: g.buckets.map((b) => ({
+        id: b.id,
+        name: b.name,
+        window: b.window,
+        ...(b.description !== undefined ? { description: b.description } : {}),
+        remaining_fraction: b.remaining,
+        ...(b.resetAt !== null ? { reset_time: b.resetAt } : {})
+      }))
+    }))
+  }
+  const text = q.text.replace(ANSI_CSI_RE, '').slice(0, MAX_QUOTA_TEXT_LENGTH)
+  return { data, text, fetchedAt: q.fetchedAt }
 }
 
 function isTierShape(v: unknown): v is Tier {

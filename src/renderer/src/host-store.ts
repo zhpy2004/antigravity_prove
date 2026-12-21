@@ -227,8 +227,8 @@ export function useHost(api: AgyApi): HostState {
         if (mounted.current && seq === quotaRefreshSeq.current) {
           if (usageSeq.current === startUsageSeq) {
             setCli((prev) => (keepCachedUsage(res, prev.usage) ? prev : { ...prev, usage: res }))
+            setQuotaRefresh({ state: res.ok ? 'idle' : 'error' })
           }
-          setQuotaRefresh({ state: res.ok ? 'idle' : 'error' })
         }
         return res
       } catch (e) {
@@ -239,7 +239,13 @@ export function useHost(api: AgyApi): HostState {
           text: e instanceof Error ? e.message : String(e),
           fetchedAt: Date.now()
         }
-        if (mounted.current && seq === quotaRefreshSeq.current) setQuotaRefresh({ state: 'error' })
+        if (
+          mounted.current &&
+          seq === quotaRefreshSeq.current &&
+          usageSeq.current === startUsageSeq
+        ) {
+          setQuotaRefresh({ state: 'error' })
+        }
         return res
       }
     },

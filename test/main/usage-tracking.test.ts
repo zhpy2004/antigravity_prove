@@ -377,3 +377,43 @@ test('/usage edge cases: queued, extra text, attachments, cancelled, error, exit
   await waitFor(() => events.some((ev) => ev.type === 'host' && ev.event.kind === 'agent_exit'))
   expect(entries).toHaveLength(4)
 })
+
+test('/usage omits skipQuotaRefresh on empty end_turn and strips ANSI + masks secrets before 64 KB truncation', async () => {
+  const { sessionId } = await manager.newSession('C:\\w')
+  const turnEnds = () =>
+    events.flatMap((ev) =>
+      ev.type === 'host' && ev.event.kind === 'turn_end'
+        ? [ev.event as Extract<HostEvent, { kind: 'turn_end' }>]
+        : []
+    )
+  const promptSpy = vi.spyOn(acp, 'prompt')
+
+  // Empty end_turn must NOT suppress fallback quota refresh.
+  promptSpy.mockImplementationOnce(async () => ({ stopReason: 'end_turn' }))
+  manager.send(sessionId, '/usage')
+  await waitFor(() => turnEnds().length === 1)
+  expect(turnEnds()[0]).not.toHaveProperty('skipQuotaRefresh')
+  expect(turnEnds()[0]).not.toHaveProperty('usageCommandText')
+
+  // ANSI escape sequences and secrets spanning chunk boundaries & 64 KB cap are sanitized first.
+  const pad = 'a'.repeat(64 * 1024 - 12)
+  promptSpy.mockImplementationOnce(async (sid) => {
+    acp.emit('update', sid, {
+      sessionUpdate: 'agent_message_chunk',
+      content: { type: 'text', text: `\u001b[31m${pad}tok` }
+    })
+    acp.emit('update', sid, {
+      sessionUpdate: 'agent_message_chunk',
+      content: { text: 'en=SUPERSECRET_CROSS_BOUNDARY Bearer ALSO_SECRET' }
+    })
+    return { stopReason: 'end_turn' }
+  })
+  manager.send(sessionId, '/usage')
+  await waitFor(() => turnEnds().length === 2)
+  const out = turnEnds()[1].usageCommandText ?? ''
+  expect(out).toHaveLength(64 * 1024)
+  expect(out).not.toContain('\u001b')
+  expect(out).not.toContain('SUPERSECRET')
+  expect(out).not.toContain('ALSO_SECRET')
+  expect(out).toContain('token=••••')
+})

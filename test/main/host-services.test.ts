@@ -784,14 +784,16 @@ test('failed /usage refresh after a cached ok result does not broadcast failure,
   const loggedOutRes = await host.agyCli('usage', true)
   expect(loggedOutRes.ok).toBe(false)
   expect(host.agentInfo().loggedOut).toBe(true)
-  expect(sent.filter((e) => e.type === 'cli')).toHaveLength(1)
+  expect(sent.filter((e) => e.type === 'cli')).toHaveLength(2)
+  expect(sent).toContainEqual({ type: 'cli', result: loggedOutRes })
   expect(sent).toContainEqual({ type: 'agent', info: null, loggedOut: true })
 
-  // After explicit logout, a subsequent failure is allowed to broadcast (stale login cleared).
+  // After explicit logout, a subsequent account-level failure also broadcasts.
   await host.logout()
   nextResult = { ok: false, command: 'usage', reason: 'no-account-quota', text: '', fetchedAt: 400 }
-  await host.agyCli('usage', true)
-  expect(sent.filter((e) => e.type === 'cli')).toHaveLength(2)
+  const noQuotaRes = await host.agyCli('usage', true)
+  expect(sent.filter((e) => e.type === 'cli')).toHaveLength(3)
+  expect(sent).toContainEqual({ type: 'cli', result: noQuotaRes })
 })
 
 describe('warm ACP utility session and fast Account Quota refresh engine', () => {
@@ -1238,5 +1240,265 @@ describe('warm ACP utility session and fast Account Quota refresh engine', () =>
       event: { kind: 'turn_end', result: { stopReason: 'end_turn' } }
     })
     await vi.waitFor(() => expect(cliRun).toHaveBeenCalledTimes(2))
+  })
+
+  test('review fixes: account-switch clearing resets refreshing state, blocks stale pre-logout ok leaks, and fails queued pendingForce cleanly', async () => {
+    const settings = new AppSettingsStore(join(mkdtempSync(join(tmpdir(), 'q-rev1-')), 's.json'))
+    settings.patch({
+      lastQuota: { data: baseUsage, text: 'old-account', fetchedAt: 1_000 },
+      quotaProbeSessionId: 'old-util'
+    })
+    let resolveCli!: (r: {
+      ok: true
+      command: 'usage'
+      data: unknown
+      text: string
+      fetchedAt: number
+    }) => void
+    const cliRun = vi.fn(
+      () =>
+        new Promise<{
+          ok: true
+          command: 'usage'
+          data: unknown
+          text: string
+          fetchedAt: number
+        }>((resolve) => {
+          resolveCli = resolve
+        })
+    )
+    const acp = {
+      logout: vi.fn(async () => {}),
+      authenticate: vi.fn(async () => {}),
+      canCloseSession: true,
+      canResumeSession: true,
+      resumeSession: vi.fn(async () => ({ sessionId: 'old-util', configOptions: rawOptions })),
+      closeSession: vi.fn(async () => {})
+    }
+    const sent: HostBroadcast[] = []
+    const host = new HostServices({
+      settings,
+      cli: { run: cliRun, changelog: vi.fn(), clearCache: vi.fn() } as never,
+      broadcast: (e) => sent.push(e),
+      applyTheme: () => {},
+      acp: () => acp,
+      now: () => 5_000
+    })
+
+    // Start a CLI-backed refresh and queue a forced refresh behind it.
+    const inFlight = host.syncAccountQuotaFromCli()
+    const queuedForce = host.refreshAccountQuota(true)
+    expect(sent).toContainEqual({ type: 'quota-refresh', state: 'refreshing' })
+
+    // logout clears quota state AND resets quota-refresh back to idle.
+    await host.logout()
+    expect(sent).toContainEqual({ type: 'quota-refresh', state: 'idle' })
+    expect(sent.at(-1)).toEqual({ type: 'agent', info: null, loggedOut: true })
+    expect(settings.get().lastQuota).toBeUndefined()
+    expect(settings.get().quotaProbeSessionId).toBeUndefined()
+
+    // Late pre-logout ok: true result must NOT leak, persist, or clear loggedOut.
+    resolveCli({
+      ok: true,
+      command: 'usage',
+      data: baseUsage,
+      text: 'stale-leak',
+      fetchedAt: 9_000
+    })
+    const [, queuedRes] = await Promise.all([inFlight, queuedForce])
+    expect(queuedRes).toMatchObject({ ok: false, command: 'usage', reason: 'failed', text: '' })
+    expect(host.agentInfo().loggedOut).toBe(true)
+    expect(settings.get().lastQuota).toBeUndefined()
+    expect(sent.filter((e) => e.type === 'cli')).toEqual([])
+
+    // authenticate() also clears any previous account quota and utility session ID.
+    settings.patch({
+      lastQuota: { data: baseUsage, text: 'acct-a', fetchedAt: 10_000 },
+      quotaProbeSessionId: 'acct-a-util'
+    })
+    await host.authenticate('oauth-personal')
+    expect(settings.get().lastQuota).toBeUndefined()
+    expect(settings.get().quotaProbeSessionId).toBeUndefined()
+    expect(host.agentInfo().loggedOut).toBe(false)
+  })
+
+  test('review fixes: evictUtilitySession preserves one-shot catalog probe, clears in-flight warm probe, and evicts hung/throwing ACP /usage', async () => {
+    const settings = new AppSettingsStore(join(mkdtempSync(join(tmpdir(), 'q-rev2-')), 's.json'))
+    settings.patch({
+      lastQuota: { data: baseUsage, text: 'seed', fetchedAt: 1_000 },
+      quotaProbeSessionId: 'u-live'
+    })
+    const ref: { host?: HostServices } = {}
+    let resolveOneShot!: (init: { sessionId: string; configOptions: typeof rawOptions }) => void
+    let failPrompt = true
+    const acp = {
+      logout: vi.fn(async () => {}),
+      authenticate: vi.fn(async () => {}),
+      canCloseSession: true,
+      canResumeSession: true,
+      resumeSession: vi.fn(async () => {
+        ref.host!.onAcpUpdate('u-live', {
+          sessionUpdate: 'available_commands_update',
+          availableCommands: [{ name: 'usage', description: 'Usage' }]
+        })
+        return { sessionId: 'u-live', configOptions: rawOptions }
+      }),
+      newSession: vi.fn(
+        () =>
+          new Promise<{ sessionId: string; configOptions: typeof rawOptions }>((resolve) => {
+            resolveOneShot = resolve
+          })
+      ),
+      prompt: vi.fn(async () => {
+        if (failPrompt) {
+          ref.host!.onAcpUpdate('u-live', {
+            sessionUpdate: 'agent_message_chunk',
+            content: { text: '### Quota\npartial-token=SECRET' }
+          })
+          throw new Error('worker wedged')
+        }
+        // content.type omitted + ANSI + cross-chunk secret safe
+        ref.host!.onAcpUpdate('u-live', {
+          sessionUpdate: 'agent_message_chunk',
+          content: { text: '\u001b[32m### Quota\n- **Gemini Models**\n' }
+        })
+        ref.host!.onAcpUpdate('u-live', {
+          sessionUpdate: 'agent_message_chunk',
+          content: { text: '  - Weekly Limit Remaining: 66%\n' }
+        })
+        return { stopReason: 'end_turn' }
+      }),
+      closeSession: vi.fn(async () => {})
+    }
+    const cliRun = vi.fn(async () => ({
+      ok: true as const,
+      command: 'usage' as const,
+      data: baseUsage,
+      text: 'cli-after-err',
+      fetchedAt: 5_000
+    }))
+    const host = new HostServices({
+      settings,
+      cli: { run: cliRun, changelog: vi.fn() } as never,
+      broadcast: () => {},
+      applyTheme: () => {},
+      acp: () => acp,
+      now: () => 5_000
+    })
+    ref.host = host
+
+    // Warm utility session first, then launch a one-shot catalog probe.
+    await host.probeCatalog()
+    const oneShot = host.refreshRuntimeCatalog()
+    await vi.waitFor(() => expect(acp.newSession).toHaveBeenCalledTimes(1))
+
+    // Throwing ACP /usage evicts the broken utility session without cancelling oneShot.
+    const fallback = await host.refreshAccountQuota(true)
+    expect(fallback).toMatchObject({ ok: true, text: 'cli-after-err' })
+    expect(acp.closeSession).toHaveBeenCalledWith('u-live')
+
+    resolveOneShot({ sessionId: 'oneshot-1', configOptions: rawOptions })
+    expect((await oneShot).ok).toBe(true)
+
+    // Next refresh re-warms via session/resume and parses chunks with omitted content.type.
+    failPrompt = false
+    const fast = await host.refreshAccountQuota(true)
+    expect(acp.resumeSession).toHaveBeenCalledTimes(2)
+    expect(fast.ok).toBe(true)
+    expect(settings.get().lastQuota?.text).toContain('66%')
+    expect(settings.get().lastQuota?.text).not.toContain('SECRET')
+  })
+
+  test('review fixes: evicting during warmUtilitySession lets the next probe start fresh instead of joining a dead promise', async () => {
+    const settings = new AppSettingsStore(join(mkdtempSync(join(tmpdir(), 'q-rev3-')), 's.json'))
+    let resolveFirst!: (init: { sessionId: string; configOptions: typeof rawOptions }) => void
+    const acp = {
+      logout: vi.fn(async () => {}),
+      authenticate: vi.fn(async () => {}),
+      canCloseSession: true,
+      canResumeSession: true,
+      newSession: vi
+        .fn()
+        .mockImplementationOnce(
+          () =>
+            new Promise<{ sessionId: string; configOptions: typeof rawOptions }>((resolve) => {
+              resolveFirst = resolve
+            })
+        )
+        .mockResolvedValueOnce({ sessionId: 'fresh-2', configOptions: rawOptions }),
+      closeSession: vi.fn(async () => {})
+    }
+    const host = new HostServices({
+      settings,
+      cli: { run: vi.fn(async () => ok('usage')), changelog: vi.fn() } as never,
+      broadcast: () => {},
+      applyTheme: () => {},
+      acp: () => acp
+    })
+
+    const deadWarm = host.probeCatalog()
+    host.onWindowHide()
+    const freshWarm = host.probeCatalog()
+    expect(acp.newSession).toHaveBeenCalledTimes(2)
+    resolveFirst({ sessionId: 'dead-1', configOptions: rawOptions })
+    await deadWarm
+    expect(acp.closeSession).toHaveBeenCalledWith('dead-1')
+    expect((await freshWarm)?.configOptions).toEqual(rawOptions)
+    expect(settings.get().quotaProbeSessionId).toBe('fresh-2')
+  })
+
+  test('review fixes: slow syncAccountQuotaFromCli does not overwrite a fresher fast in-session /usage reading', async () => {
+    const settings = new AppSettingsStore(join(mkdtempSync(join(tmpdir(), 'q-rev4-')), 's.json'))
+    settings.patch({
+      lastQuota: { data: baseUsage, text: 'seed', fetchedAt: 1_000 }
+    })
+    let resolveCli!: (r: {
+      ok: true
+      command: 'usage'
+      data: unknown
+      text: string
+      fetchedAt: number
+    }) => void
+    const cliRun = vi.fn(
+      () =>
+        new Promise<{
+          ok: true
+          command: 'usage'
+          data: unknown
+          text: string
+          fetchedAt: number
+        }>((resolve) => {
+          resolveCli = resolve
+        })
+    )
+    const sent: HostBroadcast[] = []
+    let clock = 2_000
+    const host = new HostServices({
+      settings,
+      cli: { run: cliRun, changelog: vi.fn() } as never,
+      broadcast: (e) => sent.push(e),
+      applyTheme: () => {},
+      now: () => clock
+    })
+
+    const startup = host.syncAccountQuotaFromCli()
+    expect(sent).toContainEqual({ type: 'quota-refresh', state: 'refreshing' })
+
+    // In-session /usage delivers a fresher reading (33%) before slow startup CLI resolves (70%).
+    clock = 4_000
+    expect(
+      host.ingestSessionUsageMarkdown(
+        '### Quota\n- **Gemini Models**\n  - Weekly Limit Remaining: 33%\n',
+        clock
+      )
+    ).toBe(true)
+
+    clock = 7_000
+    resolveCli({ ok: true, command: 'usage', data: baseUsage, text: 'stale-cli', fetchedAt: clock })
+    const res = await startup
+    expect(res.ok).toBe(true)
+    expect(settings.get().lastQuota?.text).toContain('33%')
+    expect(settings.get().lastQuota?.fetchedAt).toBe(4_000)
+    expect(sent.at(-1)).toEqual({ type: 'quota-refresh', state: 'idle' })
   })
 })

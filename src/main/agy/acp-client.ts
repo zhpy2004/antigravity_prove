@@ -98,9 +98,7 @@ export class AcpClient extends EventEmitter {
     this.loadSupported = info.canLoadSession === true
     const close = r?.agentCapabilities?.sessionCapabilities?.close
     this.closeSupported = !!close && typeof close === 'object' && !Array.isArray(close)
-    const resume =
-      r?.agentCapabilities?.sessionCapabilities?.resume ??
-      r?.agentCapabilities?.session_capabilities?.resume
+    const resume = r?.agentCapabilities?.sessionCapabilities?.resume
     this.resumeSupported = !!resume && typeof resume === 'object' && !Array.isArray(resume)
     return info
   }
@@ -252,7 +250,6 @@ interface WireInitialize {
   agentCapabilities?: {
     loadSession?: unknown
     sessionCapabilities?: { close?: unknown; resume?: unknown }
-    session_capabilities?: { resume?: unknown }
     promptCapabilities?: { image?: unknown; embeddedContext?: unknown }
     auth?: { logout?: unknown }
   }

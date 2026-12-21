@@ -22,20 +22,18 @@ function bucketsChanged(prev: UsageSnapshot['buckets'], next: UsageSnapshot['buc
 
 /**
  * Local history of agy's `/usage` answers, for the quota trend (agy keeps none). One JSON line
- * per snapshot: recorded after `minGapMs` (30 min), or after `changeMinGapMs` (1 min) when any
+ * per snapshot: recorded after `minGapMs` (30 min), or after 1 minute when any
  * bucket's remaining share changes by >= 1% or group/window membership changes.
  */
 export class UsageSnapshots {
   private readonly minGapMs: number
-  private readonly changeMinGapMs: number
   private lastSnap: UsageSnapshot | null | undefined = undefined
 
   constructor(
     private readonly file: string,
-    o: { minGapMs?: number; changeMinGapMs?: number } = {}
+    o: { minGapMs?: number } = {}
   ) {
     this.minGapMs = o.minGapMs ?? DEFAULT_MIN_GAP_MS
-    this.changeMinGapMs = o.changeMinGapMs ?? DEFAULT_CHANGE_MIN_GAP_MS
   }
 
   /** Returns false (and writes nothing) when the previous snapshot is too recent and unchanged. */
@@ -45,7 +43,8 @@ export class UsageSnapshots {
     if (prev !== null) {
       const elapsed = s.at - prev.at
       const periodicDue = elapsed >= this.minGapMs
-      const changeDue = elapsed >= this.changeMinGapMs && bucketsChanged(prev.buckets, s.buckets)
+      const changeDue =
+        elapsed >= DEFAULT_CHANGE_MIN_GAP_MS && bucketsChanged(prev.buckets, s.buckets)
       if (!periodicDue && !changeDue) return false
     }
     fs.mkdirSync(dirname(this.file), { recursive: true })

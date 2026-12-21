@@ -131,7 +131,7 @@ export function UsageOverview({
               onClick={triggerRefresh}
             >
               <Icon name="refresh" size={13} className={busy ? 'spinning' : undefined} />
-              <span>{busy ? t('refreshingCatalog') : t('refreshUsage')}</span>
+              <span>{busy ? t('refreshing') : t('refreshUsage')}</span>
             </button>
           )}
           <RangeToggle value={range} onChange={setRange} />

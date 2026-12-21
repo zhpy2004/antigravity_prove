@@ -84,18 +84,16 @@ export class AgyCli {
     const gen = this.generation
     const next: Promise<AgyCliResult> = running
       .catch(() => undefined)
-      .then((prev): Promise<AgyCliResult> | AgyCliResult => {
+      .then((): Promise<AgyCliResult> | AgyCliResult => {
         if (this.pendingForce.get(cmd) === next) this.pendingForce.delete(cmd)
         if (gen !== this.generation) {
-          return (
-            prev ?? {
-              ok: false,
-              command: cmd,
-              reason: 'failed',
-              text: '',
-              fetchedAt: this.now()
-            }
-          )
+          return {
+            ok: false,
+            command: cmd,
+            reason: 'failed',
+            text: '',
+            fetchedAt: this.now()
+          }
         }
         return this.startRun(cmd, gen)
       })

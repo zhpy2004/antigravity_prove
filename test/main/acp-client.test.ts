@@ -175,6 +175,15 @@ test('resumeSession sends session/resume with sessionId, cwd, mcpServers and _me
   })
 })
 
+test('resumeSession ignores non-standard snake_case session_capabilities.resume', async () => {
+  const request = vi.fn(async () => ({
+    agentCapabilities: { session_capabilities: { resume: {} } }
+  }))
+  const c = new AcpClient({ onRequest: vi.fn(), onNotification: vi.fn(), request } as never)
+  await c.initialize()
+  expect(c.canResumeSession).toBe(false)
+})
+
 test.each([undefined, null, false, [], 'true'])(
   'resumeSession requires explicit object capability, got %j',
   async (resume) => {

@@ -67,7 +67,7 @@ test('asks agy on open when missing and awaits refreshQuota before reloading sta
       })
   )
   render(<UsageSection api={api} host={host} />)
-  expect(screen.getByText('Asking agy… (about 8 s)')).toBeInTheDocument()
+  expect(screen.getByText('Refreshing account quota…')).toBeInTheDocument()
   expect(host.refreshQuota).toHaveBeenCalledWith(false)
   expect(api.usageLog).toHaveBeenCalledTimes(1)
   expect(api.usageSnapshots).toHaveBeenCalledTimes(1)
@@ -334,4 +334,49 @@ test('shows inline error feedback bound to quotaRefresh and retains cached quota
   }
   rerender(<UsageSection api={api} host={uncachedHost} />)
   expect(screen.getByText('Refresh failed. No cached quota available yet.')).toBeInTheDocument()
+})
+
+test('shows synced and refreshing status bars and skips loadStats after unmount', async () => {
+  const fetchedAt = new Date(2026, 10, 27, 9, 5).getTime()
+  vi.useFakeTimers({ now: fetchedAt, toFake: ['Date'] })
+  const api = fakeApi()
+  const { rerender, unmount } = render(
+    <UsageSection api={api} host={hostWith({ usage: { ...okUsage, fetchedAt } })} />
+  )
+  expect(screen.getByText('Quota synced · 09:05')).toBeInTheDocument()
+
+  rerender(
+    <UsageSection
+      api={api}
+      host={{
+        ...hostWith({ usage: { ...okUsage, fetchedAt } }),
+        quotaRefresh: { state: 'refreshing' }
+      }}
+    />
+  )
+  expect(screen.getByText('Cached quota · 09:05, updating in background…')).toBeInTheDocument()
+
+  rerender(
+    <UsageSection api={api} host={{ ...hostWith({}), quotaRefresh: { state: 'refreshing' } }} />
+  )
+  expect(screen.getAllByText('Refreshing account quota…')).toHaveLength(1)
+
+  let resolveLate!: (r: AgyCliResult) => void
+  const lateHost = hostWith({ usage: { ...okUsage, fetchedAt } })
+  lateHost.refreshQuota = vi.fn(
+    () =>
+      new Promise<AgyCliResult>((resolve) => {
+        resolveLate = resolve
+      })
+  )
+  rerender(<UsageSection api={api} host={lateHost} />)
+  const callsBefore = api.usageLog.mock.calls.length
+  await userEvent.click(screen.getByRole('button', { name: 'Refresh' }))
+  unmount()
+  await act(async () => {
+    resolveLate(okUsage)
+    await Promise.resolve()
+  })
+  expect(api.usageLog).toHaveBeenCalledTimes(callsBefore)
+  expect(api.usageSnapshots).toHaveBeenCalledTimes(callsBefore)
 })

@@ -30,7 +30,9 @@ function passingDeps(overrides: Partial<ContractSelfCheckDeps> = {}): ContractSe
         '### Quota\n- **Gemini Models**\n  - Weekly Limit Remaining: 58% (resets 2026-12-27 00:53 UTC)\n',
       initMs: 42,
       sessionNewMs: 120,
-      sessionCloseMs: 15
+      sessionCloseMs: 15,
+      sessionResumeMs: 30,
+      acpUsageMs: 410
     }),
     runCliCommand: async (_located, cmd) => {
       if (cmd === 'usage') return { ok: true, data: usageFixture }
@@ -67,7 +69,9 @@ test('all six zero-quota contracts pass and report ACP probe latency', async () 
     totalMs: report.checks[1].durationMs,
     initMs: 42,
     sessionNewMs: 120,
-    sessionCloseMs: 15
+    sessionCloseMs: 15,
+    sessionResumeMs: 30,
+    acpUsageMs: 410
   })
 
   const text = formatContractReport(report)
@@ -81,6 +85,8 @@ test('all six zero-quota contracts pass and report ACP probe latency', async () 
   expect(text).toContain('init 42ms')
   expect(text).toContain('session/new 120ms')
   expect(text).toContain('session/close 15ms')
+  expect(text).toContain('session/resume 30ms')
+  expect(text).toContain('acp /usage 410ms')
   expect(text).toContain('6/6 passed')
 })
 
@@ -344,6 +350,23 @@ test('skips acp-usage without failing when usage command is absent (agy 1.5.9-1.
   expect(skipped.ok).toBe(true)
   expect(skipped.exitCode).toBe(0)
   expect(skipped.checks[2]).toMatchObject({ id: 'acp-usage', status: 'skip' })
+  expect(formatContractReport(skipped)).toContain('Result: 5/6 passed (1 skipped)')
+
+  const closeFailed = await runContractSelfCheck(
+    passingDeps({
+      runAcpProbe: async () => ({
+        configOptions: sessionNewFixture.configOptions,
+        canCloseSession: true,
+        closed: false,
+        closeError: 'session/close failed: boom',
+        canResumeSession: true,
+        resumed: false
+      })
+    })
+  )
+  expect(closeFailed.ok).toBe(false)
+  expect(closeFailed.checks[2]).toMatchObject({ id: 'acp-usage', status: 'skip' })
+  expect(closeFailed.checks[2].diagnostic).toContain('session/close')
 
   const resumeFailed = await runContractSelfCheck(
     passingDeps({

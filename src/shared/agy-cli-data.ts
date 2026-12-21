@@ -182,6 +182,7 @@ const PCT_BUCKET = /^([^:]+):\s*(\d{1,3})%(?:\s*\(\s*resets\s+([^)]+?)\s*\))?\s*
 const ABS_RESET =
   /^(\d{4})-(\d{2})-(\d{2})\s+(\d{2}):(\d{2})(?::(\d{2}))?(?:\s+([A-Za-z0-9:+-]+))?$/
 const NUMERIC_OFFSET = /^([+-])(\d{2}):?(\d{2})$/
+const EXPLICIT_TZ_OFFSET = /^(?:UTC|GMT)([+-])(\d{1,2})(?::?(\d{2}))?$/i
 const REL_RESET = /^in\s+(?:(\d+)d\s*)?(?:(\d+)h\s*)?(?:(\d+)m\s*)?(?:(\d+)s)?$/i
 const RESET_PRESERVE_WINDOW_MS = 90_000
 
@@ -232,6 +233,14 @@ function parseAcpResetTime(raw: string, nowMs: number): number | null {
     const upper = tz.toUpperCase()
     if (upper === 'Z' || upper === 'UTC' || upper === 'GMT') {
       return Date.UTC(y, m - 1, d, hh, mm, ss)
+    }
+    const namedOff = EXPLICIT_TZ_OFFSET.exec(tz)
+    if (namedOff) {
+      const offH = Number(namedOff[2])
+      const offM = Number(namedOff[3] ?? 0)
+      if (offH > 23 || offM > 59) return null
+      const sign = namedOff[1] === '+' ? 1 : -1
+      return Date.UTC(y, m - 1, d, hh, mm, ss) - sign * (offH * 60 + offM) * 60_000
     }
     const off = NUMERIC_OFFSET.exec(tz)
     if (off) {
@@ -339,11 +348,13 @@ export function mergeAcpQuotaIntoUsage(
       }
     })
 
+  const seenGroups = new Set<Record<string, unknown>>()
   for (const pg of parsed) {
     const targetGroup = nextGroups.find(
       (g) => str(g.name)?.trim().toLowerCase() === pg.name.toLowerCase()
     )
     if (!targetGroup) return { ok: false, reason: 'unseen-group' }
+    seenGroups.add(targetGroup)
     for (const pb of pg.buckets) {
       const targetBucket = findMatchingBucket(targetGroup.buckets, pb.name)
       if (!targetBucket) return { ok: false, reason: 'unseen-group' }
@@ -364,6 +375,7 @@ export function mergeAcpQuotaIntoUsage(
       }
     }
   }
+  if (seenGroups.size !== nextGroups.length) return { ok: false, reason: 'unseen-group' }
 
   const textLines: string[] = []
   for (const g of nextGroups) {

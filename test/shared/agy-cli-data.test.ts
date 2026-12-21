@@ -170,6 +170,23 @@ describe('parseAcpUsageMarkdown and mergeAcpQuotaIntoUsage', () => {
       now
     )
     expect(offsetParsed![0].buckets[0].resetAtMs).toBe(Date.UTC(2026, 11, 27, 0, 53, 0))
+
+    // Explicit GMT/UTC offsets (including +/-HH:MM and bare hours) are parsed as UTC offsets.
+    const gmtPlus8 = parseAcpUsageMarkdown(
+      '### Quota\n- **Gemini Models**\n  - Weekly Limit Remaining: 10% (resets 2026-12-27 08:53 GMT+8)',
+      now
+    )
+    expect(gmtPlus8![0].buckets[0].resetAtMs).toBe(Date.UTC(2026, 11, 27, 0, 53, 0))
+    const utcPlus0800 = parseAcpUsageMarkdown(
+      '### Quota\n- **Gemini Models**\n  - Weekly Limit Remaining: 10% (resets 2026-12-27 08:53 UTC+08:00)',
+      now
+    )
+    expect(utcPlus0800![0].buckets[0].resetAtMs).toBe(Date.UTC(2026, 11, 27, 0, 53, 0))
+    const gmtMinusHalf = parseAcpUsageMarkdown(
+      '### Quota\n- **Gemini Models**\n  - Weekly Limit Remaining: 10% (resets 2026-12-27 03:23 GMT-05:30)',
+      now
+    )
+    expect(gmtMinusHalf![0].buckets[0].resetAtMs).toBe(Date.UTC(2026, 11, 27, 8, 53, 0))
   })
 
   test('returns null for missing quota section, non-percentage/unavailable lines, or out-of-range percentages', () => {
@@ -280,5 +297,14 @@ describe('parseAcpUsageMarkdown and mergeAcpQuotaIntoUsage', () => {
       ok: false,
       reason: 'unparsed'
     })
+
+    // Omitting an existing group from ACP /usage falls back instead of keeping stale group data.
+    expect(
+      mergeAcpQuotaIntoUsage(
+        baseData,
+        '### Quota\n- **Gemini Models**\n  - Weekly Limit Remaining: 50%',
+        now
+      )
+    ).toEqual({ ok: false, reason: 'unseen-group' })
   })
 })

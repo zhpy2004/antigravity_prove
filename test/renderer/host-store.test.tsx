@@ -423,19 +423,22 @@ test('refreshQuota tracks quota-refresh broadcast, guards out-of-order responses
   await waitFor(() => expect(screen.getByTestId('usage')).toHaveTextContent('none'))
   expect(screen.getByTestId('usage-fetched')).toHaveTextContent('400')
 
-  // A newer cli usage broadcast arriving while refreshQuota is pending must not be clobbered.
+  // A newer cli usage broadcast arriving while refreshQuota is pending must not be clobbered
+  // (including quotaRefresh state when the stale call settles as failed).
   let resolveThird!: (v: unknown) => void
   api.refreshAccountQuota.mockImplementationOnce(() => new Promise((r) => (resolveThird = r)))
   await userEvent.click(screen.getByRole('button', { name: 'Refresh Quota' }))
-  act(() =>
+  act(() => {
     push({
       type: 'cli',
       result: { ok: true, command: 'usage', data: {}, text: '', fetchedAt: 999 }
     })
-  )
+    push({ type: 'quota-refresh', state: 'idle' })
+  })
   await act(async () => {
-    resolveThird({ ok: true, command: 'usage', data: {}, text: '', fetchedAt: 500 })
+    resolveThird({ ok: false, command: 'usage', reason: 'timeout', text: '', fetchedAt: 500 })
     await Promise.resolve()
   })
   expect(screen.getByTestId('usage-fetched')).toHaveTextContent('999')
+  expect(screen.getByTestId('quota-refresh-state')).toHaveTextContent('idle')
 })
