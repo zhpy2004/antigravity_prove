@@ -123,6 +123,22 @@ async function permissionFor(sessionId, name, args) {
 }
 
 const scripts = {
+  async '/usage'(sessionId) {
+    notifyUpdate(sessionId, {
+      sessionUpdate: 'agent_message_chunk',
+      content: { type: 'text', text: '### Quota\n- **Gemini Models**\n' }
+    })
+    await tick()
+    notifyUpdate(sessionId, {
+      sessionUpdate: 'agent_message_chunk',
+      content: {
+        type: 'text',
+        text: '  - Weekly Limit Remaining: 52% (resets 2026-12-27 08:53:45 UTC)\n'
+      }
+    })
+    await tick()
+    return 'end_turn'
+  },
   // The real error text agy returns when the weekly quota is used up (2026-11-26 log).
   async 'quota-error'() {
     throw Object.assign(

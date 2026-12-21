@@ -109,6 +109,8 @@ export interface SessionManagerDeps {
 
 /** agy's wording when the subscription quota is used up. */
 const QUOTA_ERROR = /RESOURCE_EXHAUSTED|quota reached/i
+const DIRECT_USAGE_CMD = /^\s*\/usage\s*$/i
+const USAGE_CAPTURE_LIMIT = 64 * 1024
 
 type AskResult = { answers: AskAnswers } | { cancelled: true }
 
@@ -181,6 +183,8 @@ interface SessionState {
   /** Last usage_update.used seen. */
   contextUsed?: number
   turnQuotaError: boolean
+  turnIsUsageCmd: boolean
+  turnUsageText: string
   /** Plugin features on for this session (`<pluginId>.<featureId>` → on); what agy was given. */
   features: Record<string, boolean>
   /** Features changed while busy: reload at turn end, before the queue continues. */
@@ -242,8 +246,15 @@ export class SessionManager extends EventEmitter {
           update = { ...update, currentModeId: FULL_ACCESS } as AcpSessionUpdate
         else if (s.fullAccess && id !== FULL_ACCESS) s.fullAccess = false
       } else if (u.sessionUpdate === 'agent_message_chunk') {
-        const text = (incoming as { content?: { text?: unknown } }).content?.text
-        if (typeof text === 'string' && QUOTA_ERROR.test(text)) s.turnQuotaError = true
+        const content = (incoming as { content?: { type?: unknown; text?: unknown } }).content
+        const text = content?.text
+        if (typeof text === 'string') {
+          if (QUOTA_ERROR.test(text)) s.turnQuotaError = true
+          if (s.turnIsUsageCmd && (content?.type === undefined || content.type === 'text')) {
+            const remaining = USAGE_CAPTURE_LIMIT - s.turnUsageText.length
+            if (remaining > 0) s.turnUsageText += text.slice(0, remaining)
+          }
+        }
       }
     }
     if (update.sessionUpdate === 'tool_call' || update.sessionUpdate === 'tool_call_update') {
@@ -1090,6 +1101,8 @@ export class SessionManager extends EventEmitter {
       turn: { startedAt: 0 },
       turnToolCalls: 0,
       turnQuotaError: false,
+      turnIsUsageCmd: false,
+      turnUsageText: '',
       features,
       reloadPending: false
     })
@@ -1117,6 +1130,8 @@ export class SessionManager extends EventEmitter {
     s.mcpCalls.clear()
     s.turnQuotaError = false
     const prompt = s.history.begin(text, attachments)
+    s.turnIsUsageCmd = DIRECT_USAGE_CMD.test(text) && attachments.length === 0 && prompt === text
+    s.turnUsageText = ''
     const { blocks, missing } = toPromptBlocks(prompt, attachments)
     this.emitHost(s.sessionId, {
       kind: 'turn_start',
@@ -1128,6 +1143,9 @@ export class SessionManager extends EventEmitter {
     this.deps.acp.prompt(s.sessionId, attachments.length ? blocks : prompt).then(
       (result) => this.endTurn(s, result),
       (err: Error) => {
+        const isUsageCmd = s.turnIsUsageCmd
+        s.turnIsUsageCmd = false
+        s.turnUsageText = ''
         s.history.finish(false)
         s.running = false
         s.sendNowId = null
@@ -1140,7 +1158,7 @@ export class SessionManager extends EventEmitter {
           return // reported once via 'exit' → agent_exit
         }
         const message = err?.message ?? String(err)
-        this.logTurn(s, 'error', QUOTA_ERROR.test(message))
+        if (!isUsageCmd) this.logTurn(s, 'error', QUOTA_ERROR.test(message))
         this.emitHost(s.sessionId, { kind: 'turn_error', message })
         if (s.reloadPending && this.sessions.get(s.sessionId) === s) {
           s.reloadPending = false
@@ -1228,14 +1246,26 @@ export class SessionManager extends EventEmitter {
   }
 
   private endTurn(s: SessionState, result: PromptResult): void {
+    const isUsageCmd = s.turnIsUsageCmd
+    const rawUsageText = isUsageCmd ? s.turnUsageText : ''
+    s.turnIsUsageCmd = false
+    s.turnUsageText = ''
     s.history.finish(result.stopReason === 'end_turn' && !s.cancelRequested)
-    const durationMs = this.logTurn(s, result.stopReason, false, result.usage)
+    const durationMs = isUsageCmd
+      ? Math.max(0, Date.now() - s.turn.startedAt)
+      : this.logTurn(s, result.stopReason, false, result.usage)
     s.running = false
     this.settlePending(s)
+    const usageCommandText =
+      isUsageCmd && result.stopReason === 'end_turn' && !s.cancelRequested && rawUsageText
+        ? rawUsageText
+        : undefined
     this.emitHost(s.sessionId, {
       kind: 'turn_end',
       result,
-      durationMs
+      durationMs,
+      ...(isUsageCmd ? { skipQuotaRefresh: true } : {}),
+      ...(usageCommandText ? { usageCommandText } : {})
     })
     if (this.sessions.get(s.sessionId) !== s) return // reloaded meanwhile
     const nowId = s.sendNowId
@@ -1420,6 +1450,8 @@ export class SessionManager extends EventEmitter {
   private onAgentExit(code: number | null): void {
     this.agentGone = true
     for (const s of this.sessions.values()) {
+      s.turnIsUsageCmd = false
+      s.turnUsageText = ''
       s.running = false
       s.sendNowId = null
       this.settlePending(s)

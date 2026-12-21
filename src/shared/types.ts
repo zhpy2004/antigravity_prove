@@ -208,7 +208,13 @@ export type HostEvent =
   | { kind: 'turn_start'; text: string; attachments?: Attachment[] }
   /** An informational line in the transcript (e.g. a missing attachment); the turn goes on. */
   | { kind: 'notice'; text: string }
-  | { kind: 'turn_end'; result: PromptResult; durationMs?: number }
+  | {
+      kind: 'turn_end'
+      result: PromptResult
+      durationMs?: number
+      usageCommandText?: string
+      skipQuotaRefresh?: boolean
+    }
   /** Restored per-turn durations (aligned with replayed user prompts) on session reload. */
   | { kind: 'turn_durations'; durations: (number | undefined)[] }
   | { kind: 'plan'; steps: PlanStep[] }

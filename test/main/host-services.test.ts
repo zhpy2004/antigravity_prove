@@ -1159,4 +1159,84 @@ describe('warm ACP utility session and fast Account Quota refresh engine', () =>
     expect(host.ingestSessionUsageMarkdown('not quota output', clock + 1_000)).toBe(false)
     await vi.waitFor(() => expect(acp.prompt).toHaveBeenCalledTimes(2))
   })
+
+  test('onManagerEvent routes turn_end usageCommandText through ingestSessionUsageMarkdown, skips empty skipQuotaRefresh, and falls back when unparseable', async () => {
+    const settings = new AppSettingsStore(join(mkdtempSync(join(tmpdir(), 'q-mgr-')), 's.json'))
+    const clock = 20_000
+    settings.patch({
+      lastQuota: { data: baseUsage, text: 'seed', fetchedAt: 1_000 }
+    })
+    const sent: HostBroadcast[] = []
+    const cliRun = vi.fn(async () => ({
+      ok: true as const,
+      command: 'usage' as const,
+      data: baseUsage,
+      text: 'cli-fallback',
+      fetchedAt: clock
+    }))
+    const host = new HostServices({
+      settings,
+      cli: { run: cliRun, changelog: vi.fn() } as never,
+      broadcast: (e) => sent.push(e),
+      applyTheme: () => {},
+      now: () => clock
+    })
+
+    // Valid usageCommandText merges directly without calling CLI refresh.
+    host.onManagerEvent({
+      sessionId: 's1',
+      type: 'host',
+      event: {
+        kind: 'turn_end',
+        result: { stopReason: 'end_turn' },
+        skipQuotaRefresh: true,
+        usageCommandText:
+          '### Quota\n- **Gemini Models**\n  - Weekly Limit Remaining: 52% (resets 2026-12-27 08:53:45 UTC)\n'
+      }
+    })
+    expect(cliRun).not.toHaveBeenCalled()
+    expect(settings.get().lastQuota?.fetchedAt).toBe(clock)
+    expect(settings.get().lastQuota?.text).toContain('52%')
+    expect(sent).toContainEqual(
+      expect.objectContaining({ type: 'cli', result: expect.objectContaining({ ok: true }) })
+    )
+    expect(sent.filter((e) => e.type === 'quota-refresh')).toEqual([])
+
+    // skipQuotaRefresh without usageCommandText does nothing.
+    sent.length = 0
+    host.onManagerEvent({
+      sessionId: 's1',
+      type: 'host',
+      event: {
+        kind: 'turn_end',
+        result: { stopReason: 'cancelled' },
+        skipQuotaRefresh: true
+      }
+    })
+    await new Promise((r) => setTimeout(r, 30))
+    expect(cliRun).not.toHaveBeenCalled()
+    expect(sent).toEqual([])
+
+    // Unparseable usageCommandText safely falls back to refreshAccountQuota(true).
+    host.onManagerEvent({
+      sessionId: 's1',
+      type: 'host',
+      event: {
+        kind: 'turn_end',
+        result: { stopReason: 'end_turn' },
+        skipQuotaRefresh: true,
+        usageCommandText: 'Quota info unavailable'
+      }
+    })
+    await vi.waitFor(() => expect(cliRun).toHaveBeenCalledTimes(1))
+    expect(cliRun).toHaveBeenCalledWith('usage', { force: true })
+
+    // Normal turn_end still forces a quota refresh.
+    host.onManagerEvent({
+      sessionId: 's1',
+      type: 'host',
+      event: { kind: 'turn_end', result: { stopReason: 'end_turn' } }
+    })
+    await vi.waitFor(() => expect(cliRun).toHaveBeenCalledTimes(2))
+  })
 })

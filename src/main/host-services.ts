@@ -1000,9 +1000,15 @@ export class HostServices {
     return promise
   }
 
-  /** Session events the host reacts to: a finished turn changes the quota, so refresh it. */
+  /** Session events the host reacts to: ingest in-session `/usage` output or refresh quota on normal turn end. */
   onManagerEvent(e: ManagerEvent): void {
-    if (e.type === 'host' && e.event.kind === 'turn_end') void this.refreshAccountQuota(true)
+    if (e.type !== 'host' || e.event.kind !== 'turn_end') return
+    if (typeof e.event.usageCommandText === 'string' && e.event.usageCommandText.length > 0) {
+      void this.ingestSessionUsageMarkdown(e.event.usageCommandText)
+      return
+    }
+    if (e.event.skipQuotaRefresh) return
+    void this.refreshAccountQuota(true)
   }
 
   /** Local /usage snapshots of the last `days` days (quota trend). */
