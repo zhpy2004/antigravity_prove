@@ -641,7 +641,7 @@ export async function createPrototype(base: AgyApi, options: ConfigOption[]): Pr
       return { catalog, usage, ok: usage.ok }
     },
     async refreshAccountQuota(force = true) {
-      return base.agyCli('usage', force)
+      return api.agyCli('usage', force)
     },
     async setCatalogSurface() {
       return Promise.resolve()

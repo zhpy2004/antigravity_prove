@@ -11,6 +11,7 @@ import { useI18n, type Translate } from '../i18n'
 import { formatClockHHMM, formatUntil } from '../time'
 
 const REFRESH_MS = 5 * 60_000
+const STALE_MS = 60_000
 const TREND_DAYS = 7
 const DAY_MS = 86_400_000
 
@@ -31,7 +32,7 @@ interface Loaded {
  */
 export function UsageSection({ api, host }: { api: AgyApi; host: HostState }): React.JSX.Element {
   const { t } = useI18n()
-  const { refreshCli, refreshCatalog, catalogRefresh } = host
+  const { refreshQuota, quotaRefresh } = host
   const [data, setData] = useState<Loaded | null>(null)
   const [range, setRange] = useState<RangeDays>(30)
 
@@ -48,12 +49,31 @@ export function UsageSection({ api, host }: { api: AgyApi; host: HostState }): R
     })
   }, [api])
 
+  const runRefresh = useCallback(
+    async (force = true): Promise<void> => {
+      await refreshQuota(force)
+      loadStats()
+    },
+    [refreshQuota, loadStats]
+  )
+  const runRefreshRef = useRef(runRefresh)
   useEffect(() => {
-    void refreshCli('usage', false)
+    runRefreshRef.current = runRefresh
+  })
+  const usageRef = useRef(host.cli.usage)
+  useEffect(() => {
+    usageRef.current = host.cli.usage
+  })
+
+  useEffect(() => {
     loadStats()
-    const timer = setInterval(() => void refreshCli('usage', true), REFRESH_MS)
+    const current = usageRef.current
+    if (!current?.ok || Date.now() - current.fetchedAt >= STALE_MS) {
+      void runRefreshRef.current(false)
+    }
+    const timer = setInterval(() => void runRefreshRef.current(true), REFRESH_MS)
     return () => clearInterval(timer)
-  }, [refreshCli, loadStats])
+  }, [loadStats])
 
   const result = host.cli.usage
   const usage = result?.ok ? parseUsage(result.data) : null
@@ -84,37 +104,27 @@ export function UsageSection({ api, host }: { api: AgyApi; host: HostState }): R
         <button
           type="button"
           className="btn"
-          aria-busy={catalogRefresh.state === 'refreshing'}
-          disabled={catalogRefresh.state === 'refreshing'}
-          onClick={() => {
-            void refreshCatalog()
-            loadStats()
-          }}
+          aria-busy={quotaRefresh.state === 'refreshing'}
+          disabled={quotaRefresh.state === 'refreshing'}
+          onClick={() => void runRefresh(true)}
         >
           {t('refresh')}
         </button>
       </div>
 
-      {catalogRefresh.state === 'error' && (
+      {quotaRefresh.state === 'error' && (
         <div className="catalog-status-bar warn" role="status" aria-live="polite">
           <span className="catalog-status-main">
             <Icon name="alert" size={13} />
             <span>
-              {host.catalog?.fetchedAt !== undefined && Number.isFinite(host.catalog.fetchedAt)
-                ? t('catalogRefreshErrorCached', {
-                    time: formatClockHHMM(host.catalog.fetchedAt)
+              {result?.ok && Number.isFinite(result.fetchedAt)
+                ? t('quotaRefreshErrorCached', {
+                    time: formatClockHHMM(result.fetchedAt)
                   })
-                : t('catalogRefreshErrorNoCache')}
+                : t('quotaRefreshErrorNoCache')}
             </span>
           </span>
-          <button
-            type="button"
-            className="btn sm quiet"
-            onClick={() => {
-              void refreshCatalog()
-              loadStats()
-            }}
-          >
+          <button type="button" className="btn sm quiet" onClick={() => void runRefresh(true)}>
             {t('retry')}
           </button>
         </div>

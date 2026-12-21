@@ -578,6 +578,8 @@ function Shell({ api, host }: { api: AgyApi; host: HostState }): React.JSX.Eleme
                           blockedReason={host.agent.loggedOut ? t('loggedOutBody') : undefined}
                           worktreeCleaned={worktreeCleaned}
                           usage={host.cli.usage}
+                          quotaRefreshState={host.quotaRefresh.state}
+                          onRefreshQuota={(force) => void host.refreshQuota(force)}
                           onOpenUsage={onOpenUsage}
                           canLoadSession={host.agent.info?.canLoadSession}
                           imagesAllowed={host.agent.info?.promptCapabilities.image ?? true}
@@ -598,9 +600,8 @@ function Shell({ api, host }: { api: AgyApi; host: HostState }): React.JSX.Eleme
                     worktreePrefs={host.settings.git.worktreeByRepo}
                     usage={host.cli.usage}
                     onOpenUsage={onOpenUsage}
-                    refreshState={host.catalogRefresh.state}
-                    catalogFetchedAt={host.catalog?.fetchedAt}
-                    onRefreshCatalog={() => void host.refreshCatalog()}
+                    quotaRefreshState={host.quotaRefresh.state}
+                    onRefreshQuota={() => void host.refreshQuota(true)}
                     commands={host.catalog?.commands ?? host.settings.lastCommands}
                     imagesAllowed={host.agent.info?.promptCapabilities.image ?? true}
                     pet={{

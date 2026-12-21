@@ -6,7 +6,11 @@ import {
   type AppSettings,
   type SettingsPatch
 } from '../../shared/app-settings'
-import type { AgyApi, RefreshCatalogResult } from '../../shared/ipc-contract'
+import type {
+  AccountQuotaRefreshState,
+  AgyApi,
+  RefreshCatalogResult
+} from '../../shared/ipc-contract'
 import type {
   AgentInfo,
   AgyUpgradeInfo,
@@ -16,6 +20,12 @@ import type {
 
 export type CatalogRefreshState = 'idle' | 'refreshing' | 'error'
 
+/** Retain cached quota only across transient errors; clear on account-level changes. */
+function keepCachedUsage(next: AgyCliResult, prev: AgyCliResult | undefined): boolean {
+  if (next.ok || !prev?.ok) return false
+  return next.reason !== 'logged-out' && next.reason !== 'no-account-quota'
+}
+
 export interface HostState {
   settings: AppSettings
   /** The settings file has been read (before that `settings` are the defaults). */
@@ -24,10 +34,14 @@ export interface HostState {
   agent: { info: AgentInfo | null; loggedOut: boolean }
   /** Shared live Runtime Catalog (options, tier, commands, fetchedAt). */
   catalog: RuntimeCatalog | null
-  /** Latest manual refresh state for the combined Runtime Catalog + /usage action. */
+  /** Latest manual refresh state for the Runtime Catalog probe. */
   catalogRefresh: { state: CatalogRefreshState }
-  /** Forces both a fresh ACP Runtime Catalog probe and a forced /usage refresh. */
+  /** Forces a fresh ACP Runtime Catalog probe (decoupled from Account Quota). */
   refreshCatalog(): Promise<RefreshCatalogResult>
+  /** Shared refresh state for Account Quota across Welcome, QuotaRing, and Settings › Usage. */
+  quotaRefresh: { state: AccountQuotaRefreshState }
+  /** Refreshes Account Quota via the fast hybrid path. */
+  refreshQuota(force?: boolean): Promise<AgyCliResult>
   /** Pending agy Core upgrade when active work prevented silent reload. */
   upgrade?: AgyUpgradeInfo | null
   /** One-time notice for a previously unseen strictly newer agy Core version. */
@@ -74,12 +88,15 @@ export function useHost(api: AgyApi): HostState {
   const [catalogRefresh, setCatalogRefresh] = useState<HostState['catalogRefresh']>({
     state: 'idle'
   })
+  const [quotaRefresh, setQuotaRefresh] = useState<HostState['quotaRefresh']>({ state: 'idle' })
   const [upgrade, setUpgrade] = useState<AgyUpgradeInfo | null>(null)
   const [versionNotice, setVersionNotice] = useState<AgyVersionNotice | null>(null)
   const [cli, setCli] = useState<HostState['cli']>({})
   const [login, setLogin] = useState<HostState['login']>(null)
   const refreshSeq = useRef(0)
   const catalogSeq = useRef(0)
+  const quotaRefreshSeq = useRef(0)
+  const usageSeq = useRef(0)
   const mounted = useRef(true)
   useEffect(() => {
     mounted.current = true
@@ -104,9 +121,12 @@ export function useHost(api: AgyApi): HostState {
       } else if (e.type === 'version-notice') {
         sawNotice = true
         setVersionNotice(e.notice)
+      } else if (e.type === 'quota-refresh') {
+        setQuotaRefresh({ state: e.state })
       } else if (e.type === 'cli') {
+        if (e.result.command === 'usage') usageSeq.current++
         setCli((prev) =>
-          e.result.command === 'usage' && !e.result.ok && prev.usage?.ok
+          e.result.command === 'usage' && keepCachedUsage(e.result, prev.usage)
             ? prev
             : { ...prev, [e.result.command]: e.result }
         )
@@ -167,7 +187,10 @@ export function useHost(api: AgyApi): HostState {
   const refreshCli = useCallback(
     async (cmd: AgyCliCommand, force = false) => {
       const r = await api.agyCli(cmd, force)
-      setCli((prev) => (cmd === 'usage' && !r.ok && prev.usage?.ok ? prev : { ...prev, [cmd]: r }))
+      if (cmd === 'usage') usageSeq.current++
+      setCli((prev) =>
+        cmd === 'usage' && keepCachedUsage(r, prev.usage) ? prev : { ...prev, [cmd]: r }
+      )
     },
     [api]
   )
@@ -179,7 +202,6 @@ export function useHost(api: AgyApi): HostState {
       const res = await api.refreshRuntimeCatalog()
       if (mounted.current && seq === refreshSeq.current) {
         if (res.catalog && catalogSeq.current === startCatalogSeq) setCatalog(res.catalog)
-        setCli((prev) => (!res.usage.ok && prev.usage?.ok ? prev : { ...prev, usage: res.usage }))
         setCatalogRefresh({ state: res.ok ? 'idle' : 'error' })
       }
       return res
@@ -195,6 +217,34 @@ export function useHost(api: AgyApi): HostState {
       return { catalog: null, usage, ok: false }
     }
   }, [api])
+  const refreshQuota = useCallback(
+    async (force = true): Promise<AgyCliResult> => {
+      const seq = ++quotaRefreshSeq.current
+      const startUsageSeq = usageSeq.current
+      setQuotaRefresh({ state: 'refreshing' })
+      try {
+        const res = await api.refreshAccountQuota(force)
+        if (mounted.current && seq === quotaRefreshSeq.current) {
+          if (usageSeq.current === startUsageSeq) {
+            setCli((prev) => (keepCachedUsage(res, prev.usage) ? prev : { ...prev, usage: res }))
+          }
+          setQuotaRefresh({ state: res.ok ? 'idle' : 'error' })
+        }
+        return res
+      } catch (e) {
+        const res: AgyCliResult = {
+          ok: false,
+          command: 'usage',
+          reason: 'failed',
+          text: e instanceof Error ? e.message : String(e),
+          fetchedAt: Date.now()
+        }
+        if (mounted.current && seq === quotaRefreshSeq.current) setQuotaRefresh({ state: 'error' })
+        return res
+      }
+    },
+    [api]
+  )
   const acknowledgeVersion = useCallback(
     async (version: string) => {
       await api.acknowledgeAgyVersion(version)
@@ -210,6 +260,8 @@ export function useHost(api: AgyApi): HostState {
     catalog,
     catalogRefresh,
     refreshCatalog,
+    quotaRefresh,
+    refreshQuota,
     upgrade,
     versionNotice,
     acknowledgeVersion,

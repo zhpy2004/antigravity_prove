@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import type { AgyApi } from '../../../shared/ipc-contract'
+import type { AccountQuotaRefreshState, AgyApi } from '../../../shared/ipc-contract'
 import { folderName } from '../../../shared/paths'
 import type { QueuedPrompt, SessionView } from '../../../shared/types'
 import { Icon } from './Icon'
@@ -68,6 +68,8 @@ export function Composer({
   blockedReason,
   worktreeCleaned = false,
   usage,
+  quotaRefreshState,
+  onRefreshQuota,
   imagesAllowed = true,
   canLoadSession = true,
   onOpenUsage,
@@ -83,6 +85,8 @@ export function Composer({
   worktreeCleaned?: boolean
   /** Latest agy /usage result, for the quota figure and the 0% banner. */
   usage?: AgyCliResult
+  quotaRefreshState?: AccountQuotaRefreshState
+  onRefreshQuota?: (force?: boolean) => void
   /** agy's promptCapabilities.image: false refuses pasted / dropped images. */
   imagesAllowed?: boolean
   canLoadSession?: boolean
@@ -708,6 +712,8 @@ export function Composer({
           modelName={modelName}
           fallback={view.tierName}
           onOpenUsage={onOpenUsage}
+          quotaRefreshState={quotaRefreshState}
+          onRefreshQuota={onRefreshQuota}
         />
         {showStop ? (
           <button
