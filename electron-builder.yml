@@ -18,6 +18,9 @@ asarUnpack:
 win:
   executableName: antigravity-desktop
 nsis:
+  # A wizard that lets people choose the folder, instead of installing at once.
+  oneClick: false
+  allowToChangeInstallationDirectory: true
   artifactName: ${name}-${version}-setup.${ext}
   shortcutName: ${productName}
   uninstallDisplayName: ${productName}

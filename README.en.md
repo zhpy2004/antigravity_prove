@@ -10,14 +10,51 @@ A Windows desktop client for the official `agy` command-line tool (Google Antigr
 
 ## Features
 
-- **Chat**: streaming replies with three views: normal, thinking and verbose. You can keep sending messages while a turn is running; they are queued.
-- **Approvals**: when agy asks for permission, you see what it wants to do, then allow or reject it. What it asks about depends on the [permission mode](#permission-modes).
-- **Code changes**: view diffs, choose the branch to compare with, and isolate a session in a Git worktree.
-- **Workspace tools**: terminal, web preview, file and document preview, plan, background tasks, parallel agents and scheduled tasks, in tabs on the right.
-- **Extensions**: manage skills, MCP servers and agy plugins in Settings.
-- **Usage**: see your quota, the share of each model and daily usage.
-- **Four themes**: Starry night, Dawn, Minimal dark and Minimal light. They can follow the system's light or dark mode.
-- The interface is available in Chinese and English, and the app can keep running in the system tray.
+**Chat**
+
+- Streaming replies with three views: normal, thinking and verbose.
+- Type `@` to mention project files and `/` to use commands and skills, or drag in images and files.
+- Keep sending messages while a turn is running. They are queued, and you can edit, reorder or send them at once.
+- `agy` can ask you questions on a card, with single choice, multiple choice or your own answer.
+- Select some text to reply to it. In long conversations, jump between turns and add bookmarks.
+- Switch the model, thinking level and [permission mode](#permission-modes), and see how much context is used.
+
+**Approvals**
+
+- When `agy` asks for permission, you see what it wants to do, then allow or reject it. What it asks about depends on the permission mode.
+
+**Sessions**
+
+- Sessions are grouped by project. Search, rename, pin, favorite, tag, group and archive them.
+- A new session can have its own Git worktree and branch, so it does not touch the code you are working on.
+
+**Code changes**
+
+- View all changes, uncommitted changes or a single commit. Choose the branch to compare with, and a unified or split view.
+- Comment on lines in the diff and send the comments to `agy` with your next message.
+- Ask `agy` to commit or create a pull request, and see pull request and CI status.
+
+**Tools on the right**
+
+- **Terminal**: PowerShell, CMD and Git Bash. It keeps running when you hide it.
+- **Web preview**: start your project's dev server, read the console, pick elements, or mark up a screenshot for `agy`.
+- **Files and documents**: preview code, Markdown, images, PDF and Office documents, and edit text files.
+- **Plan and background tasks**: follow progress, read logs, and stop or retry tasks.
+- **Parallel work**: run several sub-sessions in the same project at once.
+- **Scheduled tasks**: run work at set times while the app is open.
+- **Code review**: check the current changes and list the problems found.
+
+**Extensions**
+
+- **Skills**: search, create, import, edit and disable them.
+- **MCP servers**: use local programs or remote HTTP servers, sign in to remote servers with OAuth, and turn each one on or off per session.
+- **agy plugins**: install, enable, disable and uninstall them.
+
+**Usage and appearance**
+
+- See your quota, reset times, the share of each model, daily usage and an activity heatmap.
+- Four themes: Starry night, Dawn, Minimal dark and Minimal light. They can follow the system's light or dark mode.
+- Chinese and English interface, system notifications, a system tray icon, and a small pet that shows what is going on.
 
 ![The four themes](docs/images/themes.en.webp)
 
@@ -50,7 +87,8 @@ Optional:
    ```
 
 3. Download `antigravity-desktop-x.y.z-setup.exe` from [Releases](https://github.com/zhpy2004/antigravity_prove/releases) and run it. The installer is not code-signed, so Windows may say "Windows protected your PC". Compare the SHA-256 with the one on the release page first. If they match, choose **More info → Run anyway**.
-4. Open the app, sign in when asked, choose a project folder and start chatting.
+4. Follow the setup wizard: choose whether to install for yourself or for all users, then choose the location. The default is usually fine. The app gets its own `antigravity-desktop` folder. Uninstalling deletes that whole folder, so do not keep your own files in it.
+5. Open the app, sign in when asked, choose a project folder and start chatting.
 
 Sending messages uses your account's agy quota. The app does not update itself: download and install new versions from Releases. Your settings are kept.
 
