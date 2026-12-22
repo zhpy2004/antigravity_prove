@@ -1,7 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { SessionView } from '../../../shared/types'
+import type { ConfigOption, SessionView } from '../../../shared/types'
 import type { DevSnapshot } from '../../../shared/dev-workspace'
-import type { WorkAction, WorkState } from '../../../shared/work'
+import {
+  WORK_MODEL_UNAVAILABLE,
+  parseUnavailableModelError,
+  type WorkAction,
+  type WorkState
+} from '../../../shared/work'
 import type { Dock, Pane } from './dev-dock'
 import type { useWorkspace } from './use-workspace'
 import { ServerLog } from './DevPanels'
@@ -10,6 +15,7 @@ import { SchedulesPanel } from './SchedulesPanel'
 interface Props {
   dock: Dock
   view: SessionView
+  catalogOptions?: ConfigOption[]
   kind: Pane
   dev: DevSnapshot
   act: ReturnType<typeof useWorkspace>['act']
@@ -48,7 +54,21 @@ export function WorkPanel(props: Props): React.JSX.Element {
         if (seq.current === token) set(result)
         return result
       } catch (e) {
+        const unavailableModel = parseUnavailableModelError(e)
+        if (unavailableModel) {
+          if (seq.current === token)
+            fail(
+              zh
+                ? `指定模型 ${unavailableModel} 已不可用（可能已下线或更名），未消耗配额。请重新选择可用模型后再运行。`
+                : `Configured model ${unavailableModel} is unavailable (retired or renamed). Zero quota spent. Reselect a valid model before running.`
+            )
+          return undefined
+        }
         const errors: Record<string, string[]> = {
+          [WORK_MODEL_UNAVAILABLE]: [
+            '指定模型已不可用，请重新选择可用模型后再运行。',
+            'Configured model is unavailable. Reselect a valid model before running.'
+          ],
           REVIEW_NO_DIFF: ['没有可审查的文本变更', 'No text changes to review'],
           REVIEW_RUNNING: ['审查进行中', 'Review in progress'],
           SCHEDULE_DATE: ['请选择未来的时间', 'Choose a future time'],
@@ -241,6 +261,7 @@ export function WorkPanel(props: Props): React.JSX.Element {
         <SchedulesPanel
           dock={d}
           view={view}
+          catalogOptions={props.catalogOptions}
           state={state}
           run={run}
           busy={busy}

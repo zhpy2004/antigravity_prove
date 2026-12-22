@@ -4,6 +4,7 @@ import { folderName } from '../../../shared/paths'
 import type { QueuedPrompt, SessionView } from '../../../shared/types'
 import { Icon } from './Icon'
 import { PillMenu } from './PillMenu'
+import { MoreOptionsMenu } from './MoreOptionsMenu'
 import { useFullAccessGuard, withDanger } from './use-full-access-guard'
 import { Pet } from './Pet'
 import type { PetCoat } from '../pet'
@@ -46,7 +47,8 @@ import {
 import { withReplies } from '../../../shared/reply-blocks'
 import { ReplyBox, type Anchor } from './ReplyBox'
 
-type OpenMenu = null | { which: 'mode' } | { which: 'model'; focus: 'model' | 'thought' }
+type OpenMenu =
+  null | { which: 'mode' } | { which: 'model'; focus: 'model' | 'thought' } | { which: 'more' }
 
 /** Grow the textarea with its content, up to the CSS max-height. */
 function useAutosize(ref: React.RefObject<HTMLTextAreaElement | null>, value: string): void {
@@ -684,6 +686,13 @@ export function Composer({
           <span className="label">{nameOf(model) ?? t('model')}</span>
           {thought && <span className="sub">{nameOf(thought)}</span>}
         </PillMenu>
+        <MoreOptionsMenu
+          options={view.configOptions}
+          valueOf={(o) => o.currentValue}
+          open={menu?.which === 'more'}
+          onOpenChange={(o) => setMenu(o ? { which: 'more' } : null)}
+          onPick={(id, value) => void api.setConfig(sessionId, id, value)}
+        />
         <button
           type="button"
           className="icon-button attach-button"

@@ -75,3 +75,30 @@ test('about: app version, agy version and path, and agy changelog on request', a
   await userEvent.click(screen.getByRole('button', { name: 'Show agy changelog' }))
   expect(await screen.findByText(/second line/)).toBeInTheDocument()
 })
+
+test('about refreshes appInfo when host.agent.info changes after reload', async () => {
+  const api = fakeApi()
+  api.appInfo
+    .mockResolvedValueOnce({ appVersion: '1.6.0', agyPath: 'C:\\old\\agy.exe' })
+    .mockResolvedValueOnce({ appVersion: '1.6.0', agyPath: 'C:\\new\\agy.exe' })
+  const firstHost = hostWith({})
+  const { rerender } = render(<AboutSection api={api} host={firstHost} />)
+  expect(await screen.findByText('C:\\old\\agy.exe')).toBeInTheDocument()
+  expect(screen.getByText('1.5.9')).toBeInTheDocument()
+  expect(screen.queryAllByRole('textbox')).toEqual([])
+
+  const reloadedHost: HostState = {
+    ...firstHost,
+    agent: {
+      ...firstHost.agent,
+      info: {
+        ...firstHost.agent.info!,
+        version: '1.6.1'
+      }
+    }
+  }
+  rerender(<AboutSection api={api} host={reloadedHost} />)
+  expect(await screen.findByText('C:\\new\\agy.exe')).toBeInTheDocument()
+  expect(screen.getByText('1.6.1')).toBeInTheDocument()
+  expect(api.appInfo).toHaveBeenCalledTimes(2)
+})

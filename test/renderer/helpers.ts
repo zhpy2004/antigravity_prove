@@ -60,6 +60,15 @@ export function fakeApi(): AgyApi & { [K in keyof AgyApi]: ReturnType<typeof vi.
     openExternal: vi.fn(async () => {}),
     authSelected: vi.fn(async () => null),
     appInfo: vi.fn(async () => ({ appVersion: '0.1.0', agyPath: 'C:\\agy.exe' })),
+    runtimeCatalog: vi.fn(async () => null),
+    refreshRuntimeCatalog: vi.fn(async () => ({
+      catalog: null,
+      usage: { ok: false, command: 'usage', reason: 'failed', text: '', fetchedAt: 0 },
+      ok: false
+    })),
+    setCatalogSurface: vi.fn(async () => {}),
+    agyUpgradeState: vi.fn(async () => ({ upgrade: null, versionNotice: null })),
+    acknowledgeAgyVersion: vi.fn(async () => {}),
     saveAttachment: vi.fn(async (name: string, mimeType: string) => ({
       kind: mimeType.startsWith('image/') ? 'image' : 'file',
       path: `C:\\att\\${name}`,

@@ -55,10 +55,11 @@ test('six sections; clicking one selects it', async () => {
 })
 
 test('general preferences save through updateSettings', async () => {
-  localStorage.setItem('agy.configOptions', JSON.stringify(OPTIONS))
   const api = fakeApi()
+  api.runtimeCatalog.mockResolvedValue({ configOptions: OPTIONS, fetchedAt: 1 })
   render(<App api={api} />)
   await userEvent.click(screen.getByRole('button', { name: 'Settings' }))
+  expect(api.setCatalogSurface).toHaveBeenCalledWith('settings')
   await userEvent.click(screen.getByRole('switch', { name: 'Match system light and dark' }))
   expect(api.updateSettings).toHaveBeenCalledWith({ theme: 'dark' })
   await userEvent.selectOptions(
@@ -66,7 +67,10 @@ test('general preferences save through updateSettings', async () => {
     'verbose'
   )
   expect(api.updateSettings).toHaveBeenCalledWith({ defaultView: 'verbose' })
-  await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Model' }), 'gemini-3.8-flash')
+  await userEvent.selectOptions(
+    await screen.findByRole('combobox', { name: 'Model' }),
+    'gemini-3.8-flash'
+  )
   expect(api.updateSettings).toHaveBeenCalledWith({ newSession: { model: 'gemini-3.8-flash' } })
   await userEvent.click(screen.getByRole('switch', { name: 'Agent asks a question' }))
   expect(api.updateSettings).toHaveBeenCalledWith({
@@ -78,8 +82,9 @@ test('general preferences save through updateSettings', async () => {
 })
 
 test('on/off preferences are toggle switches, label first', async () => {
-  localStorage.setItem('agy.configOptions', JSON.stringify(OPTIONS))
-  render(<App api={fakeApi()} />)
+  const api = fakeApi()
+  api.runtimeCatalog.mockResolvedValue({ configOptions: OPTIONS, fetchedAt: 1 })
+  render(<App api={api} />)
   await userEvent.click(screen.getByRole('button', { name: 'Settings' }))
   expect(screen.queryAllByRole('checkbox')).toEqual([])
   const switches = screen.getAllByRole('switch')
@@ -92,10 +97,117 @@ test('on/off preferences are toggle switches, label first', async () => {
 })
 
 test('without a known option list the new-session pickers explain why', async () => {
+  localStorage.setItem('agy.configOptions', JSON.stringify(OPTIONS))
   render(<App api={fakeApi()} />)
   await userEvent.click(screen.getByRole('button', { name: 'Settings' }))
   expect(screen.getByText('Open any session to load the model list')).toBeInTheDocument()
   expect(screen.queryByRole('combobox', { name: 'Model' })).toBeNull()
+})
+
+test('a retired saved model falls back to the live currentValue in General Settings', async () => {
+  const api = fakeApi()
+  await api.updateSettings({ newSession: { model: 'retired-model' } })
+  const catalogWithSecondDefault = OPTIONS.map((o: { id: string; options: { value: string }[] }) =>
+    o.id === 'model' ? { ...o, currentValue: o.options[1].value } : o
+  )
+  api.runtimeCatalog.mockResolvedValue({ configOptions: catalogWithSecondDefault, fetchedAt: 1 })
+  render(<App api={api} />)
+  await userEvent.click(screen.getByRole('button', { name: 'Settings' }))
+  const modelSelect = await screen.findByRole('combobox', { name: 'Model' })
+  const liveDefault = catalogWithSecondDefault.find(
+    (o: { id: string }) => o.id === 'model'
+  ).currentValue
+  expect(modelSelect).toHaveValue(liveDefault)
+})
+
+test('General Settings renders unknown selectable configOptions rows, unlocalized values, and persists selections into newSession', async () => {
+  const api = fakeApi()
+  const catalogOptions = [
+    ...OPTIONS.map((o: { id: string; options: { value: string; name: string }[] }) =>
+      o.id === 'thought_level'
+        ? {
+            ...o,
+            options: [{ value: 'none', name: 'none' }, ...o.options, { value: 'max', name: 'max' }]
+          }
+        : o
+    ),
+    {
+      id: 'speed',
+      name: 'speed',
+      currentValue: 'standard',
+      options: [
+        { value: 'standard', name: 'standard' },
+        { value: 'fast', name: 'fast' }
+      ]
+    },
+    {
+      id: 'reasoning_budget',
+      name: '',
+      currentValue: 'auto',
+      options: [
+        { value: 'auto', name: 'auto' },
+        { value: '16k', name: '16k' }
+      ]
+    },
+    {
+      id: 'empty_dim',
+      name: 'empty_dim',
+      currentValue: '',
+      options: []
+    }
+  ]
+  api.runtimeCatalog.mockResolvedValue({ configOptions: catalogOptions, fetchedAt: 1 })
+  render(<App api={api} />)
+  await userEvent.click(screen.getByRole('button', { name: 'Settings' }))
+
+  const thoughtSelect = await screen.findByRole('combobox', { name: 'Thinking' })
+  await userEvent.selectOptions(thoughtSelect, 'max')
+  expect(api.updateSettings).toHaveBeenCalledWith({ newSession: { thought_level: 'max' } })
+
+  // Unknown dimensions render with raw name (falling back to id when name is empty).
+  const speedSelect = screen.getByRole('combobox', { name: 'speed' })
+  expect(speedSelect).toHaveValue('standard')
+  await userEvent.selectOptions(speedSelect, 'fast')
+  expect(api.updateSettings).toHaveBeenCalledWith({ newSession: { speed: 'fast' } })
+
+  const budgetSelect = screen.getByRole('combobox', { name: 'reasoning_budget' })
+  expect(budgetSelect).toHaveValue('auto')
+  await userEvent.selectOptions(budgetSelect, '16k')
+  expect(api.updateSettings).toHaveBeenCalledWith({ newSession: { reasoning_budget: '16k' } })
+
+  expect(screen.queryByRole('combobox', { name: 'empty_dim' })).toBeNull()
+})
+
+test('manual refresh in General Settings and Usage section triggers combined refreshRuntimeCatalog and updates catalog', async () => {
+  const api = fakeApi()
+  api.runtimeCatalog.mockResolvedValue({ configOptions: OPTIONS, fetchedAt: 1000 })
+  const withSpeed = [
+    ...OPTIONS,
+    {
+      id: 'speed',
+      name: 'speed',
+      currentValue: 'standard',
+      options: [
+        { value: 'standard', name: 'standard' },
+        { value: 'fast', name: 'fast' }
+      ]
+    }
+  ]
+  api.refreshRuntimeCatalog.mockResolvedValue({
+    ok: true,
+    catalog: { configOptions: withSpeed, fetchedAt: 2000 },
+    usage: { ok: true, command: 'usage', data: { groups: [] }, text: '', fetchedAt: 2000 }
+  })
+  render(<App api={api} />)
+  await userEvent.click(screen.getByRole('button', { name: 'Settings' }))
+  await screen.findByRole('combobox', { name: 'Model' })
+  await userEvent.click(screen.getByRole('button', { name: 'Refresh catalog & quota' }))
+  expect(api.refreshRuntimeCatalog).toHaveBeenCalledTimes(1)
+  expect(await screen.findByRole('combobox', { name: 'speed' })).toBeInTheDocument()
+
+  await userEvent.click(screen.getByRole('tab', { name: 'Usage' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Refresh' }))
+  expect(api.refreshRuntimeCatalog).toHaveBeenCalledTimes(2)
 })
 
 test('clicking a system notification brings its session to front', async () => {

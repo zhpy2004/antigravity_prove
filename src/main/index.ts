@@ -16,6 +16,7 @@ import {
   Menu,
   nativeImage,
   nativeTheme,
+  powerMonitor,
   safeStorage,
   systemPreferences,
   Notification,
@@ -24,7 +25,8 @@ import {
 import { join } from 'path'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import icon from '../../resources/icon.png?asset'
-import { locateAgy, MIN_AGY_VERSION, defaultAgyPath } from './agy/locate'
+import { locateAgy, MIN_AGY_VERSION, candidateAgyPaths } from './agy/locate'
+import { AgyUpgradeWatcher } from './agy/upgrade-watcher'
 import { windowColors, type WindowColors } from './window-colors'
 import { AcpClient } from './agy/acp-client'
 import { HostBridgeServer } from './bridge/bridge-server'
@@ -75,6 +77,8 @@ let tray: Tray | null = null
 let quitting = false
 let trayHintShown = false
 let agyPath: string | null = null
+let agyCli: AgyCli | null = null
+let upgradeWatcher: AgyUpgradeWatcher | null = null
 let acp: AcpClient | null = null
 let manager: SessionManager | null = null
 let mcpRuntime: McpRuntime | null = null
@@ -293,6 +297,7 @@ async function startAgent(): Promise<void> {
     },
     usageLog: usageLog ?? undefined,
     onTier: (tier) => host?.recordTier(tier),
+    onCatalog: (update) => host?.recordCatalog(update),
     catalog: {
       // Directory listing only (ids from file names); conversation contents are never read.
       list: (raw) =>
@@ -332,6 +337,7 @@ function restartAgent(): Promise<void> {
 }
 
 async function doRestart(): Promise<void> {
+  const found = await locateAgy()
   const old = acp
   const oldManager = manager
   work?.interrupt()
@@ -340,11 +346,18 @@ async function doRestart(): Promise<void> {
   oldManager?.removeAllListeners('event')
   oldManager?.dispose() // unregisters its agyhost sessions from the bridge
   old?.dispose()
+  agyPath = found.path
+  agyCli?.setAgyPath(found.path)
+  agyCli?.clearCache()
+  extensions?.setAgyPath(found.path)
   await startAgent()
+  await upgradeWatcher?.recordActive(found)
+  host?.recordActiveAgyVersion(found.version)
+  void host?.probeCatalog()
 }
 
 async function boot(settings: AppSettingsStore): Promise<void> {
-  const found = await locateAgy() // never PATH; throws with path + versions
+  const found = await locateAgy() // AGY_PATH override or semver-gated scan; throws with paths + versions
   agyPath = found.path
   agyHome = join(app.getPath('userData'), 'agy-home')
   mkdirSync(agyHome, { recursive: true })
@@ -358,6 +371,7 @@ async function boot(settings: AppSettingsStore): Promise<void> {
   }
   const usageSnapshots = new UsageSnapshots(join(app.getPath('userData'), 'usage-snapshots.jsonl'))
   const cli = new AgyCli({ agyPath: found.path, cwd: agyHome })
+  agyCli = cli
   host = new HostServices({
     settings,
     cli,
@@ -372,11 +386,15 @@ async function boot(settings: AppSettingsStore): Promise<void> {
     usageLog,
     usageSnapshots,
     acp: () => acp,
+    probeCwd: agyHome,
     openExternal: (url) => shell.openExternal(url),
     authSettingsFile: join(app.getPath('home'), '.gemini', 'settings.json'),
-    appInfo: { appVersion: app.getVersion(), agyPath: found.path },
+    appInfo: () => ({ appVersion: app.getVersion(), agyPath: agyPath ?? '' }),
     attachmentsDir: join(app.getPath('userData'), 'attachments'),
-    openLoginWindow: () => openLoginWindow({ agyPath: found.path, cwd: agyHome }),
+    openLoginWindow: () => {
+      if (!agyPath) throw new Error('agy is not initialized')
+      return openLoginWindow({ agyPath, cwd: agyHome })
+    },
     restartAgent: () => restartAgent(),
     focusApp: () => {
       if (!mainWindow || mainWindow.isDestroyed()) return
@@ -385,6 +403,14 @@ async function boot(settings: AppSettingsStore): Promise<void> {
       mainWindow.focus()
     }
   })
+  upgradeWatcher = new AgyUpgradeWatcher({
+    isIdle: () => (manager ? manager.isIdle() : true) && !work?.hasActiveRuns(),
+    isRestarting: () => restarting !== null,
+    reload: () => restartAgent(),
+    onUpgrade: (upgrade) => host?.setUpgradeAvailable(upgrade)
+  })
+  await upgradeWatcher.recordActive(found)
+  host.recordActiveAgyVersion(found.version)
   extensions = new Extensions({
     agy: found.path,
     home: app.getPath('home'),
@@ -543,7 +569,7 @@ async function boot(settings: AppSettingsStore): Promise<void> {
     work = new WorkService(
       {
         home: app.getPath('home'),
-        cli: found.path,
+        cli: () => agyPath ?? undefined,
         restore: async (id) => {
           if (!archive) throw Error('WORK_SESSION')
           await archive.unarchiveSession(id)
@@ -587,9 +613,10 @@ async function boot(settings: AppSettingsStore): Promise<void> {
     console.warn('Could not load local schedules')
   }
   worktrees.start()
-  // Quota and credits for the composer and the usage page; ~8 s each, never blocks startup.
+  // Quota, credits and initial Runtime Catalog probe; never blocks startup.
   void host.agyCli('usage')
   void host.agyCli('credits')
+  void host.probeCatalog()
 }
 
 function errorPage(message: string): string {
@@ -597,11 +624,18 @@ function errorPage(message: string): string {
     s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!)
   // Shown before the renderer (and its language switch) exists: follow the system language.
   const zh = app.getLocale().toLowerCase().startsWith('zh')
-  const path = `<code>${esc(defaultAgyPath())}</code>`
+  const override = process.env.AGY_PATH?.trim()
+  const checked = candidateAgyPaths()
+    .map((p) => `<code>${esc(p)}</code>`)
+    .join(zh ? '、' : ', ')
   const heading = zh ? '无法启动 agy' : 'Cannot start agy'
-  const expected = zh
-    ? `需要：${path}，版本 &ge; ${MIN_AGY_VERSION}。不会在 PATH 里查找。`
-    : `Expected: ${path}, version &ge; ${MIN_AGY_VERSION}. PATH is not searched.`
+  const expected = override
+    ? zh
+      ? `已设置 AGY_PATH：<code>${esc(override)}</code>，需要版本 &ge; ${MIN_AGY_VERSION}（未回退到其他路径）。`
+      : `AGY_PATH is set to <code>${esc(override)}</code>, requiring version &ge; ${MIN_AGY_VERSION} (no fallback to other paths).`
+    : zh
+      ? `已检查位置：${checked || '（无）'}，需要版本 &ge; ${MIN_AGY_VERSION}（可设置环境变量 AGY_PATH 指定其他路径）。`
+      : `Checked: ${checked || '(none)'}, requiring version &ge; ${MIN_AGY_VERSION} (or set AGY_PATH to override).`
   return `<!doctype html><meta charset="utf-8"><title>Antigravity Desktop</title>
 <body style="font:14px system-ui,'Microsoft YaHei UI';padding:32px;background:#1e1e1e;color:#ddd">
 <h2>${heading}</h2><p>${esc(message)}</p>
@@ -853,7 +887,12 @@ async function dispatch(method: string, args: unknown[]): Promise<unknown> {
     const sessions = await manager.listSessions()
     return sessions.map((s) => ({ ...s, labels: work?.labels.get(s.sessionId) }))
   }
-  if (method === 'newSession') args = [args[0], sanitizeFeatures(args[1])]
+  if (method === 'newSession') {
+    await upgradeWatcher?.check().catch(() => {})
+    await agentReady
+    if (!manager) throw new Error('Agent is not running')
+    args = [args[0], sanitizeFeatures(args[1])]
+  }
   const m = manager as unknown as Record<string, (...a: unknown[]) => unknown>
   if (method === 'loadSession' && typeof args[0] === 'string')
     worktrees?.assertNotRemoving(args[0], typeof args[1] === 'string' ? args[1] : undefined)
@@ -943,6 +982,13 @@ function applyTheme(theme: AppSettings['theme']): void {
   nativeTheme.themeSource = theme
 }
 
+function onForeground(): void {
+  void (async () => {
+    await upgradeWatcher?.check().catch(() => {})
+    await host?.onForeground()
+  })()
+}
+
 function createWindow(): void {
   painted = { look: savedLook(), symbol: currentColors().symbol }
   mainWindow = new BrowserWindow({
@@ -969,7 +1015,10 @@ function createWindow(): void {
   })
 
   mainWindow.on('ready-to-show', () => mainWindow?.show())
-  mainWindow.on('focus', () => pluginHost?.windowFocus(true))
+  mainWindow.on('focus', () => {
+    pluginHost?.windowFocus(true)
+    onForeground()
+  })
   mainWindow.on('blur', () => pluginHost?.windowFocus(false))
   // Closing hides the window to the tray (sessions keep running); quitting really closes it.
   mainWindow.on('close', (e) => {
@@ -1089,6 +1138,7 @@ app.whenReady().then(async () => {
   const settings = new AppSettingsStore(join(app.getPath('userData'), 'app-settings.json'))
   appSettings = settings
   nativeTheme.themeSource = settings.get().theme
+  powerMonitor.on('resume', onForeground)
   createWindow()
   agentReady = boot(settings)
   try {

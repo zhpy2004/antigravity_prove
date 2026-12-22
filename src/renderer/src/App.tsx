@@ -1,7 +1,7 @@
-import { useCallback, useContext, useEffect, useState } from 'react'
+import { useCallback, useContext, useEffect, useRef, useState } from 'react'
 import { UxStudyContext } from './ux-study-context'
 import { CommandMenu } from './components/CommandMenu'
-import type { AgyApi } from '../../shared/ipc-contract'
+import type { AgyApi, CatalogSurface } from '../../shared/ipc-contract'
 import { FULL_ACCESS } from '../../shared/full-access'
 import { folderName } from '../../shared/paths'
 import type { ConfigOption, SessionSummary } from '../../shared/types'
@@ -19,6 +19,8 @@ import { closeDraft } from './components/editor-drafts'
 import { useDevDock } from './components/dev-dock'
 import { TitleBar } from './components/TitleBar'
 import { Welcome } from './components/Welcome'
+import { ChangelogDialog } from './components/ChangelogDialog'
+import { Icon } from './components/Icon'
 import { nextViewMode, useSessions, type ViewMode } from './store'
 import { useI18n } from './i18n'
 import { I18nProvider } from './I18nProvider'
@@ -84,6 +86,12 @@ function Shell({ api, host }: { api: AgyApi; host: HostState }): React.JSX.Eleme
   const [section, setSection] = useState<SettingsSection>('general')
   // The banner's "Log in" asks the account page for the login step, once per click.
   const [loginAsk, setLoginAsk] = useState({ asked: 0, shown: 0 })
+  const [reloadingAgy, setReloadingAgy] = useState(false)
+  const [changelogModal, setChangelogModal] = useState<{
+    version: string
+    trigger: HTMLElement | null
+  } | null>(null)
+  const mainRef = useRef<HTMLElement>(null)
   const inSettings = page === 'settings'
   // Start in the preferred transcript view once the settings file has been read.
   const { loaded, settings } = host
@@ -127,18 +135,8 @@ function Shell({ api, host }: { api: AgyApi; host: HostState }): React.JSX.Eleme
   const [listVersion, setListVersion] = useState(0)
   // The sidebar's session list: the rail reads the active session's worktree annotation from it.
   const [rows, setRows] = useState<SessionSummary[]>([])
-  // Mode/model option lists for the welcome screen: from any open session, else the last cached.
-  const [cachedOptions] = useState<ConfigOption[]>(() => {
-    try {
-      const v = JSON.parse(localStorage.getItem('agy.configOptions') ?? '[]')
-      return Array.isArray(v) ? (asNewSessionDefaults(v) ?? []) : []
-    } catch {
-      return []
-    }
-  })
-  const liveOptions = asNewSessionDefaults(
-    Object.values(s.views).find((v) => v.configOptions.length)?.configOptions
-  )
+  // Mode/model option lists come from the host-managed Runtime Catalog (never stale localStorage).
+  const catalogOptions = asNewSessionDefaults(host.catalog?.configOptions) ?? []
   // The newest slash-command list any open session received, kept for the welcome screen.
   const liveCommands = Object.values(s.views).find((v) => v.commands.length)?.commands
   const { updateSettings: saveSettings, settings: hostSettings } = host
@@ -147,15 +145,11 @@ function Shell({ api, host }: { api: AgyApi; host: HostState }): React.JSX.Eleme
     if (JSON.stringify(liveCommands) === JSON.stringify(hostSettings.lastCommands ?? [])) return
     void saveSettings({ lastCommands: liveCommands })
   }, [liveCommands, hostSettings.lastCommands, saveSettings])
-  useEffect(() => {
-    if (!liveOptions) return
-    try {
-      localStorage.setItem('agy.configOptions', JSON.stringify(liveOptions))
-    } catch {
-      /* ignore */
-    }
-  }, [liveOptions])
   const view = s.activeId ? s.views[s.activeId] : undefined
+  const surface: CatalogSurface = inSettings ? 'settings' : view ? 'session' : 'welcome'
+  useEffect(() => {
+    void api.setCatalogSurface(surface).catch(() => {})
+  }, [api, surface])
   const activeRow = view ? rows.find((r) => r.sessionId === view.sessionId) : undefined
   const worktreeCleaned =
     !!view && (view.worktreeGone === true || activeRow?.worktree === 'removed')
@@ -399,21 +393,95 @@ function Shell({ api, host }: { api: AgyApi; host: HostState }): React.JSX.Eleme
               refreshKey={`${listVersion}:${runningIds}:${host.agent.loggedOut}:${host.login}`}
             />
           )}
-          <main className="main">
-            {host.agent.loggedOut && (
-              <div className="banner" role="alert" aria-label={t('loggedOutTitle')}>
-                <span>{t('loggedOutBody')}</span>
-                <button
-                  type="button"
-                  className="btn primary"
-                  onClick={() => {
-                    setSection('account')
-                    setPage('settings')
-                    setLoginAsk((a) => ({ ...a, asked: a.asked + 1 }))
-                  }}
-                >
-                  {t('logIn')}
-                </button>
+          <main className="main" ref={mainRef} tabIndex={-1}>
+            {(host.agent.loggedOut || host.upgrade || host.versionNotice) && (
+              <div className="banner-stack">
+                {host.agent.loggedOut && (
+                  <div className="banner" role="alert" aria-label={t('loggedOutTitle')}>
+                    <span>{t('loggedOutBody')}</span>
+                    <button
+                      type="button"
+                      className="btn primary"
+                      onClick={() => {
+                        setSection('account')
+                        setPage('settings')
+                        setLoginAsk((a) => ({ ...a, asked: a.asked + 1 }))
+                      }}
+                    >
+                      {t('logIn')}
+                    </button>
+                  </div>
+                )}
+                {host.upgrade && (
+                  <div className="banner banner-upgrade" role="status" aria-live="polite">
+                    <div className="banner-main">
+                      <Icon name="refresh" size={16} className="banner-icon" />
+                      <div className="banner-text">
+                        <span className="banner-title">
+                          {t('upgradeTitle', { version: host.upgrade.availableVersion })}
+                        </span>
+                        <span className="banner-sub">
+                          {t('upgradeBody', { current: host.upgrade.currentVersion })}
+                        </span>
+                      </div>
+                    </div>
+                    <div className="banner-actions">
+                      <button
+                        type="button"
+                        className="btn primary sm"
+                        disabled={reloadingAgy}
+                        onClick={() => {
+                          setReloadingAgy(true)
+                          void api.restartAgent().finally(() => setReloadingAgy(false))
+                        }}
+                      >
+                        <Icon
+                          name="refresh"
+                          size={13}
+                          className={reloadingAgy ? 'spinning' : undefined}
+                        />
+                        <span>{reloadingAgy ? t('reloading') : t('reloadNow')}</span>
+                      </button>
+                    </div>
+                  </div>
+                )}
+                {host.versionNotice && (
+                  <div className="banner banner-notice" role="status">
+                    <div className="banner-main">
+                      <Icon name="sparkle" size={15} className="banner-icon" />
+                      <div className="banner-text">
+                        <span className="banner-title">
+                          {t('versionNoticeTitle', { version: host.versionNotice.version })}
+                        </span>
+                        <span className="banner-sub">{t('versionNoticeSub')}</span>
+                      </div>
+                    </div>
+                    <div className="banner-actions">
+                      <button
+                        type="button"
+                        className="btn sm"
+                        onClick={(e) => {
+                          const version = host.versionNotice!.version
+                          setChangelogModal({ version, trigger: e.currentTarget })
+                          void host.acknowledgeVersion?.(version)
+                        }}
+                      >
+                        {t('viewChangelog')}
+                      </button>
+                      <button
+                        type="button"
+                        className="banner-dismiss"
+                        aria-label={t('dismissVersionNotice')}
+                        title={t('dismissVersionNotice')}
+                        onClick={() => {
+                          void host.acknowledgeVersion?.(host.versionNotice!.version)
+                        }}
+                      >
+                        <Icon name="x" size={14} />
+                      </button>
+                    </div>
+                  </div>
+                )}
               </div>
             )}
             {inSettings ? (
@@ -425,7 +493,7 @@ function Shell({ api, host }: { api: AgyApi; host: HostState }): React.JSX.Eleme
                 section={section}
                 onSection={setSection}
                 onClose={() => setPage('chat')}
-                configOptions={liveOptions ?? cachedOptions}
+                configOptions={catalogOptions}
                 loginRequest={loginAsk.asked}
                 startLogin={loginAsk.asked > loginAsk.shown}
                 onLoginShown={() =>
@@ -471,12 +539,15 @@ function Shell({ api, host }: { api: AgyApi; host: HostState }): React.JSX.Eleme
               <Welcome
                 key={welcome.key}
                 initialFolder={welcome.folder}
-                configOptions={liveOptions ?? cachedOptions}
+                configOptions={catalogOptions}
                 defaults={host.settings.newSession}
                 worktreePrefs={host.settings.git.worktreeByRepo}
                 usage={host.cli.usage}
                 onOpenUsage={onOpenUsage}
-                commands={host.settings.lastCommands}
+                refreshState={host.catalogRefresh.state}
+                catalogFetchedAt={host.catalog?.fetchedAt}
+                onRefreshCatalog={() => void host.refreshCatalog()}
+                commands={host.catalog?.commands ?? host.settings.lastCommands}
                 imagesAllowed={host.agent.info?.promptCapabilities.image ?? true}
                 pet={{
                   enabled: host.settings.appearance.pet,
@@ -497,6 +568,7 @@ function Shell({ api, host }: { api: AgyApi; host: HostState }): React.JSX.Eleme
                 key={view.sessionId}
                 dock={dock}
                 view={view}
+                catalogOptions={catalogOptions}
                 onDiff={openDiff}
                 onActivate={s.setActive}
               >
@@ -541,6 +613,17 @@ function Shell({ api, host }: { api: AgyApi; host: HostState }): React.JSX.Eleme
             )}
           </FilePreviewContext.Provider>
         </div>
+        {changelogModal && (
+          <ChangelogDialog
+            api={api}
+            version={changelogModal.version}
+            trigger={changelogModal.trigger}
+            fallbackFocus={() =>
+              document.querySelector<HTMLElement>('.sidebar-settings') ?? mainRef.current
+            }
+            onClose={() => setChangelogModal(null)}
+          />
+        )}
       </div>
     </PluginProvider>
   )

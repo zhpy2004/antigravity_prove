@@ -47,7 +47,6 @@ export async function createPrototype(base: AgyApi, options: ConfigOption[]): Pr
     theme: 'dark'
   })
   theme(settings.theme)
-  localStorage.setItem('agy.configOptions', JSON.stringify(options))
   let signedIn = readLocal('signedIn', true)
   const listeners = new Set<(e: ManagerEvent) => void>()
   const hosts = new Set<(e: HostBroadcast) => void>()
@@ -598,6 +597,17 @@ export async function createPrototype(base: AgyApi, options: ConfigOption[]): Pr
     },
     async appInfo() {
       return { appVersion: '1.5.1', agyPath: '演示工作区 / agy' }
+    },
+    async runtimeCatalog() {
+      return { configOptions: structuredClone(options), fetchedAt: Date.now() }
+    },
+    async refreshRuntimeCatalog() {
+      const catalog = { configOptions: structuredClone(options), fetchedAt: Date.now() }
+      const usage = await base.agyCli('usage', true)
+      return { catalog, usage, ok: usage.ok }
+    },
+    async setCatalogSurface() {
+      return Promise.resolve()
     },
     async agyChangelog() {
       return '当前客户端交互原型 · 1.5.1\n工作区工具、会话整理、技能与 MCP 应用。'

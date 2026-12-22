@@ -31,3 +31,9 @@ export function formatUntil(ms: number, t: Translate): string {
   if (h > 0) return t('durHM', { h, m })
   return t('durM', { m })
 }
+
+/** Local "HH:MM" clock time for compact status timestamps. */
+export function formatClockHHMM(ts: number): string {
+  const d = new Date(ts)
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
+}

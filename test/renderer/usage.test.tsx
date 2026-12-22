@@ -21,6 +21,9 @@ const hostWith = (cli: HostState['cli'] = {}): HostState => ({
   loaded: true,
   updateSettings: vi.fn(async () => {}),
   agent: { info: null, loggedOut: false },
+  catalog: null,
+  catalogRefresh: { state: 'idle' },
+  refreshCatalog: vi.fn(async () => ({ catalog: null, usage: okUsage, ok: true })),
   cli,
   refreshCli: vi.fn(async () => {})
 })
@@ -57,7 +60,7 @@ test('asks agy on open (cached) and on Refresh (forced); shows a wait note meanw
   expect(screen.getByText('Asking agy… (about 8 s)')).toBeInTheDocument()
   expect(host.refreshCli).toHaveBeenCalledWith('usage', false)
   await userEvent.click(screen.getByRole('button', { name: 'Refresh' }))
-  expect(host.refreshCli).toHaveBeenCalledWith('usage', true)
+  expect(host.refreshCatalog).toHaveBeenCalledTimes(1)
 })
 
 test('refreshes every 5 minutes while open', () => {
@@ -235,4 +238,27 @@ test('a slow earlier load cannot overwrite a newer one', async () => {
   await act(async () => resolveFirst([entry(1, { model: 'Older Model' })]))
   expect(screen.getByRole('region', { name: 'By model' })).toHaveTextContent('Newer Model')
   expect(screen.queryByText('Older Model')).toBeNull()
+})
+
+test('shows inline error feedback and retry button when manual catalog refresh fails even if /usage succeeded', async () => {
+  const cachedHost: HostState = {
+    ...hostWith({ usage: okUsage }),
+    catalog: {
+      configOptions: [],
+      fetchedAt: new Date(2026, 10, 27, 9, 5).getTime()
+    },
+    catalogRefresh: { state: 'error' }
+  }
+  const { rerender } = render(<UsageSection api={fakeApi()} host={cachedHost} />)
+  expect(screen.getByText(/Retained cached Runtime Catalog from 09:05/)).toBeInTheDocument()
+  await userEvent.click(screen.getByRole('button', { name: 'Retry' }))
+  expect(cachedHost.refreshCatalog).toHaveBeenCalledTimes(1)
+
+  const uncachedHost: HostState = {
+    ...hostWith({ usage: okUsage }),
+    catalog: null,
+    catalogRefresh: { state: 'error' }
+  }
+  rerender(<UsageSection api={fakeApi()} host={uncachedHost} />)
+  expect(screen.getByText(/No cached Runtime Catalog available yet/)).toBeInTheDocument()
 })

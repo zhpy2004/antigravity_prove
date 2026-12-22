@@ -1,26 +1,42 @@
 import type { AppSettings, SettingsPatch } from '../../../shared/app-settings'
+import {
+  extraConfigOptions,
+  KNOWN_CONFIG_IDS,
+  type KnownConfigId
+} from '../../../shared/config-order'
 import type { ConfigOption } from '../../../shared/types'
 import type { HostState } from '../host-store'
 import type { AgyApi } from '../../../shared/ipc-contract'
 import { useI18n, type MessageKey } from '../i18n'
 import { PET_COATS, petPixels } from '../pet'
+import { CatalogRefreshButton } from '../components/CatalogRefreshButton'
 import { GitSection } from './GitSection'
 import { ThemePicker } from './ThemePicker'
 
 function Select<T extends string>({
   label,
+  sub,
   value,
   options,
   onChange
 }: {
   label: string
+  /** Subtle decorative label (hidden from accessible name) for raw passthrough dimensions. */
+  sub?: string
   value: T | ''
   options: { value: T; label: string }[]
   onChange: (v: T) => void
 }): React.JSX.Element {
   return (
     <label className="settings-row">
-      <span className="settings-label">{label}</span>
+      <span className={sub ? 'settings-label settings-label-wrap' : 'settings-label'}>
+        <span>{label}</span>
+        {sub && (
+          <span className="settings-label-sub" aria-hidden="true">
+            {sub}
+          </span>
+        )}
+      </span>
       <select value={value} onChange={(e) => onChange(e.target.value as T)}>
         {value === '' && <option value="" />}
         {options.map((o) => (
@@ -49,11 +65,20 @@ export function GeneralSection({
   const opt = (id: string): ConfigOption | undefined => configOptions.find((o) => o.id === id)
   const choices = (o: ConfigOption): { value: string; label: string }[] =>
     o.options.map((x) => ({ value: x.value, label: optionName(o.id, x.value, x.name) }))
-  const NEW: { id: 'model' | 'thought_level' | 'mode'; label: MessageKey }[] = [
-    { id: 'model', label: 'model' },
-    { id: 'thought_level', label: 'thinking' },
-    { id: 'mode', label: 'permissionMode' }
-  ]
+  const KNOWN_LABELS: Record<KnownConfigId, MessageKey> = {
+    model: 'model',
+    thought_level: 'thinking',
+    mode: 'permissionMode'
+  }
+  const knownRows = KNOWN_CONFIG_IDS.map((id) => ({
+    id,
+    label: t(KNOWN_LABELS[id]),
+    option: opt(id)
+  })).filter((r): r is { id: KnownConfigId; label: string; option: ConfigOption } =>
+    Boolean(r.option && r.option.options.length > 0)
+  )
+  const extraRows = extraConfigOptions(configOptions)
+  const hasSelectableOptions = knownRows.length > 0 || extraRows.length > 0
   const notify: { key: keyof AppSettings['notifications']; label: MessageKey }[] = [
     { key: 'permission', label: 'notifyPermission' },
     { key: 'ask', label: 'notifyAsk' },
@@ -85,23 +110,47 @@ export function GeneralSection({
         onChange={(defaultView) => save({ defaultView })}
       />
 
-      <h3>{t('newSessionDefaults')}</h3>
-      {configOptions.length === 0 ? (
+      <div className="settings-section-head">
+        <h3>{t('newSessionDefaults')}</h3>
+        <CatalogRefreshButton
+          state={host.catalogRefresh.state}
+          onClick={() => void host.refreshCatalog()}
+        />
+      </div>
+      {!hasSelectableOptions ? (
         <p className="settings-note">{t('optionsAfterSession')}</p>
       ) : (
-        NEW.map(({ id, label }) => {
-          const o = opt(id)
-          if (!o) return null
-          return (
-            <Select
-              key={id}
-              label={t(label)}
-              value={settings.newSession[id] ?? o.currentValue ?? ''}
-              options={choices(o)}
-              onChange={(v) => save({ newSession: { [id]: v } })}
-            />
-          )
-        })
+        <>
+          {knownRows.map(({ id, label, option: o }) => {
+            const saved = settings.newSession[id]
+            const value =
+              saved && o.options.some((x) => x.value === saved) ? saved : (o.currentValue ?? '')
+            return (
+              <Select
+                key={id}
+                label={label}
+                value={value}
+                options={choices(o)}
+                onChange={(v) => save({ newSession: { [id]: v } })}
+              />
+            )
+          })}
+          {extraRows.map((o) => {
+            const saved = settings.newSession[o.id]
+            const value =
+              saved && o.options.some((x) => x.value === saved) ? saved : (o.currentValue ?? '')
+            return (
+              <Select
+                key={o.id}
+                label={o.name || o.id}
+                sub={t('rawOption')}
+                value={value}
+                options={choices(o)}
+                onChange={(v) => save({ newSession: { [o.id]: v } })}
+              />
+            )
+          })}
+        </>
       )}
 
       <h3>{t('notificationsLabel')}</h3>

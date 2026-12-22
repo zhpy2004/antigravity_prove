@@ -1,7 +1,12 @@
 import { Cron } from 'croner'
 import { readFileSync, writeFileSync, renameSync, existsSync, realpathSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
-import type { Schedule, ScheduleInput } from '../shared/work'
+import {
+  WORK_MODEL_UNAVAILABLE,
+  parseUnavailableModelError,
+  type Schedule,
+  type ScheduleInput
+} from '../shared/work'
 export function nextTime(
   rule: Pick<ScheduleInput, 'once' | 'cron'>,
   now: number
@@ -155,6 +160,11 @@ export class Schedules {
       entry.status = 'running'
     } catch (e) {
       entry.status = 'failed'
+      const unavailableModel = parseUnavailableModelError(e)
+      if (unavailableModel) {
+        entry.error = WORK_MODEL_UNAVAILABLE
+        entry.model = unavailableModel
+      }
       throw e
     } finally {
       this.busy.delete(row.id)

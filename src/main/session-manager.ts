@@ -19,6 +19,7 @@ import { permissionView, mcpTimelineUpdate } from './mcp-preview'
 import type { PromptQueue } from './queue'
 import { toPromptBlocks } from './attachments'
 import { normalizeCwd } from '../shared/paths'
+import { orderedConfigIds } from '../shared/config-order'
 import type { UsageEntry } from '../shared/usage-summary'
 import type { PluginSessionPort } from './plugins/feature-service'
 import type {
@@ -76,6 +77,12 @@ export interface SessionManagerDeps {
   usageLog?: { append(e: UsageEntry): void }
   /** The tier agy reported on session/new or session/load (account page). */
   onTier?: (tier: Tier) => void
+  /** Latest Runtime Catalog options/tier/commands observed from any active session. */
+  onCatalog?: (update: {
+    configOptions?: ConfigOption[]
+    tier?: Tier
+    commands?: { name: string; description: string }[]
+  }) => void
   /** Plugin features: prompt snippets and agyhost tools injected per session (feature-service.ts). */
   plugins?: PluginSessionPort
   dev?: {
@@ -181,13 +188,6 @@ const LABEL_MAX = 24
  * the host-side prompt queue, permission routing and the agyhost bridge calls.
  * Emits 'event' with a ManagerEvent for the renderer.
  */
-/** Order to apply config in: the model changes which thinking levels are offered. */
-const CONFIG_ORDER = ['model', 'thought_level', 'mode']
-const configOrder = (id: string): number => {
-  const i = CONFIG_ORDER.indexOf(id)
-  return i < 0 ? CONFIG_ORDER.length : i
-}
-
 export class SessionManager extends EventEmitter {
   private sessions = new Map<string, SessionState>()
   private byHostKey = new Map<string, string>() // hostKey → sessionId
@@ -207,8 +207,19 @@ export class SessionManager extends EventEmitter {
       else if (u.sessionUpdate === 'usage_update' && typeof u.used === 'number')
         s.contextUsed = u.used
       else if (u.sessionUpdate === 'config_option_update' && Array.isArray(u.configOptions)) {
-        s.config = withFullAccess(u.configOptions as ConfigOption[], s.fullAccess)
+        const raw = u.configOptions as ConfigOption[]
+        s.config = withFullAccess(raw, s.fullAccess)
         update = { ...update, configOptions: s.config } as AcpSessionUpdate
+        this.noteCatalog({ configOptions: withFullAccess(raw, false) })
+      } else if (u.sessionUpdate === 'available_commands_update') {
+        const raw = (u as { availableCommands?: unknown }).availableCommands
+        if (Array.isArray(raw)) {
+          const commands = raw.filter(
+            (c): c is { name: string; description: string } =>
+              typeof c?.name === 'string' && typeof c?.description === 'string'
+          )
+          if (commands.length) this.noteCatalog({ commands })
+        }
       } else if (u.sessionUpdate === 'current_mode_update') {
         // agy echoes the `auto` we set; for a full-access session that is still full access.
         // Any other mode means agy (or the user) moved on: full access ends.
@@ -287,6 +298,7 @@ export class SessionManager extends EventEmitter {
       const configOptions = withFullAccess(init.configOptions, false)
       this.state(init.sessionId).config = configOptions
       this.noteTier(init)
+      this.noteCatalog({ configOptions, ...(init.tier ? { tier: init.tier } : {}) })
       try {
         this.deps.catalog?.recordOwn(init.sessionId)
       } catch {
@@ -367,6 +379,10 @@ export class SessionManager extends EventEmitter {
       const configOptions = withFullAccess(init.configOptions, tracked?.fullAccess === true)
       if (tracked) tracked.config = configOptions
       this.noteTier(init)
+      this.noteCatalog({
+        configOptions: withFullAccess(init.configOptions, false),
+        ...(init.tier ? { tier: init.tier } : {})
+      })
       if (prev && !prev.closed) {
         // Only now retire the old agyhost registration.
         this.byHostKey.delete(prev.hostKey)
@@ -567,6 +583,31 @@ export class SessionManager extends EventEmitter {
     return this.sessions.get(sessionId)?.running === true
   }
 
+  /** Whether there are zero open/loading/reloading sessions (hence zero running turns or pending prompts). */
+  isIdle(): boolean {
+    return this.sessions.size === 0 && this.loads.size === 0 && this.reloading.size === 0
+  }
+
+  /** Remove a session from tracking, unregister its bridge key, and best-effort close it in agy. */
+  async closeSession(sessionId: string): Promise<void> {
+    const s = this.sessions.get(sessionId)
+    if (!s) return
+    this.sessions.delete(sessionId)
+    if (this.byHostKey.get(s.hostKey) === sessionId) {
+      this.byHostKey.delete(s.hostKey)
+      this.deps.bridge.unregisterSession(s.hostKey)
+    }
+    s.closed = true
+    this.settlePending(s)
+    if (this.deps.acp.canCloseSession) {
+      try {
+        await this.deps.acp.closeSession(sessionId)
+      } catch {
+        /* best-effort cleanup */
+      }
+    }
+  }
+
   /** Bind menu callbacks to the exact turn visible when the menu opened. */
   runningTurns(): RunningTurn[] {
     return [...this.sessions.values()]
@@ -630,7 +671,7 @@ export class SessionManager extends EventEmitter {
     let options = init.configOptions
     // Model first: it decides which thinking levels exist. Each answer from agy replaces the
     // list, so a level the new model doesn't offer is skipped instead of refused.
-    const ids = Object.keys(saved).sort((a, b) => configOrder(a) - configOrder(b))
+    const ids = orderedConfigIds(Object.keys(saved))
     for (const id of ids) {
       const wanted = saved[id]
       const fullAccess = id === 'mode' && wanted === FULL_ACCESS
@@ -1026,6 +1067,18 @@ export class SessionManager extends EventEmitter {
       this.deps.onTier?.(init.tier)
     } catch {
       /* only the account page's "last seen" plan */
+    }
+  }
+
+  private noteCatalog(update: {
+    configOptions?: ConfigOption[]
+    tier?: Tier
+    commands?: { name: string; description: string }[]
+  }): void {
+    try {
+      this.deps.onCatalog?.(update)
+    } catch {
+      /* never disrupt the session for a catalog cache update */
     }
   }
 

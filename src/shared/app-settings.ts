@@ -1,5 +1,5 @@
 import { isPluginId } from './plugin-api'
-import type { Tier } from './types'
+import type { ConfigOption, RuntimeCatalog, SlashCommand, Tier } from './types'
 
 /** Fur of the desk pet kitten. */
 export type PetCoat = 'purple' | 'black'
@@ -17,8 +17,8 @@ export interface AppSettings {
   lang: 'system' | 'zh' | 'en'
   theme: 'system' | 'light' | 'dark'
   defaultView: 'normal' | 'thinking' | 'verbose'
-  /** Mode / model / thinking level for new sessions (also what the welcome screen last picked). */
-  newSession: { model?: string; thought_level?: string; mode?: string }
+  /** Selected defaults for new sessions (mode / model / thought_level and any extra configOptions). */
+  newSession: Record<string, string>
   /** System notifications while the window is in the background. */
   notifications: { permission: boolean; ask: boolean; turnEnd: boolean }
   /** Diff pane preferences. */
@@ -44,7 +44,11 @@ export interface AppSettings {
   /** Last tier agy reported, for the account page before any session is open. */
   lastTier?: Tier & { seenAt: number }
   /** Last slash-command list a session received, for the welcome screen. */
-  lastCommands?: { name: string; description: string }[]
+  lastCommands?: SlashCommand[]
+  /** Last Runtime Catalog snapshot seen (startup fallback cache). */
+  lastCatalog?: RuntimeCatalog
+  /** Highest agy Core version already seen/acknowledged for the one-time changelog notice. */
+  lastSeenAgyVersion?: string
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {
@@ -62,10 +66,21 @@ export const DEFAULT_SETTINGS: AppSettings = {
 
 const oneOf = <T extends string>(v: unknown, allowed: readonly T[], dflt: T): T =>
   typeof v === 'string' && (allowed as readonly string[]).includes(v) ? (v as T) : dflt
-const strings = (v: unknown): Record<string, string> =>
-  typeof v === 'object' && v !== null
-    ? Object.fromEntries(Object.entries(v).filter(([, x]) => typeof x === 'string'))
-    : {}
+const UNSAFE_KEYS = new Set(['__proto__', 'constructor', 'prototype'])
+
+/** Keeps only non-empty trimmed string keys and values from an untrusted object. */
+export function sanitizeNewSession(v: unknown): Record<string, string> {
+  if (typeof v !== 'object' || v === null || Array.isArray(v)) return {}
+  const out: Record<string, string> = {}
+  for (const [rawKey, rawVal] of Object.entries(v)) {
+    const key = rawKey.trim()
+    if (!key || UNSAFE_KEYS.has(key) || typeof rawVal !== 'string') continue
+    const val = rawVal.trim()
+    if (!val) continue
+    out[key] = val
+  }
+  return out
+}
 
 /** Any stored value → a valid AppSettings; unknown values fall back per field. */
 export function normalizeSettings(raw: unknown): AppSettings {
@@ -100,16 +115,11 @@ export function normalizeSettings(raw: unknown): AppSettings {
     }
   const bool = (v: unknown, d: boolean): boolean => (typeof v === 'boolean' ? v : d)
   const d = DEFAULT_SETTINGS
-  const ns = strings(r.newSession)
   return {
     lang: oneOf(r.lang, ['system', 'zh', 'en'], d.lang),
     theme: oneOf(r.theme, ['system', 'light', 'dark'], d.theme),
     defaultView: oneOf(r.defaultView, ['normal', 'thinking', 'verbose'], d.defaultView),
-    newSession: {
-      ...(ns.model ? { model: ns.model } : {}),
-      ...(ns.thought_level ? { thought_level: ns.thought_level } : {}),
-      ...(ns.mode ? { mode: ns.mode } : {})
-    },
+    newSession: sanitizeNewSession(r.newSession),
     notifications: {
       permission: bool(n.permission, d.notifications.permission),
       ask: bool(n.ask, d.notifications.ask),
@@ -142,20 +152,78 @@ export function normalizeSettings(raw: unknown): AppSettings {
     },
     plugins,
     ...(isTier(r.lastTier) ? { lastTier: r.lastTier } : {}),
-    ...(Array.isArray(r.lastCommands)
-      ? {
-          lastCommands: r.lastCommands.filter(
-            (c): c is { name: string; description: string } =>
-              typeof c?.name === 'string' && typeof c?.description === 'string'
-          )
-        }
+    ...(Array.isArray(r.lastCommands) ? { lastCommands: normalizeCommands(r.lastCommands) } : {}),
+    ...(normalizeCatalog(r.lastCatalog) ? { lastCatalog: normalizeCatalog(r.lastCatalog)! } : {}),
+    ...(typeof r.lastSeenAgyVersion === 'string' && r.lastSeenAgyVersion.trim()
+      ? { lastSeenAgyVersion: r.lastSeenAgyVersion.trim() }
       : {})
   }
 }
 
+function isTierShape(v: unknown): v is Tier {
+  const t = v as Record<string, unknown> | null
+  return !!t && typeof t.name === 'string'
+}
+
 function isTier(v: unknown): v is Tier & { seenAt: number } {
   const t = v as Record<string, unknown> | null
-  return !!t && typeof t.name === 'string' && typeof t.seenAt === 'number'
+  return isTierShape(t) && typeof t.seenAt === 'number'
+}
+
+function normalizeCommands(raw: unknown[]): SlashCommand[] {
+  return raw.filter(
+    (c): c is SlashCommand =>
+      typeof (c as SlashCommand | null)?.name === 'string' &&
+      typeof (c as SlashCommand | null)?.description === 'string'
+  )
+}
+
+function normalizeCatalog(raw: unknown): RuntimeCatalog | undefined {
+  if (typeof raw !== 'object' || raw === null) return undefined
+  const c = raw as Record<string, unknown>
+  if (
+    !Array.isArray(c.configOptions) ||
+    typeof c.fetchedAt !== 'number' ||
+    !Number.isFinite(c.fetchedAt)
+  )
+    return undefined
+  const configOptions: ConfigOption[] = []
+  for (const item of c.configOptions) {
+    const o = item as Record<string, unknown> | null
+    if (
+      !o ||
+      typeof o.id !== 'string' ||
+      typeof o.name !== 'string' ||
+      typeof o.currentValue !== 'string' ||
+      !Array.isArray(o.options)
+    )
+      continue
+    const options = o.options
+      .filter(
+        (x): x is { value: string; name: string; description?: string } =>
+          typeof x?.value === 'string' && typeof x?.name === 'string'
+      )
+      .map((x) => ({
+        value: x.value,
+        name: x.name,
+        ...(typeof x.description === 'string' ? { description: x.description } : {})
+      }))
+    configOptions.push({ id: o.id, name: o.name, currentValue: o.currentValue, options })
+  }
+  const tier = isTierShape(c.tier)
+    ? {
+        name: c.tier.name,
+        ...(typeof c.tier.id === 'string' ? { id: c.tier.id } : {}),
+        ...(typeof c.tier.upgradeUri === 'string' ? { upgradeUri: c.tier.upgradeUri } : {})
+      }
+    : undefined
+  const commands = Array.isArray(c.commands) ? normalizeCommands(c.commands) : undefined
+  return {
+    configOptions,
+    ...(tier ? { tier } : {}),
+    ...(commands ? { commands } : {}),
+    fetchedAt: c.fetchedAt
+  }
 }
 
 /** A settings update: top-level fields optional, and `git` may carry only the keys that changed. */

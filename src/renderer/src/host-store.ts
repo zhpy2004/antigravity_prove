@@ -1,8 +1,20 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { AgyCliCommand, AgyCliResult } from '../../shared/agy-cli-data'
-import { DEFAULT_SETTINGS, type AppSettings, type SettingsPatch } from '../../shared/app-settings'
-import type { AgyApi } from '../../shared/ipc-contract'
-import type { AgentInfo } from '../../shared/types'
+import {
+  DEFAULT_SETTINGS,
+  sanitizeNewSession,
+  type AppSettings,
+  type SettingsPatch
+} from '../../shared/app-settings'
+import type { AgyApi, RefreshCatalogResult } from '../../shared/ipc-contract'
+import type {
+  AgentInfo,
+  AgyUpgradeInfo,
+  AgyVersionNotice,
+  RuntimeCatalog
+} from '../../shared/types'
+
+export type CatalogRefreshState = 'idle' | 'refreshing' | 'error'
 
 export interface HostState {
   settings: AppSettings
@@ -10,6 +22,17 @@ export interface HostState {
   loaded: boolean
   updateSettings(patch: SettingsPatch): Promise<void>
   agent: { info: AgentInfo | null; loggedOut: boolean }
+  /** Shared live Runtime Catalog (options, tier, commands, fetchedAt). */
+  catalog: RuntimeCatalog | null
+  /** Latest manual refresh state for the combined Runtime Catalog + /usage action. */
+  catalogRefresh: { state: CatalogRefreshState }
+  /** Forces both a fresh ACP Runtime Catalog probe and a forced /usage refresh. */
+  refreshCatalog(): Promise<RefreshCatalogResult>
+  /** Pending agy Core upgrade when active work prevented silent reload. */
+  upgrade?: AgyUpgradeInfo | null
+  /** One-time notice for a previously unseen strictly newer agy Core version. */
+  versionNotice?: AgyVersionNotice | null
+  acknowledgeVersion?: (version: string) => Promise<void>
   /** Latest result per read-only agy command. */
   cli: Partial<Record<AgyCliCommand, AgyCliResult>>
   refreshCli(cmd: AgyCliCommand, force?: boolean): Promise<void>
@@ -25,10 +48,7 @@ function legacyPatch(current: AppSettings): Partial<AppSettings> {
     if ((lang === 'zh' || lang === 'en') && current.lang === 'system') patch.lang = lang
     const raw = localStorage.getItem('welcome.config')
     if (raw && Object.keys(current.newSession).length === 0) {
-      const v = JSON.parse(raw) as Record<string, unknown>
-      const pick = (k: 'model' | 'thought_level' | 'mode'): Record<string, string> =>
-        typeof v?.[k] === 'string' ? { [k]: v[k] as string } : {}
-      const ns = { ...pick('model'), ...pick('thought_level'), ...pick('mode') }
+      const ns = sanitizeNewSession(JSON.parse(raw))
       if (Object.keys(ns).length) patch.newSession = ns
     }
   } catch {
@@ -50,16 +70,47 @@ export function useHost(api: AgyApi): HostState {
   const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS)
   const [loaded, setLoaded] = useState(false)
   const [agent, setAgent] = useState<HostState['agent']>({ info: null, loggedOut: false })
+  const [catalog, setCatalog] = useState<RuntimeCatalog | null>(null)
+  const [catalogRefresh, setCatalogRefresh] = useState<HostState['catalogRefresh']>({
+    state: 'idle'
+  })
+  const [upgrade, setUpgrade] = useState<AgyUpgradeInfo | null>(null)
+  const [versionNotice, setVersionNotice] = useState<AgyVersionNotice | null>(null)
   const [cli, setCli] = useState<HostState['cli']>({})
   const [login, setLogin] = useState<HostState['login']>(null)
+  const refreshSeq = useRef(0)
+  const catalogSeq = useRef(0)
+  const mounted = useRef(true)
+  useEffect(() => {
+    mounted.current = true
+    return () => {
+      mounted.current = false
+    }
+  }, [])
 
   useEffect(() => {
     let live = true
+    let sawUpgrade = false
+    let sawNotice = false
     const off = api.onHost((e) => {
       if (e.type === 'settings') setSettings(e.settings)
       else if (e.type === 'agent') setAgent({ info: e.info, loggedOut: e.loggedOut })
-      else if (e.type === 'cli') setCli((prev) => ({ ...prev, [e.result.command]: e.result }))
-      else if (e.type === 'login') setLogin(e.state)
+      else if (e.type === 'catalog') {
+        catalogSeq.current++
+        setCatalog(e.catalog)
+      } else if (e.type === 'upgrade') {
+        sawUpgrade = true
+        setUpgrade(e.upgrade)
+      } else if (e.type === 'version-notice') {
+        sawNotice = true
+        setVersionNotice(e.notice)
+      } else if (e.type === 'cli') {
+        setCli((prev) =>
+          e.result.command === 'usage' && !e.result.ok && prev.usage?.ok
+            ? prev
+            : { ...prev, [e.result.command]: e.result }
+        )
+      } else if (e.type === 'login') setLogin(e.state)
     })
     void (async () => {
       try {
@@ -78,6 +129,21 @@ export function useHost(api: AgyApi): HostState {
         if (live) setAgent(a)
       } catch {
         /* agent state arrives by broadcast */
+      }
+      try {
+        const c = await api.runtimeCatalog()
+        if (live && c) setCatalog((prev) => prev ?? c)
+      } catch {
+        /* catalog updates arrive by broadcast */
+      }
+      try {
+        const state = await api.agyUpgradeState()
+        if (live && state) {
+          if (!sawUpgrade) setUpgrade(state.upgrade)
+          if (!sawNotice) setVersionNotice(state.versionNotice)
+        }
+      } catch {
+        /* upgrade and notice updates arrive by broadcast */
       }
       // The startup /usage broadcast may have gone out before this window listened (or it
       // reloaded): ask once; the main process answers from its cache when it can.
@@ -101,9 +167,54 @@ export function useHost(api: AgyApi): HostState {
   const refreshCli = useCallback(
     async (cmd: AgyCliCommand, force = false) => {
       const r = await api.agyCli(cmd, force)
-      setCli((prev) => ({ ...prev, [cmd]: r }))
+      setCli((prev) => (cmd === 'usage' && !r.ok && prev.usage?.ok ? prev : { ...prev, [cmd]: r }))
     },
     [api]
   )
-  return { settings, loaded, updateSettings, agent, cli, refreshCli, login }
+  const refreshCatalog = useCallback(async (): Promise<RefreshCatalogResult> => {
+    const seq = ++refreshSeq.current
+    const startCatalogSeq = catalogSeq.current
+    setCatalogRefresh({ state: 'refreshing' })
+    try {
+      const res = await api.refreshRuntimeCatalog()
+      if (mounted.current && seq === refreshSeq.current) {
+        if (res.catalog && catalogSeq.current === startCatalogSeq) setCatalog(res.catalog)
+        setCli((prev) => (!res.usage.ok && prev.usage?.ok ? prev : { ...prev, usage: res.usage }))
+        setCatalogRefresh({ state: res.ok ? 'idle' : 'error' })
+      }
+      return res
+    } catch (e) {
+      const usage: AgyCliResult = {
+        ok: false,
+        command: 'usage',
+        reason: 'failed',
+        text: e instanceof Error ? e.message : String(e),
+        fetchedAt: Date.now()
+      }
+      if (mounted.current && seq === refreshSeq.current) setCatalogRefresh({ state: 'error' })
+      return { catalog: null, usage, ok: false }
+    }
+  }, [api])
+  const acknowledgeVersion = useCallback(
+    async (version: string) => {
+      await api.acknowledgeAgyVersion(version)
+      setVersionNotice((prev) => (prev?.version === version ? null : prev))
+    },
+    [api]
+  )
+  return {
+    settings,
+    loaded,
+    updateSettings,
+    agent,
+    catalog,
+    catalogRefresh,
+    refreshCatalog,
+    upgrade,
+    versionNotice,
+    acknowledgeVersion,
+    cli,
+    refreshCli,
+    login
+  }
 }

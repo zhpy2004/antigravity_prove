@@ -1,32 +1,47 @@
 import { render, screen, waitFor, fireEvent } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import App from '../../src/renderer/src/App'
 import { useDevDock } from '../../src/renderer/src/components/dev-dock'
 import { WorkspaceTools } from '../../src/renderer/src/components/WorkspaceTools'
 import { TextEditor } from '../../src/renderer/src/components/TextEditor'
 import { closeDraft, drafts } from '../../src/renderer/src/components/editor-drafts'
 import { fakeApi, turn1View } from './helpers'
+import { I18nProvider } from '../../src/renderer/src/I18nProvider'
 import type { DevAction } from '../../src/shared/dev-workspace'
-import type { WorkState } from '../../src/shared/work'
-function setup() {
+import type { HostBroadcast } from '../../src/shared/ipc-contract'
+import type { ConfigOption } from '../../src/shared/types'
+import type { WorkAction, WorkState } from '../../src/shared/work'
+function setup(opts?: {
+  lang?: 'en' | 'zh'
+  catalogOptions?: ConfigOption[]
+  view?: ReturnType<typeof turn1View>
+}) {
   const api = fakeApi()
   const user = userEvent.setup()
-  const view = turn1View()
+  const view = opts?.view ?? turn1View()
   const onDiff = vi.fn(),
     onActivate = vi.fn()
+  const lang = opts?.lang ?? 'en'
   function Layout() {
     const dock = useDevDock(api, 's1')
     return (
-      <>
+      <I18nProvider initial={lang}>
         <button onClick={() => dock.open({ key: 'tasks', kind: 'tasks' })}>Show tasks</button>
         {dock.active && (
-          <WorkspaceTools dock={dock} view={view} onDiff={onDiff} onActivate={onActivate}>
+          <WorkspaceTools
+            dock={dock}
+            view={view}
+            catalogOptions={opts?.catalogOptions}
+            onDiff={onDiff}
+            onActivate={onActivate}
+          >
             {null}
           </WorkspaceTools>
         )}
-      </>
+      </I18nProvider>
     )
   }
-  render(<Layout />)
+  const ui = render(<Layout />)
   const button = (name: string) => screen.getByRole('button', { name })
   const add = async (name: string) => {
     await user.click(button('New tab'))
@@ -39,6 +54,7 @@ function setup() {
     add,
     onDiff,
     onActivate,
+    unmount: ui.unmount,
     open: () => user.click(button('Show tasks'))
   }
 }
@@ -162,3 +178,259 @@ test('Swarm timeline requests the selected opaque key and moves between frames',
   expect(await screen.findByRole('img', { name: 'First' })).toBeInTheDocument()
   expect(api.work).toHaveBeenCalledWith('s1', { kind: 'list', swarm: true, screenshot: '1' })
 })
+
+test.each(['en', 'zh'] as const)(
+  'WorkPanel localizes unavailable-model errors (%s) with the model ID',
+  async (lang) => {
+    const retiredSchedule = {
+      id: 'sch-1',
+      parent: 's1',
+      cwd: 'C:\\work\\proj',
+      name: 'Daily check',
+      prompt: 'Review',
+      cron: '0 9 * * *',
+      next: Date.now() + 3600000,
+      enabled: true,
+      catchUp: false,
+      model: 'claude-sonnet-4-6',
+      mode: 'default' as const,
+      history: []
+    }
+    const { api, user, open } = setup({ lang })
+    api.work.mockImplementation(async (_id: string, a: WorkAction) => {
+      if (a.kind === 'run')
+        throw Error(
+          "Error invoking remote method 'agy:invoke': Error: WORK_MODEL_UNAVAILABLE:claude-sonnet-4-6"
+        )
+      return { ...base, schedules: [retiredSchedule] }
+    })
+    await open()
+    await user.click(screen.getByRole('button', { name: lang === 'zh' ? '新建标签页' : 'New tab' }))
+    await user.click(
+      screen.getByRole('menuitem', { name: lang === 'zh' ? '定时任务' : 'Scheduled tasks' })
+    )
+    await user.click(
+      await screen.findByRole('button', { name: lang === 'zh' ? '立即运行' : 'Run now' })
+    )
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent('claude-sonnet-4-6')
+    expect(alert).toHaveTextContent(lang === 'zh' ? '重新选择' : /reselect/i)
+  }
+)
+
+test('SchedulesPanel uses live Runtime Catalog over stale view options, highlights retired model, and clears warning on reselect', async () => {
+  const staleView = {
+    ...turn1View(),
+    configOptions: [
+      {
+        id: 'model',
+        name: 'Model',
+        currentValue: 'claude-sonnet-4-6',
+        options: [
+          { value: 'claude-sonnet-4-6', name: 'Claude Sonnet 4.6' },
+          { value: 'gemini-4-hydrogen', name: 'Gemini 4 Hydrogen' }
+        ]
+      }
+    ]
+  }
+  const liveCatalog: ConfigOption[] = [
+    {
+      id: 'model',
+      name: 'Model',
+      currentValue: 'gemini-4-hydrogen',
+      options: [{ value: 'gemini-4-hydrogen', name: 'Gemini 4 Hydrogen' }]
+    }
+  ]
+  const row = {
+    id: 'sch-retired',
+    parent: 's1',
+    cwd: 'C:\\work\\proj',
+    name: 'Daily regression',
+    prompt: 'Run suite',
+    cron: '0 9 * * *',
+    next: Date.now() + 3600000,
+    enabled: true,
+    catchUp: false,
+    model: 'claude-sonnet-4-6',
+    mode: 'default' as const,
+    history: []
+  }
+  const { api, user, open, add, button } = setup({
+    lang: 'en',
+    view: staleView,
+    catalogOptions: liveCatalog
+  })
+  api.work.mockResolvedValue({ ...base, schedules: [row] })
+  await open()
+  await add('Scheduled tasks')
+  await user.click(await screen.findByRole('button', { name: 'Edit' }))
+
+  // Automatically shows non-color badge + open model section + aria-invalid/aria-describedby + explicit option.
+  expect(screen.getByText('Model unavailable')).toBeInTheDocument()
+  const modelSelect = screen.getByLabelText(/Model/)
+  expect(modelSelect).toBeVisible()
+  expect(modelSelect).toHaveAttribute('aria-invalid', 'true')
+  const errId = modelSelect.getAttribute('aria-describedby')
+  expect(errId).toBeTruthy()
+  const errEl = document.getElementById(errId!)
+  expect(errEl).toHaveAttribute('role', 'alert')
+  expect(errEl).toHaveTextContent('claude-sonnet-4-6')
+  expect(
+    screen.getByRole('option', { name: 'claude-sonnet-4-6 (unavailable)' })
+  ).toBeInTheDocument()
+  expect(modelSelect).toHaveValue('claude-sonnet-4-6')
+
+  // Selecting a live model clears warning immediately and saves cleanly.
+  await user.selectOptions(modelSelect, 'gemini-4-hydrogen')
+  expect(modelSelect).toHaveAttribute('aria-invalid', 'false')
+  expect(modelSelect).not.toHaveAttribute('aria-describedby')
+  expect(screen.queryByText('Model unavailable')).toBeNull()
+  expect(screen.queryByRole('option', { name: 'claude-sonnet-4-6 (unavailable)' })).toBeNull()
+  await user.click(button('Save'))
+  expect(api.work).toHaveBeenCalledWith(
+    's1',
+    expect.objectContaining({
+      kind: 'save',
+      id: 'sch-retired',
+      value: expect.objectContaining({ model: 'gemini-4-hydrogen' })
+    })
+  )
+})
+
+test('App feeds live Runtime Catalog broadcasts into SchedulesPanel', async () => {
+  const api = fakeApi()
+  const user = userEvent.setup()
+  const listeners: ((e: HostBroadcast) => void)[] = []
+  api.onHost.mockImplementation((cb: (e: HostBroadcast) => void) => {
+    listeners.push(cb)
+    return () => {}
+  })
+  const staleInit = {
+    sessionId: 's1',
+    configOptions: [
+      {
+        id: 'model',
+        name: 'Model',
+        currentValue: 'claude-sonnet-4-6',
+        options: [
+          { value: 'claude-sonnet-4-6', name: 'Claude Sonnet 4.6' },
+          { value: 'gemini-4-hydrogen', name: 'Gemini 4 Hydrogen' }
+        ]
+      }
+    ]
+  }
+  api.listSessions.mockResolvedValue([
+    { sessionId: 's1', title: 'Main', cwd: 'C:\\work\\proj', source: 'app' }
+  ])
+  api.loadSession.mockResolvedValue(staleInit)
+  api.runtimeCatalog.mockResolvedValue({
+    configOptions: [
+      {
+        id: 'model',
+        name: 'Model',
+        currentValue: 'gemini-4-hydrogen',
+        options: [{ value: 'gemini-4-hydrogen', name: 'Gemini 4 Hydrogen' }]
+      }
+    ],
+    fetchedAt: Date.now()
+  })
+  api.work.mockResolvedValue({
+    ...base,
+    schedules: [
+      {
+        id: 'sch-live',
+        parent: 's1',
+        cwd: 'C:\\work\\proj',
+        name: 'Audit',
+        prompt: 'Check',
+        cron: '0 9 * * *',
+        next: Date.now() + 3600000,
+        enabled: true,
+        catchUp: false,
+        model: 'claude-sonnet-4-6',
+        mode: 'default',
+        history: []
+      }
+    ]
+  })
+  await api.updateSettings({ lang: 'zh' })
+  render(<App api={api} />)
+  await user.click(await screen.findByText('Main'))
+  await user.click(await screen.findByRole('button', { name: '工具' }))
+  await user.click(screen.getByRole('button', { name: '新建标签页' }))
+  await user.click(screen.getByRole('menuitem', { name: '定时任务' }))
+  await user.click(await screen.findByRole('button', { name: '编辑' }))
+  expect(screen.getByText('模型不可用')).toBeInTheDocument()
+  expect(screen.getByRole('option', { name: 'claude-sonnet-4-6（已不可用）' })).toBeInTheDocument()
+})
+
+test.each(['en', 'zh'] as const)(
+  'SchedulesPanel run history shows localized unavailable-model error (%s) and focuses model select on Reselect',
+  async (lang) => {
+    const viewWithLiveModel = {
+      ...turn1View(),
+      configOptions: [
+        {
+          id: 'model',
+          name: 'Model',
+          currentValue: 'gemini-4-hydrogen',
+          options: [{ value: 'gemini-4-hydrogen', name: 'Gemini 4 Hydrogen' }]
+        }
+      ]
+    }
+    const row = {
+      id: 'sch-hist',
+      parent: 's1',
+      cwd: 'C:\\work\\proj',
+      name: 'Nightly audit',
+      prompt: 'Check',
+      cron: '0 9 * * *',
+      next: Date.now() + 3600000,
+      enabled: true,
+      catchUp: false,
+      model: 'claude-sonnet-4-6',
+      mode: 'default' as const,
+      history: [
+        {
+          time: Date.now() - 120000,
+          status: 'failed',
+          error: 'WORK_MODEL_UNAVAILABLE',
+          model: 'claude-sonnet-4-6'
+        },
+        {
+          time: Date.now() - 86400000,
+          status: 'done'
+        }
+      ]
+    }
+    // Empty catalogOptions forces fallback to view.configOptions.
+    const { api, user, open } = setup({ lang, view: viewWithLiveModel, catalogOptions: [] })
+    api.work.mockResolvedValue({ ...base, schedules: [row] })
+    await open()
+    await user.click(screen.getByRole('button', { name: lang === 'zh' ? '新建标签页' : 'New tab' }))
+    await user.click(
+      screen.getByRole('menuitem', { name: lang === 'zh' ? '定时任务' : 'Scheduled tasks' })
+    )
+    await user.click(await screen.findByText(lang === 'zh' ? '执行记录' : 'Run history'))
+    expect(
+      screen.getByText(lang === 'zh' ? '运行已中止：模型不可用' : 'Aborted: model unavailable')
+    ).toBeInTheDocument()
+    expect(
+      screen.getByText(
+        lang === 'zh'
+          ? '指定模型 claude-sonnet-4-6 已下线或更名，未消耗配额，请重新选择可用模型。'
+          : 'Configured model claude-sonnet-4-6 was retired or renamed (zero quota spent). Please select an available model.'
+      )
+    ).toBeInTheDocument()
+    expect(screen.getByText(/WORK_MODEL_UNAVAILABLE:\s*claude-sonnet-4-6/)).toBeInTheDocument()
+    expect(screen.getByText(/done/)).toBeInTheDocument()
+
+    await user.click(
+      screen.getByRole('button', { name: lang === 'zh' ? '重选模型' : 'Reselect model' })
+    )
+    const modelSelect = screen.getByLabelText(lang === 'zh' ? /模型/ : /Model/)
+    expect(modelSelect).toBeVisible()
+    expect(modelSelect).toHaveFocus()
+    expect(modelSelect).toHaveAttribute('aria-invalid', 'true')
+  }
+)

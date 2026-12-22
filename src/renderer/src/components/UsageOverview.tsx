@@ -4,7 +4,10 @@ import type { AgyApi } from '../../../shared/ipc-contract'
 import { formatExact, formatTokens } from '../../../shared/format'
 import { computeUsageStats, localDay, type RangeDays } from '../../../shared/usage-stats'
 import type { UsageEntry } from '../../../shared/usage-summary'
+import type { CatalogRefreshState } from '../host-store'
 import { useI18n } from '../i18n'
+import { formatClockHHMM } from '../time'
+import { CatalogRefreshButton } from './CatalogRefreshButton'
 import { Heatmap, RangeToggle } from './charts'
 import { Icon } from './Icon'
 import { QuotaWindowList, ringStatus } from './QuotaHint'
@@ -16,12 +19,18 @@ export function UsageOverview({
   api,
   usage,
   modelName,
-  onOpenUsage
+  onOpenUsage,
+  refreshState = 'idle',
+  catalogFetchedAt,
+  onRefresh
 }: {
   api: AgyApi
   usage: AgyCliResult | undefined
   modelName: string | undefined
   onOpenUsage?: () => void
+  refreshState?: CatalogRefreshState
+  catalogFetchedAt?: number
+  onRefresh?: () => void
 }): React.JSX.Element {
   const { t } = useI18n()
   const [range, setRange] = useState<RangeDays>(30)
@@ -55,6 +64,13 @@ export function UsageOverview({
   const shares = stats ? stats.models.slice(0, MODELS_SHOWN) : []
   const otherShare = stats ? stats.models.slice(MODELS_SHOWN).reduce((a, m) => a + m.share, 0) : 0
   const pct = (share: number): string => `${Math.round(share * 100)}%`
+  const updatedTime =
+    catalogFetchedAt !== undefined && Number.isFinite(catalogFetchedAt)
+      ? formatClockHHMM(catalogFetchedAt)
+      : null
+  const showStatus =
+    !!onRefresh &&
+    (refreshState === 'refreshing' || refreshState === 'error' || updatedTime !== null)
 
   return (
     <section className="usage-overview" aria-label={t('usageOverview')}>
@@ -63,8 +79,45 @@ export function UsageOverview({
           <Icon name="activity" size={15} />
           {t('usageOverview')}
         </h2>
-        <RangeToggle value={range} onChange={setRange} />
+        <div className="ov-head-actions">
+          {onRefresh && <CatalogRefreshButton state={refreshState} onClick={onRefresh} />}
+          <RangeToggle value={range} onChange={setRange} />
+        </div>
       </div>
+      {showStatus && (
+        <div
+          className={refreshState === 'error' ? 'catalog-status-bar warn' : 'catalog-status-bar'}
+          aria-live="polite"
+        >
+          <span className="catalog-status-main">
+            {refreshState === 'refreshing' ? (
+              <>
+                <Icon name="refresh" size={13} className="spinning" />
+                <span>{t('catalogRefreshing')}</span>
+              </>
+            ) : refreshState === 'error' ? (
+              <>
+                <Icon name="alert" size={13} />
+                <span>
+                  {updatedTime
+                    ? t('catalogRefreshErrorCached', { time: updatedTime })
+                    : t('catalogRefreshErrorNoCache')}
+                </span>
+              </>
+            ) : (
+              <>
+                <Icon name="checkCircle" size={13} />
+                <span>{t('catalogSyncedAt', { time: updatedTime ?? '' })}</span>
+              </>
+            )}
+          </span>
+          {refreshState === 'error' && (
+            <button type="button" className="btn sm quiet" onClick={onRefresh}>
+              {t('retry')}
+            </button>
+          )}
+        </div>
+      )}
       {stats && stats.turns === 0 && <p className="ov-empty">{t('overviewEmpty')}</p>}
       {stats && stats.turns > 0 && (
         <>

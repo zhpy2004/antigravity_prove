@@ -205,3 +205,87 @@ test('selectSession on a cleaned-up worktree whose load fails ends in the empty 
   expect(result.current.views.gone.loading).toBe(false)
   expect(result.current.views.gone.items.some((i) => i.type === 'notice')).toBe(false)
 })
+
+test('unknown selectable configOptions appear in More options menu, unlocalized values stay selectable, and keyboard Home/End/Esc work', async () => {
+  const api = fakeApi()
+  const base = turn1View()
+  const view = {
+    ...base,
+    configOptions: [
+      ...base.configOptions.map((o) =>
+        o.id === 'thought_level'
+          ? {
+              ...o,
+              currentValue: 'max',
+              options: [
+                { value: 'none', name: 'none' },
+                ...o.options,
+                { value: 'max', name: 'max' }
+              ]
+            }
+          : o
+      ),
+      {
+        id: 'speed',
+        name: 'speed',
+        currentValue: 'standard',
+        options: [
+          { value: 'standard', name: 'standard', description: 'Standard latency' },
+          { value: 'fast', name: 'fast', description: 'Lower latency' }
+        ]
+      },
+      {
+        id: 'reasoning_budget',
+        name: 'reasoning_budget',
+        currentValue: '16k',
+        options: [
+          { value: 'auto', name: 'auto' },
+          { value: '16k', name: '16k' }
+        ]
+      },
+      {
+        id: 'empty_dim',
+        name: 'empty_dim',
+        currentValue: '',
+        options: []
+      }
+    ]
+  }
+  render(<Composer view={view} sessionId="s1" api={api} queue={[]} />)
+
+  const bar = screen.getByTestId('composer-controls')
+  const labels = [...bar.querySelectorAll('[data-control]')].map((c) =>
+    c.getAttribute('data-control')
+  )
+  expect(labels).toEqual(['folder', 'mode', 'model', 'more', 'tier'])
+
+  // Unlocalized thinking level 'max' renders raw and 'none' is selectable.
+  const modelPill = screen.getByRole('button', { name: /^Model/ })
+  expect(modelPill).toHaveTextContent('max')
+  await userEvent.click(modelPill)
+  await userEvent.click(screen.getByRole('menuitemradio', { name: /^none/ }))
+  expect(api.setConfig).toHaveBeenCalledWith('s1', 'thought_level', 'none')
+
+  // More options does not render a false non-default count badge from mutable Runtime Catalog values.
+  const moreBtn = screen.getByRole('button', { name: /^More options/ })
+  expect(moreBtn).not.toHaveTextContent(/\d/)
+  expect(moreBtn).not.toHaveAttribute('data-tone', 'has-extra')
+  await userEvent.click(moreBtn)
+  const menu = screen.getByRole('menu', { name: 'More options' })
+  expect(within(menu).queryByRole('group', { name: 'empty_dim' })).toBeNull()
+  expect(within(menu).getByRole('group', { name: 'speed' })).toBeInTheDocument()
+  expect(within(menu).getByRole('group', { name: 'reasoning_budget' })).toBeInTheDocument()
+
+  // Keyboard Home / End / Escape restores focus to trigger without cancelling.
+  await userEvent.keyboard('{End}')
+  expect(within(menu).getByRole('menuitemradio', { name: /^16k/ })).toHaveFocus()
+  await userEvent.keyboard('{Home}')
+  expect(within(menu).getByRole('menuitemradio', { name: /^standard/ })).toHaveFocus()
+  await userEvent.keyboard('{Escape}')
+  expect(screen.queryByRole('menu', { name: 'More options' })).toBeNull()
+  expect(moreBtn).toHaveFocus()
+
+  await userEvent.click(moreBtn)
+  await userEvent.click(screen.getByRole('menuitemradio', { name: /^fast/ }))
+  expect(api.setConfig).toHaveBeenCalledWith('s1', 'speed', 'fast')
+})

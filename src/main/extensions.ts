@@ -157,6 +157,10 @@ type RecordEntry = { entry: SkillEntry; root: Root; folder: string }
 export class Extensions {
   private changing = false
   constructor(private o: Options) {}
+  /** Switch the agy Core executable path after a reload. */
+  setAgyPath(agy: string): void {
+    this.o.agy = agy
+  }
   private async roots(cwd: string | null): Promise<Root[]> {
     const roots: Root[] = []
     const add = (dir: string, scope: Scope, shared = false): void => {
