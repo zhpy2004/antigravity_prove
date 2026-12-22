@@ -1,6 +1,6 @@
 {
   "name": "antigravity-desktop",
-  "version": "1.6.0",
+  "version": "1.6.1",
   "description": "Desktop client for the official agy (Google Antigravity CLI)",
   "main": "./out/main/index.js",
   "author": "zhpy2004",
