@@ -12,12 +12,12 @@ A Windows desktop client for the official `agy` command-line tool (Google Antigr
 
 **Chat**
 
-- Streaming replies with three views: normal, thinking and verbose.
+- Streaming replies: live steps and running items appear directly while a turn runs, then collapse into a single summary row when finished—click to inspect the step details.
 - Type `@` to mention project files and `/` to use commands and skills, or drag in images and files.
 - Keep sending messages while a turn is running. They are queued, and you can edit, reorder or send them at once.
 - `agy` can ask you questions on a card, with single choice, multiple choice or your own answer.
 - Select some text to reply to it. In long conversations, jump between turns and add bookmarks.
-- Switch the model, thinking level and [permission mode](#permission-modes), and see how much context is used.
+- Switch the model, thinking level, [permission mode](#permission-modes) and extra options, and see context usage (including uncategorized estimates). New models or options from `agy` can be refreshed without waiting for a client release, and the app detects `agy` upgrades with one-click reload and changelog notes.
 
 **Approvals**
 
@@ -27,6 +27,7 @@ A Windows desktop client for the official `agy` command-line tool (Google Antigr
 
 - Sessions are grouped by project. Search, rename, pin, favorite, tag, group and archive them.
 - A new session can have its own Git worktree and branch, so it does not touch the code you are working on.
+- Fork a conversation from any reply to explore an alternative direction from the same context.
 
 **Code changes**
 
@@ -39,20 +40,20 @@ A Windows desktop client for the official `agy` command-line tool (Google Antigr
 - **Terminal**: PowerShell, CMD and Git Bash. It keeps running when you hide it.
 - **Web preview**: start your project's dev server, read the console, pick elements, or mark up a screenshot for `agy`.
 - **Files and documents**: preview code, Markdown, images, PDF and Office documents, and edit text files.
-- **Plan and background tasks**: follow progress, read logs, and stop or retry tasks.
+- **Activity, plan and background tasks**: a unified Activity card appears in the right rail while tasks or subagents are running; click it to follow live logs, native subagents and parallel workers in the Activity tab. Static rail cards start collapsed and remember your choices.
 - **Parallel work**: run several sub-sessions in the same project at once.
-- **Scheduled tasks**: run work at set times while the app is open.
+- **Scheduled tasks**: run cron or one-time tasks while the app is open; if a task's pinned model is retired, it stops with a clear error instead of silently switching models.
 - **Code review**: check the current changes and list the problems found.
 
 **Extensions**
 
 - **Skills**: search, create, import, edit and disable them.
-- **MCP servers**: use local programs or remote HTTP servers, sign in to remote servers with OAuth, and turn each one on or off per session.
+- **MCP servers**: use local programs or remote HTTP servers, sign in to remote servers with OAuth, get clear prompts for missing environment variables, and turn each one on or off per session.
 - **agy plugins**: install, enable, disable and uninstall them.
 
 **Usage and appearance**
 
-- See your quota, reset times, the share of each model, daily usage and an activity heatmap.
+- See remaining quota and reset times across all quota groups (instant cached startup, sub-second warm refresh, and live sync when running `/usage` in chat), plus model share, daily usage and an activity heatmap.
 - Four themes: Starry night, Dawn, Minimal dark and Minimal light. They can follow the system's light or dark mode.
 - Chinese and English interface, system notifications, a system tray icon, and a small pet that shows what is going on.
 
@@ -113,7 +114,8 @@ Some of the app's own tools, such as updating the plan or asking you a question,
 | `Ctrl+N` | New session |
 | `Ctrl+K` | Command palette |
 | `Ctrl+B` | Show or hide the sidebar |
-| `Ctrl+O` | Switch the chat view |
+| `Ctrl+Shift+D` | Open or close code changes |
+| ``Ctrl+` `` | Open or hide the terminal |
 | `Ctrl+,` | Settings |
 | `Esc` | Stop the current turn |
 
@@ -138,6 +140,8 @@ npm run dev
 | `npm run typecheck` | Check types |
 | `npm run lint` | Lint the code |
 | `npm test` | Run the tests |
+| `npm run check` | Run typecheck, lint and tests |
+| `npm run check:agy-contract` | Zero-quota contract check against local `agy` CLI/ACP |
 | `npm run build:win` | Build the Windows installer into `dist/` |
 
 Built with Electron, React and TypeScript. The app drives `agy` over standard input and output with ACP (Agent Client Protocol).
