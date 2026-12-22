@@ -1,5 +1,6 @@
 import { execFile } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
+import type { Stats } from 'node:fs'
 import {
   copyFile,
   lstat,
@@ -66,9 +67,26 @@ export function skillMetadata(
 ): Pick<SkillEntry, 'name' | 'description' | 'modelInvocable' | 'slashInvocable'> {
   if (typeof text !== 'string' || Buffer.byteLength(text) > limit || text.includes('\0'))
     return invalid()
-  const front = /^\uFEFF?---[ \t]*\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/.exec(text)
-  if (!front || front[1].length > 32768) return invalid()
-  const doc = parseDocument(front[1], { schema: 'core', uniqueKeys: true })
+  const start = text.startsWith('\uFEFF') ? 1 : 0
+  const openEnd = text.indexOf('\n', start)
+  if (openEnd < 0 || !/^---[ \t]*$/.test(text.slice(start, openEnd).replace(/\r$/, '')))
+    return invalid()
+  let bodyEnd = -1
+  let lineStart = openEnd + 1
+  while (lineStart <= text.length) {
+    const nl = text.indexOf('\n', lineStart)
+    const rawEnd = nl < 0 ? text.length : nl
+    if (/^---[ \t]*$/.test(text.slice(lineStart, rawEnd).replace(/\r$/, ''))) {
+      bodyEnd = lineStart
+      break
+    }
+    if (nl < 0) break
+    lineStart = nl + 1
+  }
+  if (bodyEnd <= openEnd + 1) return invalid()
+  const frontBody = text.slice(openEnd + 1, bodyEnd).replace(/\r?\n$/, '')
+  if (frontBody.length > 32768) return invalid()
+  const doc = parseDocument(frontBody, { schema: 'core', uniqueKeys: true })
   if (doc.errors.length || doc.warnings.length) return invalid()
   const data = doc.toJS({ maxAliasCount: 0 })
   if (
@@ -104,7 +122,7 @@ export function skillMetadata(
     slashInvocable: data['disable-slash-command'] !== true
   }
 }
-async function stat(path: string): Promise<import('node:fs').Stats | null> {
+async function stat(path: string): Promise<Stats | null> {
   try {
     const s = await lstat(path)
     if (s.isSymbolicLink()) throw new Error('EXT_LINK')

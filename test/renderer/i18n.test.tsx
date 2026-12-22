@@ -1,3 +1,5 @@
+import { readdirSync, readFileSync } from 'node:fs'
+import { join, resolve } from 'node:path'
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import App from '../../src/renderer/src/App'
@@ -19,6 +21,34 @@ test('every English string has a Chinese one with the same placeholders', () => 
     expect(zh[k], k).not.toBe('')
     expect(placeholders(zh[k]), k).toEqual(placeholders(en[k]))
   }
+})
+
+test('every i18n key is referenced in src/', () => {
+  const srcRoot = resolve('src')
+  const i18nPath = resolve('src/renderer/src/i18n.ts')
+  const chunks: string[] = []
+  const walk = (dir: string): void => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const full = join(dir, entry.name)
+      if (entry.isDirectory()) walk(full)
+      else if (/\.tsx?$/.test(entry.name)) {
+        const text = readFileSync(full, 'utf8')
+        if (full === i18nPath) {
+          const dictStart = text.indexOf('const en = {')
+          const helperStart = text.indexOf('export const dictionaries')
+          if (dictStart >= 0 && helperStart > dictStart) {
+            chunks.push(text.slice(0, dictStart), text.slice(helperStart))
+          }
+        } else {
+          chunks.push(text)
+        }
+      }
+    }
+  }
+  walk(srcRoot)
+  const corpus = chunks.join('\n')
+  const unused = Object.keys(dictionaries.en).filter((k) => !new RegExp(`\\b${k}\\b`).test(corpus))
+  expect(unused).toEqual([])
 })
 
 test('language: saved choice first, else the system language', () => {

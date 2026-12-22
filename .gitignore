@@ -21,3 +21,4 @@ private-plugins/
 !/docs/plugins.md
 !/docs/images/
 !/docs/adr/
+!/docs/agents/

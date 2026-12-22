@@ -2,6 +2,7 @@ import { existsSync, mkdtempSync, readdirSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { PromptQueue } from '../../src/main/queue'
+import { assertJsonStoreContract } from './json-store-contract'
 
 let dir: string
 let file: string
@@ -79,4 +80,17 @@ test('atomic write leaves no .tmp behind', () => {
   expect(existsSync(file)).toBe(true)
   expect(existsSync(file + '.tmp')).toBe(false)
   expect(readdirSync(dir).sort()).toEqual(['queue.json'])
+})
+
+assertJsonStoreContract('PromptQueue', {
+  fileName: 'queue.json',
+  create: (filePath, io) => new PromptQueue(filePath, io),
+  load: (q) => q.load(),
+  writeSample: (q) => {
+    q.enqueue('s1', 'sample')
+  },
+  readCount: (q) => q.list('s1').length,
+  writePrototypeKey: (q, key) => {
+    q.enqueue(key, 'value')
+  }
 })

@@ -32,6 +32,7 @@ import type {
   AskAnswers,
   Attachment,
   ConfigOption,
+  ConversationLabels,
   ManagerEvent,
   QueueOp,
   QueuedPrompt,
@@ -277,10 +278,7 @@ export interface AgyApi {
   newSession(cwd: string, features?: Record<string, boolean>): Promise<SessionInit>
   forkSession(parent: string, turn: number, name: string): Promise<ForkResult>
   loadSession(id: string, cwd: string): Promise<SessionInit>
-  changeConversation(
-    sessionId: string,
-    labels: import('./types').ConversationLabels
-  ): Promise<import('./types').ConversationLabels>
+  changeConversation(sessionId: string, labels: ConversationLabels): Promise<ConversationLabels>
   listSessions(): Promise<SessionSummary[]>
   send(id: string, text: string, attachments?: Attachment[]): Promise<'sent' | 'queued'>
   cancel(id: string): Promise<void>
