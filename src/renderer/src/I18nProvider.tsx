@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useLayoutEffect, useMemo, useState } from 'react'
 import { I18nContext, initialLang, makeI18n, type Lang } from './i18n'
 
 /**
@@ -29,7 +29,7 @@ export function I18nProvider({
     },
     [onChange]
   )
-  useEffect(() => {
+  useLayoutEffect(() => {
     document.documentElement.lang = lang === 'zh' ? 'zh-CN' : 'en'
   }, [lang])
   const value = useMemo(() => makeI18n(lang, setLang), [lang, setLang])

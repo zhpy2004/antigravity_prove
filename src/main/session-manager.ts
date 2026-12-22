@@ -25,15 +25,6 @@ import { orderedConfigIds } from '../shared/config-order'
 import type { UsageEntry } from '../shared/usage-summary'
 import type { PluginSessionPort } from './plugins/feature-service'
 import { restoreTurnDurations } from './brain-activity'
-
-/** PromptResponse.usage keys (Phase 1 measured) copied into the usage log. */
-const TOKEN_KEYS = [
-  'inputTokens',
-  'outputTokens',
-  'cachedReadTokens',
-  'thoughtTokens',
-  'totalTokens'
-] as const
 import type {
   AcpSessionUpdate,
   AcpToolCall,
@@ -56,6 +47,15 @@ import type {
   SessionSummary,
   WrapUpAction
 } from '../shared/types'
+
+/** PromptResponse.usage keys (Phase 1 measured) copied into the usage log. */
+const TOKEN_KEYS = [
+  'inputTokens',
+  'outputTokens',
+  'cachedReadTokens',
+  'thoughtTokens',
+  'totalTokens'
+] as const
 
 export type { QueueOp, ManagerEvent }
 
