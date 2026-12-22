@@ -1,11 +1,12 @@
 import type { AgyApi } from '../../../shared/ipc-contract'
 import type { AgyPluginInfo } from '../../../shared/agy-cli-data'
 import { groups, skillGroup, skillSummary, folderId } from './skill-catalog'
-type Group = keyof typeof groups
 import { ExtensionActions, type SkillRow } from './ExtensionActions'
 import { useI18n } from '../i18n'
 import { Icon } from '../components/Icon'
 import './skills.css'
+
+type Group = keyof typeof groups
 
 export function SkillLibrary({
   rows,

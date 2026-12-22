@@ -1,3 +1,4 @@
+import { availableParallelism } from 'node:os'
 import { resolve } from 'path'
 import { defineConfig } from 'vitest/config'
 import react from '@vitejs/plugin-react'
@@ -6,6 +7,10 @@ import { pluginAliases } from './src/shared/plugin-build.ts'
 const plugins = pluginAliases(process.env, import.meta.dirname)
 // Globs treat backslash as an escape, so build them from a forward-slash form of the directory.
 const privateDir = plugins.dir?.replaceAll('\\', '/')
+
+const isWindows = process.platform === 'win32'
+// Heavy git/process tests saturate Windows process creation under unbounded parallelism.
+const winMaxWorkers = Math.min(4, Math.max(1, availableParallelism() - 1))
 
 export default defineConfig({
   resolve: {
@@ -17,6 +22,8 @@ export default defineConfig({
   },
   test: {
     globals: true,
+    testTimeout: isWindows ? 15_000 : 5_000,
+    ...(isWindows ? { maxWorkers: winMaxWorkers } : {}),
     projects: [
       {
         extends: true,
