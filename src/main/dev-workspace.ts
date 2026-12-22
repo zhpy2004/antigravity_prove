@@ -8,7 +8,8 @@ import type {
   DevEvent,
   DevProfile,
   DevSnapshot,
-  ShellName
+  ShellName,
+  TerminalInfo
 } from '../shared/dev-workspace'
 import type { PluginToolDef } from '../shared/plugin-api'
 import { DevProcesses } from './dev-processes'
@@ -502,6 +503,15 @@ export class DevWorkspace {
         ?.processes.list()
         .some((t) => t.code === undefined) ?? false
     )
+  }
+  /** Read-only list of profile dev servers for the session (never allocates a new space). */
+  servers(id: string): TerminalInfo[] {
+    const space = this.spaces.get(id)
+    if (!space) return []
+    return space.processes
+      .list()
+      .filter((t) => Boolean(t.profile))
+      .map((t) => (t.profile ? { ...t, profile: publicProfile(t.profile) } : t))
   }
   afterTurn(id: string): void {
     this.spaces.get(id)?.browser.auto()

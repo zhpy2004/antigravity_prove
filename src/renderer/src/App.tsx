@@ -1,4 +1,6 @@
-import { useCallback, useContext, useEffect, useRef, useState } from 'react'
+import { ForkProvider } from './components/SessionForks'
+import { ScheduleContext } from './components/schedule-context'
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { UxStudyContext } from './ux-study-context'
 import { CommandMenu } from './components/CommandMenu'
 import type { AgyApi, CatalogSurface } from '../../shared/ipc-contract'
@@ -12,6 +14,7 @@ import { FilePreviewContext, type FileTarget } from './file-links'
 import { Composer } from './components/Composer'
 import { PlanBox } from './components/PlanBox'
 import { SessionRail } from './components/SessionRail'
+import { resolveActivityItemId, useActivitySnapshot } from './components/activity-state'
 import { Sidebar } from './components/Sidebar'
 import { DevButtons } from './components/DevPanels'
 import { WorkspaceTools } from './components/WorkspaceTools'
@@ -19,9 +22,9 @@ import { closeDraft } from './components/editor-drafts'
 import { useDevDock } from './components/dev-dock'
 import { TitleBar } from './components/TitleBar'
 import { Welcome } from './components/Welcome'
+import { useSessions } from './store'
 import { ChangelogDialog } from './components/ChangelogDialog'
 import { Icon } from './components/Icon'
-import { nextViewMode, useSessions, type ViewMode } from './store'
 import { useI18n } from './i18n'
 import { I18nProvider } from './I18nProvider'
 import { useGitChanges, usePr } from './git-store'
@@ -81,7 +84,6 @@ function Shell({ api, host }: { api: AgyApi; host: HostState }): React.JSX.Eleme
   const { t, lang } = useI18n()
   const uxStudy = useContext(UxStudyContext)
   const s = useSessions(api)
-  const [mode, setMode] = useState<ViewMode>('normal')
   const [page, setPage] = useState<'chat' | 'settings'>('chat')
   const [section, setSection] = useState<SettingsSection>('general')
   // The banner's "Log in" asks the account page for the login step, once per click.
@@ -93,14 +95,8 @@ function Shell({ api, host }: { api: AgyApi; host: HostState }): React.JSX.Eleme
   } | null>(null)
   const mainRef = useRef<HTMLElement>(null)
   const inSettings = page === 'settings'
-  // Start in the preferred transcript view once the settings file has been read.
   const { loaded, settings } = host
   const look = useLook(loaded ? settings.appearance.look : undefined)
-  const [viewApplied, setViewApplied] = useState(false)
-  if (loaded && !viewApplied) {
-    setViewApplied(true)
-    setMode(settings.defaultView)
-  }
   const [sidebarOpen, setSidebarOpen] = usePersistentFlag('layout.sidebar', true)
   const [railOpen, setRailOpen] = usePersistentFlag('layout.rail', true)
   // Narrow windows hide the rail whatever was saved; the title-bar button only shows it for now.
@@ -151,6 +147,25 @@ function Shell({ api, host }: { api: AgyApi; host: HostState }): React.JSX.Eleme
     void api.setCatalogSurface(surface).catch(() => {})
   }, [api, surface])
   const activeRow = view ? rows.find((r) => r.sessionId === view.sessionId) : undefined
+  // The sidebar owns the session list while mounted. A new session can also start with
+  // the sidebar closed. Load missing parents and worktree details for branch navigation.
+  useEffect(() => {
+    if (sidebarOpen || !s.activeId || activeRow) return
+    let live = true
+    void api
+      .listSessions()
+      .then((sessions) => {
+        if (!live) return
+        setRows((known) => {
+          const ids = new Set(known.map((r) => r.sessionId))
+          return [...known, ...sessions.filter((r) => !ids.has(r.sessionId))]
+        })
+      })
+      .catch(() => {})
+    return () => {
+      live = false
+    }
+  }, [api, sidebarOpen, s.activeId, activeRow])
   const worktreeCleaned =
     !!view && (view.worktreeGone === true || activeRow?.worktree === 'removed')
   const dock = useDevDock(api, view && !inSettings && !worktreeCleaned ? view.sessionId : undefined)
@@ -189,6 +204,22 @@ function Shell({ api, host }: { api: AgyApi; host: HostState }): React.JSX.Eleme
       setDiff((d) => ({ focusPath, seq: d.seq + 1 }))
     },
     [openTab]
+  )
+  const openActivity = useCallback(
+    (itemId?: string): void => {
+      openTab({ key: 'activity', kind: 'activity', resource: itemId })
+    },
+    [openTab]
+  )
+  const activitySnapshot = useActivitySnapshot(api, view?.sessionId ?? '', view?.running)
+  const runningSubagents = useMemo(
+    () =>
+      activitySnapshot.running.filter(
+        (item) =>
+          item.kind === 'subagent' ||
+          (item.kind === 'task' && item.source === 'brain' && item.status === 'running')
+      ),
+    [activitySnapshot.running]
   )
   // "View" on the composer's pending-comments note.
   useEffect(() => {
@@ -242,9 +273,6 @@ function Shell({ api, host }: { api: AgyApi; host: HostState }): React.JSX.Eleme
         e.preventDefault()
         if (tool?.kind === 'diff') closeDiff()
         else openDiff()
-      } else if (!e.shiftKey && k === 'o') {
-        e.preventDefault()
-        setMode(nextViewMode)
       } else if (!e.shiftKey && k === 'b') {
         e.preventDefault()
         setSidebarOpen(!sidebarOpen)
@@ -276,355 +304,385 @@ function Shell({ api, host }: { api: AgyApi; host: HostState }): React.JSX.Eleme
       activeSession={activeSession}
       openSettings={openPluginSettings}
     >
-      <div
-        className={`app${sidebarOpen ? '' : ' no-sidebar'}`}
-        style={{ '--sidebar-w': `${sidebarWidth}px` } as React.CSSProperties}
-      >
-        {look === 'sky' && <Starfield />}
-        <TitleBar
-          dev={
-            <>
-              {uxStudy && (
-                <CommandMenu
-                  actions={[
-                    {
-                      id: 'general',
-                      label: t('settings') + ' · ' + t('secGeneral'),
-                      terms: 'settings general theme 设置 主题',
-                      run: () => {
-                        setSection('general')
-                        setPage('settings')
-                      }
-                    },
-                    {
-                      id: 'usage',
-                      label: t('settings') + ' · ' + t('secUsage'),
-                      terms: 'usage quota 用量 配额',
-                      run: onOpenUsage
-                    },
-                    {
-                      id: 'extensions',
-                      label: t('settings') + ' · ' + t('secExtensions'),
-                      terms: 'extensions plugins skills mcp 扩展 插件 技能',
-                      run: () => {
-                        setSection('skills')
-                        setPage('settings')
-                      }
-                    },
-                    ...(inSettings
-                      ? [
-                          {
-                            id: 'back',
-                            label: t('back'),
-                            terms: 'chat home 返回 会话 首页',
-                            run: () => setPage('chat')
+      <ScheduleContext.Provider value={{ dock, rows, select: s.selectSession }}>
+        <ForkProvider
+          api={api}
+          view={view}
+          rows={rows}
+          select={s.selectSession}
+          onOpen={s.openSession}
+          onCreated={(row) =>
+            setRows((prev) => {
+              const next = prev.some((r) => r.sessionId === row.sessionId) ? prev : [row, ...prev]
+              if (!view || next.some((r) => r.sessionId === view.sessionId)) return next
+              const { sessionId, title, cwd, fork, source } = view
+              return [...next, { sessionId, title, cwd, fork, source }]
+            })
+          }
+        >
+          <div
+            className={`app${sidebarOpen ? '' : ' no-sidebar'}`}
+            style={{ '--sidebar-w': `${sidebarWidth}px` } as React.CSSProperties}
+          >
+            {look === 'sky' && <Starfield />}
+            <TitleBar
+              dev={
+                <>
+                  {uxStudy && (
+                    <CommandMenu
+                      actions={[
+                        {
+                          id: 'general',
+                          label: t('settings') + ' · ' + t('secGeneral'),
+                          terms: 'settings general theme 设置 主题',
+                          run: () => {
+                            setSection('general')
+                            setPage('settings')
                           }
-                        ]
-                      : []),
-                    ...(dock.id
-                      ? [
-                          {
-                            id: 'terminal',
-                            label: lang === 'zh' ? '打开终端' : 'Open terminal',
-                            terms: 'terminal powershell 终端',
-                            run: () => dock.show('terminal')
-                          },
-                          {
-                            id: 'diff',
-                            label: lang === 'zh' ? '查看文件差异' : 'View file changes',
-                            terms: 'diff changes 文件 改动 差异',
-                            run: () => openDiff()
+                        },
+                        {
+                          id: 'usage',
+                          label: t('settings') + ' · ' + t('secUsage'),
+                          terms: 'usage quota 用量 配额',
+                          run: onOpenUsage
+                        },
+                        {
+                          id: 'extensions',
+                          label: t('settings') + ' · ' + t('secExtensions'),
+                          terms: 'extensions plugins skills mcp 扩展 插件 技能',
+                          run: () => {
+                            setSection('skills')
+                            setPage('settings')
                           }
-                        ]
-                      : [])
-                  ]}
+                        },
+                        ...(inSettings
+                          ? [
+                              {
+                                id: 'back',
+                                label: t('back'),
+                                terms: 'chat home 返回 会话 首页',
+                                run: () => setPage('chat')
+                              }
+                            ]
+                          : []),
+                        ...(dock.id
+                          ? [
+                              {
+                                id: 'terminal',
+                                label: lang === 'zh' ? '打开终端' : 'Open terminal',
+                                terms: 'terminal powershell 终端',
+                                run: () => dock.show('terminal')
+                              },
+                              {
+                                id: 'diff',
+                                label: lang === 'zh' ? '查看文件差异' : 'View file changes',
+                                terms: 'diff changes 文件 改动 差异',
+                                run: () => openDiff()
+                              },
+                              {
+                                id: 'activity',
+                                label: lang === 'zh' ? '查看活动' : 'View activity',
+                                terms: 'activity tasks subagents 活动 任务 子代理',
+                                run: () => openActivity()
+                              }
+                            ]
+                          : [])
+                      ]}
+                    />
+                  )}
+                  {dock.id ? (
+                    <DevButtons dock={dock} runningCount={activitySnapshot.running.length} />
+                  ) : null}
+                </>
+              }
+              title={
+                inSettings
+                  ? t('settings')
+                  : view
+                    ? activeRow?.title || view.title || t('newSession')
+                    : undefined
+              }
+              project={!inSettings && view?.cwd ? folderName(view.cwd) : undefined}
+              sidebarOpen={sidebarOpen}
+              onToggleSidebar={() => setSidebarOpen(!sidebarOpen)}
+              railOpen={railShown && !tool}
+              onToggleRail={view && !inSettings ? (tool ? showFiles : toggleRail) : undefined}
+              running={!inSettings && view?.running}
+            />
+            <div className="workspace">
+              {sidebarOpen && (
+                <Sidebar
+                  apps={dock.apps}
+                  onApp={dock.openApp}
+                  api={api}
+                  activeId={s.activeId}
+                  openIds={s.open}
+                  canLoadSession={host.agent.info?.canLoadSession}
+                  views={s.views}
+                  onOpen={s.openSession}
+                  onList={setRows}
+                  onActivate={(id) => {
+                    setPage('chat')
+                    s.setActive(id)
+                  }}
+                  onSelect={(x) => {
+                    setPage('chat')
+                    s.selectSession(x)
+                  }}
+                  onNew={(folder) => {
+                    setPage('chat')
+                    s.clearActive()
+                    if (folder) setWelcome((w) => ({ key: w.key + 1, folder }))
+                  }}
+                  width={sidebarWidth}
+                  onResize={resizeSidebar}
+                  onSettings={() => setPage('settings')}
+                  settingsOpen={inSettings}
+                  // also re-read when any turn starts/ends: agy lists a session only after its first message
+                  // and after a login: what agy said while logged out was an auth error
+                  refreshKey={`${listVersion}:${runningIds}:${host.agent.loggedOut}:${host.login}`}
                 />
               )}
-              {dock.id ? <DevButtons dock={dock} /> : null}
-            </>
-          }
-          title={
-            inSettings
-              ? t('settings')
-              : view
-                ? activeRow?.title || view.title || t('newSession')
-                : undefined
-          }
-          project={!inSettings && view?.cwd ? folderName(view.cwd) : undefined}
-          sidebarOpen={sidebarOpen}
-          onToggleSidebar={() => setSidebarOpen(!sidebarOpen)}
-          railOpen={railShown && !tool}
-          onToggleRail={view && !inSettings ? (tool ? showFiles : toggleRail) : undefined}
-          mode={view && !inSettings ? mode : undefined}
-          running={!inSettings && view?.running}
-          onModeChange={setMode}
-        />
-        <div className="workspace">
-          {sidebarOpen && (
-            <Sidebar
-              apps={dock.apps}
-              onApp={dock.openApp}
-              api={api}
-              activeId={s.activeId}
-              openIds={s.open}
-              canLoadSession={host.agent.info?.canLoadSession}
-              views={s.views}
-              onOpen={s.openSession}
-              onList={setRows}
-              onActivate={(id) => {
-                setPage('chat')
-                s.setActive(id)
-              }}
-              onSelect={(x) => {
-                setPage('chat')
-                s.selectSession(x)
-              }}
-              onNew={(folder) => {
-                setPage('chat')
-                s.clearActive()
-                if (folder) setWelcome((w) => ({ key: w.key + 1, folder }))
-              }}
-              width={sidebarWidth}
-              onResize={resizeSidebar}
-              onSettings={() => setPage('settings')}
-              settingsOpen={inSettings}
-              // also re-read when any turn starts/ends: agy lists a session only after its first message
-              // and after a login: what agy said while logged out was an auth error
-              refreshKey={`${listVersion}:${runningIds}:${host.agent.loggedOut}:${host.login}`}
-            />
-          )}
-          <main className="main" ref={mainRef} tabIndex={-1}>
-            {(host.agent.loggedOut || host.upgrade || host.versionNotice) && (
-              <div className="banner-stack">
-                {host.agent.loggedOut && (
-                  <div className="banner" role="alert" aria-label={t('loggedOutTitle')}>
-                    <span>{t('loggedOutBody')}</span>
-                    <button
-                      type="button"
-                      className="btn primary"
-                      onClick={() => {
-                        setSection('account')
-                        setPage('settings')
-                        setLoginAsk((a) => ({ ...a, asked: a.asked + 1 }))
-                      }}
-                    >
-                      {t('logIn')}
-                    </button>
+              <main className="main" ref={mainRef} tabIndex={-1}>
+                {(host.agent.loggedOut || host.upgrade || host.versionNotice) && (
+                  <div className="banner-stack">
+                    {host.agent.loggedOut && (
+                      <div className="banner" role="alert" aria-label={t('loggedOutTitle')}>
+                        <span>{t('loggedOutBody')}</span>
+                        <button
+                          type="button"
+                          className="btn primary"
+                          onClick={() => {
+                            setSection('account')
+                            setPage('settings')
+                            setLoginAsk((a) => ({ ...a, asked: a.asked + 1 }))
+                          }}
+                        >
+                          {t('logIn')}
+                        </button>
+                      </div>
+                    )}
+                    {host.upgrade && (
+                      <div className="banner banner-upgrade" role="status" aria-live="polite">
+                        <div className="banner-main">
+                          <Icon name="refresh" size={16} className="banner-icon" />
+                          <div className="banner-text">
+                            <span className="banner-title">
+                              {t('upgradeTitle', { version: host.upgrade.availableVersion })}
+                            </span>
+                            <span className="banner-sub">
+                              {t('upgradeBody', { current: host.upgrade.currentVersion })}
+                            </span>
+                          </div>
+                        </div>
+                        <div className="banner-actions">
+                          <button
+                            type="button"
+                            className="btn primary sm"
+                            disabled={reloadingAgy}
+                            onClick={() => {
+                              setReloadingAgy(true)
+                              void api.restartAgent().finally(() => setReloadingAgy(false))
+                            }}
+                          >
+                            <Icon
+                              name="refresh"
+                              size={13}
+                              className={reloadingAgy ? 'spinning' : undefined}
+                            />
+                            <span>{reloadingAgy ? t('reloading') : t('reloadNow')}</span>
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                    {host.versionNotice && (
+                      <div className="banner banner-notice" role="status">
+                        <div className="banner-main">
+                          <Icon name="sparkle" size={15} className="banner-icon" />
+                          <div className="banner-text">
+                            <span className="banner-title">
+                              {t('versionNoticeTitle', { version: host.versionNotice.version })}
+                            </span>
+                            <span className="banner-sub">{t('versionNoticeSub')}</span>
+                          </div>
+                        </div>
+                        <div className="banner-actions">
+                          <button
+                            type="button"
+                            className="btn sm"
+                            onClick={(e) => {
+                              const version = host.versionNotice!.version
+                              setChangelogModal({ version, trigger: e.currentTarget })
+                              void host.acknowledgeVersion?.(version)
+                            }}
+                          >
+                            {t('viewChangelog')}
+                          </button>
+                          <button
+                            type="button"
+                            className="banner-dismiss"
+                            aria-label={t('dismissVersionNotice')}
+                            title={t('dismissVersionNotice')}
+                            onClick={() => {
+                              void host.acknowledgeVersion?.(host.versionNotice!.version)
+                            }}
+                          >
+                            <Icon name="x" size={14} />
+                          </button>
+                        </div>
+                      </div>
+                    )}
                   </div>
                 )}
-                {host.upgrade && (
-                  <div className="banner banner-upgrade" role="status" aria-live="polite">
-                    <div className="banner-main">
-                      <Icon name="refresh" size={16} className="banner-icon" />
-                      <div className="banner-text">
-                        <span className="banner-title">
-                          {t('upgradeTitle', { version: host.upgrade.availableVersion })}
-                        </span>
-                        <span className="banner-sub">
-                          {t('upgradeBody', { current: host.upgrade.currentVersion })}
-                        </span>
-                      </div>
-                    </div>
-                    <div className="banner-actions">
-                      <button
-                        type="button"
-                        className="btn primary sm"
-                        disabled={reloadingAgy}
-                        onClick={() => {
-                          setReloadingAgy(true)
-                          void api.restartAgent().finally(() => setReloadingAgy(false))
-                        }}
-                      >
-                        <Icon
-                          name="refresh"
-                          size={13}
-                          className={reloadingAgy ? 'spinning' : undefined}
+                {inSettings ? (
+                  <SettingsPage
+                    commands={view?.commands.map((c) => c.name)}
+                    sessionId={s.activeId ?? undefined}
+                    api={api}
+                    host={host}
+                    section={section}
+                    onSection={setSection}
+                    onClose={() => setPage('chat')}
+                    configOptions={catalogOptions}
+                    loginRequest={loginAsk.asked}
+                    startLogin={loginAsk.asked > loginAsk.shown}
+                    onLoginShown={() =>
+                      setLoginAsk((a) => (a.shown === a.asked ? a : { ...a, shown: a.asked }))
+                    }
+                  />
+                ) : view ? (
+                  <>
+                    <FilePreviewContext.Provider value={openPreview}>
+                      <Chat
+                        view={view}
+                        api={api}
+                        onRestart={() => void s.restart()}
+                        restarting={s.restarting}
+                        worktreeCleaned={worktreeCleaned}
+                        runningSubagents={runningSubagents}
+                        onOpenActivity={(tool) =>
+                          openActivity(resolveActivityItemId(activitySnapshot, tool))
+                        }
+                        onOpenActivityItem={(item) => openActivity(item.id)}
+                      />
+                    </FilePreviewContext.Provider>
+                    <div className="dock">
+                      <div className="column">
+                        <PlanBox view={view} sessionId={view.sessionId} api={api} />
+                        <Composer
+                          key={view.sessionId}
+                          view={view}
+                          sessionId={view.sessionId}
+                          api={api}
+                          queue={s.queues[view.sessionId] ?? NO_QUEUE}
+                          blockedReason={host.agent.loggedOut ? t('loggedOutBody') : undefined}
+                          worktreeCleaned={worktreeCleaned}
+                          usage={host.cli.usage}
+                          onOpenUsage={onOpenUsage}
+                          canLoadSession={host.agent.info?.canLoadSession}
+                          imagesAllowed={host.agent.info?.promptCapabilities.image ?? true}
+                          pet={{
+                            enabled: host.settings.appearance.pet,
+                            coat: host.settings.appearance.petCoat
+                          }}
                         />
-                        <span>{reloadingAgy ? t('reloading') : t('reloadNow')}</span>
-                      </button>
-                    </div>
-                  </div>
-                )}
-                {host.versionNotice && (
-                  <div className="banner banner-notice" role="status">
-                    <div className="banner-main">
-                      <Icon name="sparkle" size={15} className="banner-icon" />
-                      <div className="banner-text">
-                        <span className="banner-title">
-                          {t('versionNoticeTitle', { version: host.versionNotice.version })}
-                        </span>
-                        <span className="banner-sub">{t('versionNoticeSub')}</span>
                       </div>
                     </div>
-                    <div className="banner-actions">
-                      <button
-                        type="button"
-                        className="btn sm"
-                        onClick={(e) => {
-                          const version = host.versionNotice!.version
-                          setChangelogModal({ version, trigger: e.currentTarget })
-                          void host.acknowledgeVersion?.(version)
-                        }}
-                      >
-                        {t('viewChangelog')}
-                      </button>
-                      <button
-                        type="button"
-                        className="banner-dismiss"
-                        aria-label={t('dismissVersionNotice')}
-                        title={t('dismissVersionNotice')}
-                        onClick={() => {
-                          void host.acknowledgeVersion?.(host.versionNotice!.version)
-                        }}
-                      >
-                        <Icon name="x" size={14} />
-                      </button>
-                    </div>
-                  </div>
-                )}
-              </div>
-            )}
-            {inSettings ? (
-              <SettingsPage
-                commands={view?.commands.map((c) => c.name)}
-                sessionId={s.activeId ?? undefined}
-                api={api}
-                host={host}
-                section={section}
-                onSection={setSection}
-                onClose={() => setPage('chat')}
-                configOptions={catalogOptions}
-                loginRequest={loginAsk.asked}
-                startLogin={loginAsk.asked > loginAsk.shown}
-                onLoginShown={() =>
-                  setLoginAsk((a) => (a.shown === a.asked ? a : { ...a, shown: a.asked }))
-                }
-              />
-            ) : view ? (
-              <>
-                <FilePreviewContext.Provider value={openPreview}>
-                  <Chat
-                    view={view}
-                    mode={mode}
+                  </>
+                ) : (
+                  <Welcome
+                    key={welcome.key}
+                    initialFolder={welcome.folder}
+                    configOptions={catalogOptions}
+                    defaults={host.settings.newSession}
+                    worktreePrefs={host.settings.git.worktreeByRepo}
+                    usage={host.cli.usage}
+                    onOpenUsage={onOpenUsage}
+                    refreshState={host.catalogRefresh.state}
+                    catalogFetchedAt={host.catalog?.fetchedAt}
+                    onRefreshCatalog={() => void host.refreshCatalog()}
+                    commands={host.catalog?.commands ?? host.settings.lastCommands}
+                    imagesAllowed={host.agent.info?.promptCapabilities.image ?? true}
+                    pet={{
+                      enabled: host.settings.appearance.pet,
+                      coat: host.settings.appearance.petCoat
+                    }}
+                    onDefaultsChange={(newSession) => void host.updateSettings({ newSession })}
                     api={api}
-                    onRestart={() => void s.restart()}
-                    restarting={s.restarting}
-                    worktreeCleaned={worktreeCleaned}
+                    onCreated={(init, cwd) => {
+                      s.openSession(init, cwd)
+                      setListVersion((n) => n + 1)
+                    }}
                   />
-                </FilePreviewContext.Provider>
-                <div className="dock">
-                  <div className="column">
-                    <PlanBox view={view} sessionId={view.sessionId} api={api} />
-                    <Composer
-                      key={view.sessionId}
-                      view={view}
-                      sessionId={view.sessionId}
-                      api={api}
-                      queue={s.queues[view.sessionId] ?? NO_QUEUE}
-                      blockedReason={host.agent.loggedOut ? t('loggedOutBody') : undefined}
-                      worktreeCleaned={worktreeCleaned}
-                      usage={host.cli.usage}
-                      onOpenUsage={onOpenUsage}
-                      canLoadSession={host.agent.info?.canLoadSession}
-                      imagesAllowed={host.agent.info?.promptCapabilities.image ?? true}
-                      pet={{
-                        enabled: host.settings.appearance.pet,
-                        coat: host.settings.appearance.petCoat
-                      }}
-                    />
-                  </div>
-                </div>
-              </>
-            ) : (
-              <Welcome
-                key={welcome.key}
-                initialFolder={welcome.folder}
-                configOptions={catalogOptions}
-                defaults={host.settings.newSession}
-                worktreePrefs={host.settings.git.worktreeByRepo}
-                usage={host.cli.usage}
-                onOpenUsage={onOpenUsage}
-                refreshState={host.catalogRefresh.state}
-                catalogFetchedAt={host.catalog?.fetchedAt}
-                onRefreshCatalog={() => void host.refreshCatalog()}
-                commands={host.catalog?.commands ?? host.settings.lastCommands}
-                imagesAllowed={host.agent.info?.promptCapabilities.image ?? true}
-                pet={{
-                  enabled: host.settings.appearance.pet,
-                  coat: host.settings.appearance.petCoat
-                }}
-                onDefaultsChange={(newSession) => void host.updateSettings({ newSession })}
-                api={api}
-                onCreated={(init, cwd) => {
-                  s.openSession(init, cwd)
-                  setListVersion((n) => n + 1)
-                }}
-              />
-            )}
-          </main>
-          <FilePreviewContext.Provider value={openPreview}>
-            {view && tool && (
-              <WorkspaceTools
-                key={view.sessionId}
-                dock={dock}
-                view={view}
-                catalogOptions={catalogOptions}
-                onDiff={openDiff}
-                onActivate={s.setActive}
-              >
-                {tool.kind === 'diff' && (
-                  <DiffPane
+                )}
+              </main>
+              <FilePreviewContext.Provider value={openPreview}>
+                {view && tool && (
+                  <WorkspaceTools
                     key={view.sessionId}
-                    api={api}
+                    dock={dock}
                     view={view}
-                    summary={summary}
-                    focusPath={diff.focusPath}
-                    focusSeq={diff.seq}
-                    onClose={closeDiff}
-                    onCompareChanged={refreshChanges}
-                    settings={host.settings.diff}
-                    onSettings={(d) => void host.updateSettings({ diff: d })}
-                    pr={pr}
-                    branchPrefix={host.settings.git.branchPrefix}
-                  />
+                    catalogOptions={catalogOptions}
+                    onDiff={openDiff}
+                    onActivate={s.setActive}
+                  >
+                    {tool.kind === 'diff' && (
+                      <DiffPane
+                        key={view.sessionId}
+                        api={api}
+                        view={view}
+                        summary={summary}
+                        focusPath={diff.focusPath}
+                        focusSeq={diff.seq}
+                        onClose={closeDiff}
+                        onCompareChanged={refreshChanges}
+                        settings={host.settings.diff}
+                        onSettings={(d) => void host.updateSettings({ diff: d })}
+                        pr={pr}
+                        branchPrefix={host.settings.git.branchPrefix}
+                      />
+                    )}
+                    {preview && (
+                      <FilePreviewPane
+                        key={tool.key}
+                        api={api}
+                        sessionId={dock.id}
+                        target={preview}
+                        narrow={narrow}
+                        onClose={closePreview}
+                        onFiles={showFiles}
+                      />
+                    )}
+                  </WorkspaceTools>
                 )}
-                {preview && (
-                  <FilePreviewPane
-                    key={tool.key}
+                {view && railShown && !tool && !inSettings && (
+                  <SessionRail
+                    view={view}
                     api={api}
-                    sessionId={dock.id}
-                    target={preview}
-                    narrow={narrow}
-                    onClose={closePreview}
-                    onFiles={showFiles}
+                    summary={summary}
+                    onOpenDiff={openDiff}
+                    onOpenActivity={openActivity}
+                    activitySnapshot={activitySnapshot}
+                    pr={pr.state?.pr ?? null}
+                    row={activeRow}
                   />
                 )}
-              </WorkspaceTools>
-            )}
-            {view && railShown && !tool && !inSettings && (
-              <SessionRail
-                view={view}
+              </FilePreviewContext.Provider>
+            </div>
+            {changelogModal && (
+              <ChangelogDialog
                 api={api}
-                summary={summary}
-                onOpenDiff={openDiff}
-                pr={pr.state?.pr ?? null}
-                row={activeRow}
+                version={changelogModal.version}
+                trigger={changelogModal.trigger}
+                fallbackFocus={() =>
+                  document.querySelector<HTMLElement>('.sidebar-settings') ?? mainRef.current
+                }
+                onClose={() => setChangelogModal(null)}
               />
             )}
-          </FilePreviewContext.Provider>
-        </div>
-        {changelogModal && (
-          <ChangelogDialog
-            api={api}
-            version={changelogModal.version}
-            trigger={changelogModal.trigger}
-            fallbackFocus={() =>
-              document.querySelector<HTMLElement>('.sidebar-settings') ?? mainRef.current
-            }
-            onClose={() => setChangelogModal(null)}
-          />
-        )}
-      </div>
+          </div>
+        </ForkProvider>
+      </ScheduleContext.Provider>
     </PluginProvider>
   )
 }

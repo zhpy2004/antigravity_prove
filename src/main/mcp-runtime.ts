@@ -424,7 +424,18 @@ export class McpRuntime {
   forget(s: ManagedServer): void {
     if (s.auth === 'oauth') forgetGrant(s, this.oauth)
   }
-  async inspect(a: InspectAction): Promise<InspectResult> {
+  /** Check an approved launch before replacing persisted settings. No business calls. */
+  async probe(s: ManagedServer, spec: McpServerSpec): Promise<McpInspection> {
+    const connection = new Connection(s, spec, this.cwd, this.oauth, false)
+    try {
+      return await connection.inspect()
+    } catch (cause) {
+      throw new Error('MCP_CONNECT', { cause })
+    } finally {
+      await connection.close()
+    }
+  }
+  async inspect(a: InspectAction, valid: () => boolean = () => true): Promise<InspectResult> {
     if (!a || !['inspect', 'authorize', 'forget', 'prompt', 'resource'].includes(a.kind))
       throw new Error('MCP_ID')
     const s = this.store.list().find((x) => x.id === a.id)
@@ -441,6 +452,7 @@ export class McpRuntime {
       ))
     )
       return {}
+    if (!valid()) return {}
     if (a.kind === 'forget') {
       if (s.enabled || s.auth !== 'oauth' || this.store.list().find((x) => x.id === s.id)?.enabled)
         throw new Error('MCP_ID')
@@ -455,6 +467,7 @@ export class McpRuntime {
     let error = 'MCP_CONNECT'
     return this.store
       .mount([s.id], async ([spec]) => {
+        if (!valid()) return {}
         const c = new Connection(s, spec, this.cwd, this.oauth, a.kind === 'authorize')
         try {
           const inventory = await c.inspect()

@@ -124,6 +124,42 @@ test("limits list only the windows agy reports for the selected model's group", 
   expect(screen.queryByRole('region', { name: 'Limits' })).toBeNull()
 })
 
+test('switching from Gemini to each Orchestrator keeps both shared quota windows', async () => {
+  const api = apiWith([entry(1)])
+  const models = [
+    'Gemini 4 Neon',
+    'Orchestrator (Neon)',
+    'Orchestrator (Carbon)',
+    'Orchestrator (Argon)'
+  ]
+  const proUsage = {
+    ...usage,
+    data: {
+      groups: [
+        {
+          name: 'Gemini Models',
+          description: 'Models within this group: ' + models.join(', '),
+          buckets: [
+            { id: 'gemini-weekly', window: 'weekly', remaining_fraction: 0.8 },
+            { id: 'gemini-5h', window: '5h', remaining_fraction: 0.7 }
+          ]
+        }
+      ]
+    }
+  }
+  const overview = (modelName: string) => (
+    <UsageOverview api={api} usage={proUsage} modelName={modelName} />
+  )
+  const { rerender } = render(overview(models[0]))
+  await screen.findByText('turns in the last 30 days')
+  for (const model of models) {
+    rerender(overview(model))
+    const limits = within(screen.getByRole('region', { name: 'Limits' }))
+    expect(limits.getByText('Weekly')).toBeInTheDocument()
+    expect(limits.getByText('5 hours')).toBeInTheDocument()
+  }
+})
+
 test('no turns yet shows the empty hint', async () => {
   render(<UsageOverview api={apiWith([])} usage={undefined} modelName={undefined} />)
   expect(await screen.findByText('Stats start after your first message')).toBeInTheDocument()

@@ -62,11 +62,7 @@ test('general preferences save through updateSettings', async () => {
   expect(api.setCatalogSurface).toHaveBeenCalledWith('settings')
   await userEvent.click(screen.getByRole('switch', { name: 'Match system light and dark' }))
   expect(api.updateSettings).toHaveBeenCalledWith({ theme: 'dark' })
-  await userEvent.selectOptions(
-    screen.getByRole('combobox', { name: 'Default transcript view' }),
-    'verbose'
-  )
-  expect(api.updateSettings).toHaveBeenCalledWith({ defaultView: 'verbose' })
+  expect(screen.queryByRole('combobox', { name: 'Default transcript view' })).toBeNull()
   await userEvent.selectOptions(
     await screen.findByRole('combobox', { name: 'Model' }),
     'gemini-3.8-flash'

@@ -31,7 +31,7 @@ async function renderUserMessage(text: string): Promise<void> {
       activeSession={() => null}
       openSettings={() => {}}
     >
-      <Chat view={{ ...view, running: false }} mode="normal" api={api} />
+      <Chat view={{ ...view, running: false }} api={api} />
     </PluginProvider>
   )
   await act(async () => {})

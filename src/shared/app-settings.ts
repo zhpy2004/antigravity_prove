@@ -16,7 +16,6 @@ export const LOOKS: readonly Look[] = ['sky', 'plain']
 export interface AppSettings {
   lang: 'system' | 'zh' | 'en'
   theme: 'system' | 'light' | 'dark'
-  defaultView: 'normal' | 'thinking' | 'verbose'
   /** Selected defaults for new sessions (mode / model / thought_level and any extra configOptions). */
   newSession: Record<string, string>
   /** System notifications while the window is in the background. */
@@ -54,7 +53,6 @@ export interface AppSettings {
 export const DEFAULT_SETTINGS: AppSettings = {
   lang: 'system',
   theme: 'system',
-  defaultView: 'normal',
   newSession: {},
   notifications: { permission: true, ask: true, turnEnd: true },
   diff: { layout: 'unified', hideWhitespace: false, wordHighlight: true, paneWidth: 560 },
@@ -118,7 +116,6 @@ export function normalizeSettings(raw: unknown): AppSettings {
   return {
     lang: oneOf(r.lang, ['system', 'zh', 'en'], d.lang),
     theme: oneOf(r.theme, ['system', 'light', 'dark'], d.theme),
-    defaultView: oneOf(r.defaultView, ['normal', 'thinking', 'verbose'], d.defaultView),
     newSession: sanitizeNewSession(r.newSession),
     notifications: {
       permission: bool(n.permission, d.notifications.permission),

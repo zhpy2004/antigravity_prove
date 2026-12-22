@@ -1,13 +1,6 @@
 import { Icon } from './Icon'
-import { useI18n, type MessageKey } from '../i18n'
-import type { ViewMode } from '../store'
+import { useI18n } from '../i18n'
 import { SlotBoundary, usePlugins } from '../plugins/PluginProvider'
-
-const VIEWS: { mode: ViewMode; label: MessageKey; tip: MessageKey }[] = [
-  { mode: 'normal', label: 'viewNormal', tip: 'viewNormalTip' },
-  { mode: 'thinking', label: 'viewThinking', tip: 'viewThinkingTip' },
-  { mode: 'verbose', label: 'viewVerbose', tip: 'viewVerboseTip' }
-]
 
 /**
  * Custom title bar (the window uses titleBarStyle: 'hidden'; Windows draws its own
@@ -21,8 +14,6 @@ export function TitleBar({
   onToggleSidebar,
   railOpen,
   onToggleRail,
-  mode,
-  onModeChange,
   running
 }: {
   dev?: React.ReactNode
@@ -32,8 +23,6 @@ export function TitleBar({
   onToggleSidebar: () => void
   railOpen?: boolean
   onToggleRail?: () => void
-  mode?: ViewMode
-  onModeChange?: (mode: ViewMode) => void
   running?: boolean
 }): React.JSX.Element {
   const { t, lang, setLang } = useI18n()
@@ -60,23 +49,6 @@ export function TitleBar({
       </div>
       <div className="titlebar-right">
         {dev}
-        {mode && (
-          <div className="view-switch" role="radiogroup" aria-label={t('viewLabel')}>
-            {VIEWS.map((v) => (
-              <button
-                type="button"
-                key={v.mode}
-                role="radio"
-                aria-checked={mode === v.mode}
-                className={mode === v.mode ? 'on' : undefined}
-                title={t(v.tip)}
-                onClick={() => onModeChange?.(v.mode)}
-              >
-                {t(v.label)}
-              </button>
-            ))}
-          </div>
-        )}
         {enabled.map((p) =>
           (p.slots.titlebarItems ?? []).map((Item, i) => (
             <div className="titlebar-plugin" key={`${p.manifest.id}:${i}`}>

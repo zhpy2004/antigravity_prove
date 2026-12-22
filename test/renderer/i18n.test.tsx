@@ -49,18 +49,17 @@ test('the app follows the language setting; the title bar switch saves the choic
   expect(await screen.findByRole('button', { name: '新建会话' })).toBeInTheDocument()
 })
 
-test('the default transcript view comes from the settings', async () => {
+test('an old defaultView cannot restore the transcript switch', async () => {
   const api = fakeApi()
   api.getSettings.mockResolvedValue({ ...DEFAULT_SETTINGS, defaultView: 'verbose' })
   api.listSessions.mockResolvedValue([{ sessionId: 's1', title: 'Probe', cwd: 'C:\\w' }])
   api.loadSession.mockResolvedValue({ sessionId: 's1', configOptions: [] })
   render(<App api={api} />)
   await userEvent.click(await screen.findByRole('button', { name: 'Probe' }))
-  const views = await screen.findByRole('radiogroup', { name: 'Transcript view' })
-  expect(within(views).getByRole('radio', { name: 'Verbose' })).toHaveAttribute(
-    'aria-checked',
-    'true'
-  )
+  expect(screen.queryByRole('radiogroup', { name: 'Transcript view' })).toBeNull()
+  const event = new KeyboardEvent('keydown', { key: 'o', ctrlKey: true, cancelable: true })
+  window.dispatchEvent(event)
+  expect(event.defaultPrevented).toBe(false)
 })
 
 test('relative times in Chinese', () => {
@@ -91,16 +90,17 @@ test('known mode / thinking values are translated; model names stay as agy sends
   )
 })
 
-test('transcript chrome in Chinese: notices, working indicator, tool rows', () => {
+test('transcript chrome in Chinese: notices, working indicator, tool rows', async () => {
   let v = applyHostEvent(turn1View(), { kind: 'turn_start', text: 'go' })
   v = applyHostEvent(v, { kind: 'turn_end', result: { stopReason: 'cancelled' } })
   v = applyHostEvent(v, { kind: 'turn_start', text: 'again' })
   render(
     <I18nProvider initial="zh">
-      <Chat view={v} mode="normal" api={fakeApi()} />
+      <Chat view={v} api={fakeApi()} />
     </I18nProvider>
   )
   expect(screen.getByText('已中断')).toBeInTheDocument()
   expect(screen.getByLabelText('运行中')).toHaveTextContent('运行中…')
+  await userEvent.click(screen.getByRole('button', { name: '执行过程' }))
   expect(screen.getByText('读取 hello.txt')).toBeInTheDocument()
 })

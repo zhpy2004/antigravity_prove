@@ -86,7 +86,7 @@ test('sent messages show their attachments; queued ones show a paperclip count',
     text: 'look',
     attachments: [{ kind: 'file', path: 'C:\\w\\notes.txt', name: 'notes.txt' }]
   })
-  render(<Chat view={v} mode="normal" api={fakeApi()} />)
+  render(<Chat view={v} api={fakeApi()} />)
   expect(screen.getByText('notes.txt')).toBeInTheDocument()
 
   const queue: QueuedPrompt[] = [

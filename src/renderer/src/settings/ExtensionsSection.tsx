@@ -35,6 +35,13 @@ function useManagedMcp(
   const [items, setItems] = useState<ManagedServer[]>([])
   const [failed, setFailed] = useState(false)
   const [revision, setRevision] = useState(0)
+  useEffect(
+    () =>
+      api.onHost((event) => {
+        if (event.type === 'mcp') setRevision((n) => n + 1)
+      }),
+    [api]
+  )
   useEffect(() => {
     let live = true
     api.managedMcp().then(
@@ -108,6 +115,13 @@ export function ExtensionsSection({
   const [failed, setFailed] = useState<ExtensionTab[]>([])
   const search = useRef<HTMLInputElement>(null)
   const [refresh, setRefresh] = useState(0)
+  useEffect(
+    () =>
+      api.onHost((event) => {
+        if (event.type === 'extensions-changed') setRefresh((n) => n + 1)
+      }),
+    [api]
+  )
   const managed = useManagedMcp(api, refresh)
   const [editor, edit] = useState<ManagedServer | null | undefined>(undefined)
   useEffect(() => {

@@ -203,7 +203,7 @@ test('user message renders plugin blocks via the plugin', async () => {
       activeSession={() => null}
       openSettings={() => {}}
     >
-      <Chat view={userView(BLOCK)} mode="normal" api={api} />
+      <Chat view={userView(BLOCK)} api={api} />
     </PluginProvider>
   )
   await act(async () => {})
@@ -223,7 +223,7 @@ test('blocks of a disabled plugin stay as text', async () => {
       activeSession={() => null}
       openSettings={() => {}}
     >
-      <Chat view={userView(BLOCK)} mode="normal" api={api} />
+      <Chat view={userView(BLOCK)} api={api} />
     </PluginProvider>
   )
   await act(async () => {})

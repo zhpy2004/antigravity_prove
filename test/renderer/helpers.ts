@@ -24,6 +24,10 @@ export function fakeApi(): AgyApi & { [K in keyof AgyApi]: ReturnType<typeof vi.
   let settings: AppSettings = { ...DEFAULT_SETTINGS }
   return {
     newSession: vi.fn(async () => ({ sessionId: 'new', configOptions: [] })),
+    forkSession: vi.fn(async () => ({
+      init: { sessionId: 'fork', configOptions: [] },
+      cwd: 'C:\\w'
+    })),
     loadSession: vi.fn(async (id: string) => ({ sessionId: id, configOptions: [] })),
     changeConversation: vi.fn(
       async (_id: string, labels: import('../../src/shared/types').ConversationLabels) => labels
@@ -134,6 +138,20 @@ export function fakeApi(): AgyApi & { [K in keyof AgyApi]: ReturnType<typeof vi.
     changeMcp: vi.fn(async () => 'saved' as const),
     sessionFeatures: vi.fn(async () => []),
     setSessionFeature: vi.fn(async () => 'reloaded' as const),
+    activityList: vi.fn(async (sessionId: string) => ({
+      sessionId,
+      running: [],
+      completed: [],
+      updatedAt: 0
+    })),
+    activityDetail: vi.fn(async () => null),
+    activityWatch: vi.fn(async () => {}),
+    activityClear: vi.fn(async (sessionId: string) => ({
+      sessionId,
+      running: [],
+      completed: [],
+      updatedAt: 0
+    })),
     onHost: vi.fn(() => () => {})
   } as never
 }

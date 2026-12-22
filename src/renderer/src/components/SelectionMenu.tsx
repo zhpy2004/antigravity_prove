@@ -170,7 +170,7 @@ function replyOf(range: Range): Element | null {
   const node = range.commonAncestorContainer
   const el = node instanceof Element ? node : node.parentElement
   const msg = el?.closest('.msg.agent') ?? null
-  if (!msg || el?.closest('.msg-actions')) return null
+  if (!msg || el?.closest('.msg-actions, .turn-changes')) return null
   return msg
 }
 

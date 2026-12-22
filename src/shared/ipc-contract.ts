@@ -24,6 +24,7 @@ import type {
   WorktreeStep
 } from './git-types'
 import type { PluginInfo, SessionFeatureInfo } from './plugin-api'
+import type { ActivityDetail, ActivitySnapshot } from './activity'
 import type {
   AgentInfo,
   AgyUpgradeInfo,
@@ -36,6 +37,7 @@ import type {
   QueuedPrompt,
   RuntimeCatalog,
   SessionInit,
+  ForkResult,
   SessionSummary
 } from './types'
 
@@ -76,7 +78,9 @@ export type HostBroadcast =
   | { type: 'work-open'; init: SessionInit; cwd: string }
   | { type: 'work-change'; sessionId: string }
   | { type: 'work-title'; sessionId: string; title: string }
+  | { type: 'activity'; sessionId: string }
   | { type: 'mcp' }
+  | { type: 'extensions-changed' }
   /** Progress of a worktree being created for a new session. */
   | {
       type: 'worktree'
@@ -111,6 +115,7 @@ export type FilePreview =
 
 export type AgyMethod =
   | 'newSession'
+  | 'forkSession'
   | 'loadSession'
   | 'changeConversation'
   | 'listSessions'
@@ -177,9 +182,14 @@ export type AgyMethod =
   | 'changeMcp'
   | 'sessionMcp'
   | 'setSessionMcp'
+  | 'activityList'
+  | 'activityDetail'
+  | 'activityWatch'
+  | 'activityClear'
 
 const METHODS: ReadonlySet<string> = new Set<AgyMethod>([
   'newSession',
+  'forkSession',
   'loadSession',
   'changeConversation',
   'listSessions',
@@ -245,7 +255,11 @@ const METHODS: ReadonlySet<string> = new Set<AgyMethod>([
   'managedMcp',
   'changeMcp',
   'sessionMcp',
-  'setSessionMcp'
+  'setSessionMcp',
+  'activityList',
+  'activityDetail',
+  'activityWatch',
+  'activityClear'
 ])
 
 /** The main process dispatches only these names, so the renderer can't reach arbitrary properties. */
@@ -256,6 +270,7 @@ export function isAgyMethod(x: unknown): x is AgyMethod {
 export interface AgyApi {
   /** `features`: the welcome page's plugin toggles for the new session (feature key → on). */
   newSession(cwd: string, features?: Record<string, boolean>): Promise<SessionInit>
+  forkSession(parent: string, turn: number, name: string): Promise<ForkResult>
   loadSession(id: string, cwd: string): Promise<SessionInit>
   changeConversation(
     sessionId: string,
@@ -393,6 +408,12 @@ export interface AgyApi {
   sessionFeatures(sessionId: string | null): Promise<SessionFeatureInfo[]>
   /** 'deferred': the session is busy and reloads when its turn ends. Rejects if the reload fails. */
   setSessionFeature(sessionId: string, key: string, on: boolean): Promise<'reloaded' | 'deferred'>
+  activityList(sessionId: string): Promise<ActivitySnapshot>
+  activityDetail(sessionId: string, itemId: string): Promise<ActivityDetail | null>
+  /** Enable or disable on-demand brain watching for a session while its Activity panel is open. */
+  activityWatch(sessionId: string | null): Promise<void>
+  /** Dismiss one completed item or bulk-clear completed items via bounded desktop watermark. */
+  activityClear(sessionId: string, itemId?: string): Promise<ActivitySnapshot>
   /** Local path of a dropped file (preload only, no IPC). */
   pathForFile(file: File): string
   onHost(cb: (e: HostBroadcast) => void): () => void

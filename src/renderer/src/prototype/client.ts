@@ -4,6 +4,7 @@ import type {
   AcpSessionUpdate,
   Attachment,
   ConfigOption,
+  ForkTurn,
   HostEvent,
   ManagerEvent,
   QueuedPrompt,
@@ -281,7 +282,7 @@ export async function createPrototype(base: AgyApi, options: ConfigOption[]): Pr
   }
   function start(id: string, text: string, attachments?: Attachment[]): void {
     const s = sessions[id]
-    if (!s.history.some((e) => e.type === 'host' && e.event.kind === 'turn_start'))
+    if (!s.row.fork && !s.history.some((e) => e.type === 'host' && e.event.kind === 'turn_start'))
       s.row.title = text.slice(0, 42)
     s.row.updatedAt = new Date().toISOString()
     host(id, { kind: 'turn_start', text, attachments })
@@ -365,6 +366,39 @@ export async function createPrototype(base: AgyApi, options: ConfigOption[]): Pr
       for (const [key, on] of Object.entries(features ?? {}))
         await api.setSessionFeature(s.row.sessionId, key, on)
       return initial(s.row.sessionId)
+    },
+    async forkSession(parent, turn, title) {
+      const source = sessions[parent]
+      const turns: ForkTurn[] = []
+      let current: ForkTurn | undefined
+      for (const e of source.history) {
+        if (e.type === 'host') {
+          if (e.event.kind === 'fork_history') turns.push(...e.event.turns)
+          if (e.event.kind === 'turn_start') current = { user: e.event.text, assistant: '' }
+          if (e.event.kind === 'turn_end' && current) {
+            turns.push(current)
+            current = undefined
+          }
+        } else if (
+          e.type === 'update' &&
+          current &&
+          e.update.sessionUpdate === 'agent_message_chunk'
+        ) {
+          const text = (e.update.content as { text?: string })?.text
+          if (text) current.assistant += text
+        }
+        if (turns.length >= turn) break
+      }
+      if (!turns[turn - 1]?.assistant) throw Error('FORK_TURN')
+      const cwd = source.row.cwd ?? root
+      const child = makeSession(title, cwd)
+      const id = child.row.sessionId
+      child.row.fork = { parent, turn }
+      opened.add(id)
+      host(id, { kind: 'fork_history', fork: child.row.fork, title, turns: turns.slice(0, turn) })
+      basics(id)
+      broadcast({ type: 'sessions' })
+      return { init: initial(id), cwd }
     },
     async loadSession(id, cwd) {
       opened.add(id)

@@ -7,6 +7,7 @@ import { BrowserPanel, TerminalSurface } from './DevPanels'
 import type { Dock, Pane, ToolTab } from './dev-dock'
 import { closeDraft } from './editor-drafts'
 import { WorkPanel } from './WorkPanel'
+import { ActivityPanel } from './ActivityPanel'
 import { McpPanel } from './SkillWidget'
 import { Icon, type IconName } from './Icon'
 import './workspace-tools.css'
@@ -21,7 +22,8 @@ const labels: Record<Pane, [string, string]> = {
   parallel: ['并行协作', 'Parallel work'],
   schedule: ['定时任务', 'Scheduled tasks'],
   review: ['代码审查', 'Code review'],
-  pr: ['PR 与 CI', 'PR & CI']
+  pr: ['PR 与 CI', 'PR & CI'],
+  activity: ['活动', 'Activity']
 }
 const tabIcons: Record<Pane, IconName> = {
   terminal: 'terminal',
@@ -34,7 +36,8 @@ const tabIcons: Record<Pane, IconName> = {
   schedule: 'refresh',
   review: 'search',
   pr: 'branch',
-  mcpApp: 'puzzle'
+  mcpApp: 'puzzle',
+  activity: 'activity'
 }
 export function WorkspaceTools({
   dock: d,
@@ -53,11 +56,14 @@ export function WorkspaceTools({
 }): React.JSX.Element {
   const { state, act, error, zh } = useWorkspace(d)
   const { layout: l, patch, active } = d
-  const [menu, setMenu] = useState<'add' | 'more'>()
+  const selected = active?.key
+  const [menuState, setMenuState] = useState<{ kind: 'add' | 'more'; key?: string }>()
+  const menu = menuState && menuState.key === selected ? menuState.kind : undefined
+  const setMenu = (kind: 'add' | 'more' | undefined): void =>
+    setMenuState(kind ? { kind, key: selected } : undefined)
   const header = useRef<HTMLDivElement>(null)
   const openFile = useContext(FilePreviewContext)
   const label = (kind: Pane): string => labels[kind][zh ? 0 : 1]
-  const selected = active?.key
   const tabName = (t: ToolTab): string =>
     (t.title ??
       (t.kind === 'terminal'
@@ -112,7 +118,7 @@ export function WorkspaceTools({
   useEffect(() => {
     if (!menu) return
     const outside = (e: PointerEvent): void => {
-      if (!header.current?.contains(e.target as Node)) setMenu(undefined)
+      if (!header.current?.contains(e.target as Node)) setMenuState(undefined)
     }
     document.addEventListener('pointerdown', outside)
     header.current?.querySelector<HTMLElement>('[role=menuitem]')?.focus()
@@ -154,6 +160,18 @@ export function WorkspaceTools({
   const width = l.width ?? Math.round(window.innerWidth * 0.44)
   const resize = (value: number): void =>
     patch({ width: Math.max(340, Math.min(window.innerWidth - 260, value)) })
+  const addMenuKinds = [
+    'browser',
+    'file',
+    'diff',
+    'plan',
+    'activity',
+    'tasks',
+    'parallel',
+    'schedule',
+    'review',
+    'pr'
+  ] as const
   return (
     <aside
       aria-label={zh ? '工作区工具' : 'Workspace tools'}
@@ -313,19 +331,7 @@ export function WorkspaceTools({
                     {shell}
                   </button>
                 ))}
-                {(
-                  [
-                    'browser',
-                    'file',
-                    'diff',
-                    'plan',
-                    'tasks',
-                    'parallel',
-                    'schedule',
-                    'review',
-                    'pr'
-                  ] as const
-                ).map((kind) => (
+                {addMenuKinds.map((kind) => (
                   <button key={kind} role="menuitem" onClick={() => void add(kind)}>
                     {label(kind)}
                   </button>
@@ -407,6 +413,15 @@ export function WorkspaceTools({
         )}
         {active?.kind === 'browser' && active.resource === pageId && pageId && (
           <BrowserPanel key={pageId} dock={d} />
+        )}
+        {active?.kind === 'activity' && (
+          <ActivityPanel
+            sessionId={d.id}
+            api={d.api}
+            selectedItemId={active.resource}
+            onBack={() => d.open({ kind: 'activity', key: 'activity', resource: undefined })}
+            onSelect={(itemId) => d.open({ kind: 'activity', key: 'activity', resource: itemId })}
+          />
         )}
         {active &&
           ['plan', 'tasks', 'parallel', 'schedule', 'review', 'pr'].includes(active.kind) && (

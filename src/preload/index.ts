@@ -10,6 +10,7 @@ const call =
 
 const api: AgyApi = {
   newSession: call('newSession'),
+  forkSession: call('forkSession'),
   loadSession: call('loadSession'),
   changeConversation: call('changeConversation'),
   listSessions: call('listSessions'),
@@ -76,6 +77,10 @@ const api: AgyApi = {
   setSessionMcp: call('setSessionMcp'),
   sessionFeatures: call('sessionFeatures'),
   setSessionFeature: call('setSessionFeature'),
+  activityList: call('activityList'),
+  activityDetail: call('activityDetail'),
+  activityWatch: call('activityWatch'),
+  activityClear: call('activityClear'),
   // Sandboxed renderers no longer get File.path; Electron's webUtils gives the real path.
   pathForFile: (file) => webUtils.getPathForFile(file),
   onHost(cb) {

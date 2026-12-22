@@ -485,6 +485,24 @@ describe('WorktreeService', () => {
     return { service, store, events, folder: r.dir }
   }
 
+  it('shares an ordinary project but isolates a fork of a managed worktree at the parent branch', async () => {
+    const { service, store, folder } = svc(repo())
+    expect(await service.forkFolder('p', folder, 'Regular')).toBe(folder)
+    const parent = await service.createWorktree({
+      folder,
+      sourceBranch: 'main',
+      firstMessage: 'Parent'
+    })
+    await service.attachWorktreeSession(parent.id, 'p')
+    fs.writeFileSync(join(parent.cwd, 'uncommitted.txt'), 'parent only')
+    const child = await service.forkFolder('p', parent.cwd, 'Alternative')
+    expect(child).not.toBe(parent.cwd)
+    expect(store.byCwd(child)?.sourceBranch).toBe(store.byId(parent.id)?.branch)
+    expect(fs.existsSync(join(child, 'uncommitted.txt'))).toBe(false)
+    expect(fs.readFileSync(join(parent.cwd, 'uncommitted.txt'), 'utf8')).toBe('parent only')
+    service.touch(child, Date.now(), 'c')
+    expect(store.bySession('c')?.cwd).toBe(child)
+  })
   it('creates, broadcasts progress, attaches the session and touches lastOpenedAt', async () => {
     const r = repo()
     const { service, store, events, folder } = svc(r)

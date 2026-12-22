@@ -12,6 +12,7 @@ import type { ManagerEvent } from '../shared/types'
 import {
   WORK_MODEL_UNAVAILABLE,
   formatUnavailableModelError,
+  type ScheduleInput,
   type Finding,
   type PullStatus,
   type Schedule,
@@ -22,7 +23,7 @@ import {
 import { parseUnifiedDiff } from '../shared/diff-parse'
 import { isSensitivePath } from './sensitive-paths'
 import { maskText } from './mcp-mask'
-import { Schedules, validateSchedule, nextTime } from './schedules'
+import { Schedules, validateSchedule, nextTime, alreadyApproved } from './schedules'
 import { autoMerge, readPull, failing } from './git/pr-monitor'
 
 export class WorkModelUnavailableError extends Error {
@@ -41,7 +42,7 @@ interface Deps {
   manager: () => SessionManager | null
   git: GitService
   emit: (event: HostBroadcast) => void
-  confirm: (op: string, detail: string) => Promise<boolean>
+  confirm: (op: string, detail: string, rule?: ScheduleInput) => Promise<boolean>
   archive: (id: string) => Promise<boolean>
   archived: (id: string) => boolean
   title: (id: string) => string | undefined
@@ -50,8 +51,18 @@ const str = { type: 'string' }
 const definitions: [string, string, Record<string, unknown>, string[]][] = [
   [
     'work_schedule',
-    'Propose a new desktop task with a local five-field cron expression OR a future Unix time in milliseconds. Requires user confirmation. No catch-up, automatic edits, or inherited session grants.',
-    { name: str, prompt: str, cron: str, once: { type: 'integer' } },
+    'Create a task in this desktop project. Supply exactly one of cron (local five-field expression) or once (future Unix milliseconds). Set enabled=false to save it paused immediately. Enabling requires confirmation. Each run opens a fresh session while the app is open, without catch-up, auto edits or inherited grants.',
+    {
+      name: { type: 'string', maxLength: 120 },
+      prompt: { type: 'string', maxLength: 12000 },
+      cron: { type: 'string', description: 'Minute hour day month weekday, e.g. 0 18 * * 1-5' },
+      once: { type: 'integer' },
+      enabled: {
+        type: 'boolean',
+        description:
+          'Omit or set false to save paused immediately. True requests confirmation before enabling.'
+      }
+    },
     ['name', 'prompt']
   ],
   [
@@ -222,8 +233,8 @@ export class WorkService {
     file: string
   ) {
     this.labels = new ConversationStore(file + '.conversations.json')
-    this.schedules = new Schedules(file, async (row) =>
-      this.launch(row.parent, row.cwd, row.prompt, row)
+    this.schedules = new Schedules(file, async (row, started) =>
+      this.launch(row.parent, row.cwd, row.prompt, { schedule: row, started })
     )
   }
   start(): void {
@@ -258,6 +269,18 @@ export class WorkService {
       if (run.status === 'running' || run.status === 'starting') return true
     }
     return false
+  }
+  /** Read-only snapshot of project-scoped child runs for the unified Activity monitor. */
+  activityRuns(id: string): WorkRun[] {
+    try {
+      const cwd = this.cwd(id)
+      const scoped = new Set(this.scope(cwd))
+      return [...this.runs.values()]
+        .filter((run) => run.id !== id && scoped.has(run.id))
+        .map((run) => ({ ...run }))
+    } catch {
+      return []
+    }
   }
   interrupt(): void {
     for (const run of this.runs.values()) {
@@ -349,14 +372,10 @@ export class WorkService {
         run.end = undefined
       }
     }
-    if (e.event.kind === 'turn_end' && run) {
+    if ((e.event.kind === 'turn_end' || e.event.kind === 'turn_error') && run) {
       run.end = Date.now()
-      run.status =
-        e.event.result.stopReason === 'end_turn'
-          ? 'done'
-          : e.event.result.stopReason === 'cancelled'
-            ? 'stopped'
-            : 'failed'
+      const reason = e.event.kind === 'turn_end' ? e.event.result.stopReason : 'error'
+      run.status = reason === 'end_turn' ? 'done' : reason === 'cancelled' ? 'stopped' : 'failed'
       try {
         this.schedules.finish(id, run.status)
       } catch {
@@ -369,9 +388,17 @@ export class WorkService {
     parent: string,
     cwd: string,
     prompt: string,
-    schedule?: Schedule,
-    review = false,
-    valid = () => true
+    {
+      schedule,
+      review = false,
+      valid = () => true,
+      started
+    }: {
+      schedule?: Schedule
+      review?: boolean
+      valid?: () => boolean
+      started?: (session: string) => void
+    } = {}
   ): Promise<string> {
     const m = this.manager()
     if (this.starting + [...this.runs.values()].filter((r) => r.status === 'running').length >= 12)
@@ -426,8 +453,9 @@ export class WorkService {
         opened = true
         try {
           const skills = schedule?.skills?.map((x) => '/' + x).join(' ')
-          m.send(id, (skills ? skills + '\n' : '') + prompt)
           run.status = 'running'
+          started?.(id)
+          m.send(id, (skills ? skills + '\n' : '') + prompt)
         } catch (e) {
           run.status = 'failed'
           throw e
@@ -449,7 +477,7 @@ export class WorkService {
   ): Promise<string> {
     const cwd = this.cwd(id)
     if (!valid()) throw Error('WORK_CANCELLED')
-    if (fresh) return this.launch(id, cwd, prompt, undefined, false, valid)
+    if (fresh) return this.launch(id, cwd, prompt, { valid })
     this.manager().send(id, prompt)
     return id
   }
@@ -457,7 +485,7 @@ export class WorkService {
     if (!Array.isArray(prompts) || !prompts.length || prompts.length > 6) throw Error('WORK_LIMIT')
     const cwd = this.cwd(id)
     const list = prompts.map((p) => text(p))
-    return Promise.all(list.map((p) => this.launch(id, cwd, p, undefined, false, valid)))
+    return Promise.all(list.map((p) => this.launch(id, cwd, p, { valid })))
   }
   private send(origin: string, target: string, message: string): void {
     if (origin === target || this.cwd(origin) !== this.cwd(target)) throw Error('WORK_SESSION')
@@ -601,10 +629,12 @@ export class WorkService {
     }
     if (method === 'work_schedule') {
       if (this.runs.has(id)) throw Error('WORK_DEPTH')
-      const { name, prompt, cron, once } = args
+      const manager = this.manager()
+      const { name, prompt, cron, once, enabled = false } = args
       if (
         typeof name !== 'string' ||
         typeof prompt !== 'string' ||
+        typeof enabled !== 'boolean' ||
         (cron !== undefined && typeof cron !== 'string') ||
         (once !== undefined && typeof once !== 'number') ||
         (cron === undefined) === (once === undefined)
@@ -615,7 +645,7 @@ export class WorkService {
         prompt,
         cron,
         once,
-        enabled: true,
+        enabled,
         catchUp: false,
         mode: 'default' as const
       }
@@ -623,17 +653,24 @@ export class WorkService {
       const next = nextTime(rule, Date.now())
       if (!next) throw Error('SCHEDULE_DATE')
       if (
-        !(await this.deps.confirm(
-          'schedule',
-          [cwd, name, cron ?? new Date(next).toLocaleString(), 'default', prompt].join('\n')
-        )) ||
+        (enabled && !(await this.deps.confirm('schedule', cwd, rule))) ||
         !valid() ||
+        manager !== this.deps.manager() ||
         this.cwd(id) !== cwd
       )
         return { cancelled: true }
       const saved = this.schedules.save(id, cwd, rule)
       this.changed(id)
-      return { id: saved.id, next: saved.next }
+      return {
+        id: saved.id,
+        name: saved.name,
+        enabled: saved.enabled,
+        cron: saved.cron,
+        once: saved.once,
+        next: saved.next,
+        nextLocal: new Date(saved.next!).toLocaleString(),
+        timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone
+      }
     }
     if (method === 'work_review_report') {
       const parent = this.runs.get(id)?.parent
@@ -778,26 +815,18 @@ export class WorkService {
         break
       case 'save':
       case 'enable': {
-        const rule =
-          a.kind === 'save' ? a.value : { ...this.schedules.find(a.id, cwd), enabled: a.enabled }
+        const old = a.id !== undefined ? this.schedules.find(a.id, cwd) : undefined
+        const rule = a.kind === 'save' ? a.value : { ...old!, enabled: a.enabled }
         validateSchedule(rule)
+        if (!nextTime(rule, Date.now())) throw Error('SCHEDULE_DATE')
         if (
           rule.enabled &&
-          !(await this.deps.confirm(
-            'schedule',
-            [
-              cwd,
-              rule.name,
-              rule.cron ?? new Date(rule.once!).toLocaleString(),
-              rule.mode,
-              rule.model,
-              rule.mcp?.join(', '),
-              rule.skills?.join(', '),
-              rule.prompt
-            ].join('\n')
-          ))
+          !alreadyApproved(old, rule) &&
+          !(await this.deps.confirm('schedule', cwd, rule))
         )
-          break
+          return { ...this.snapshot(id), cancelled: true }
+        if (m !== this.deps.manager() || this.cwd(id) !== cwd) throw Error('WORK_SESSION')
+        if (old && !this.schedules.rows.includes(old)) throw Error('SCHEDULE_MISSING')
         this.schedules.save(id, cwd, rule, a.id)
         break
       }
@@ -812,7 +841,7 @@ export class WorkService {
         const old = this.reviews.get(id)
         if (old && m.isRunning(old.id)) throw Error('REVIEW_RUNNING')
         const diff = await this.deps.git.gitDiff(id, cwd, { scope: 'all' })
-        await this.launch(id, cwd, reviewPrompt(diff.patch), undefined, true)
+        await this.launch(id, cwd, reviewPrompt(diff.patch), { review: true })
         break
       }
       case 'dismiss':

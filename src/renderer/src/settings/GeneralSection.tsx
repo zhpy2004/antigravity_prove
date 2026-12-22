@@ -99,16 +99,6 @@ export function GeneralSection({
         onChange={(lang) => save({ lang })}
       />
       <ThemePicker settings={settings} save={updateSettings} />
-      <Select
-        label={t('defaultView')}
-        value={settings.defaultView}
-        options={[
-          { value: 'normal', label: t('viewNormal') },
-          { value: 'thinking', label: t('viewThinking') },
-          { value: 'verbose', label: t('viewVerbose') }
-        ]}
-        onChange={(defaultView) => save({ defaultView })}
-      />
 
       <div className="settings-section-head">
         <h3>{t('newSessionDefaults')}</h3>

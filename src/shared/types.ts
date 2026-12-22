@@ -122,6 +122,21 @@ export interface SessionInit {
   tierName?: string
   tier?: Tier
 }
+/** A branch inherits conversation text, never authorizations or live tool state. */
+export interface ForkTurn {
+  user: string
+  assistant: string
+  files?: string[]
+  interrupted?: boolean
+}
+export interface ForkOrigin {
+  parent: string
+  turn: number
+}
+export interface ForkResult {
+  init: SessionInit
+  cwd: string
+}
 /** What agy says about itself in `initialize`. */
 export interface AgentInfo {
   name?: string
@@ -138,6 +153,7 @@ export interface ConversationLabels {
   conversationGroupId?: string
 }
 export interface SessionSummary {
+  fork?: ForkOrigin
   labels?: ConversationLabels
   sessionId: string
   title?: string
@@ -182,17 +198,26 @@ export interface WrapUpAction {
 }
 export type PermissionResolution = 'allowed' | 'denied' | 'cancelled' | 'auto'
 export type HostEvent =
+  | {
+      kind: 'fork_history'
+      fork: ForkOrigin
+      title: string
+      turns: ForkTurn[]
+      shortened?: boolean
+    }
   | { kind: 'turn_start'; text: string; attachments?: Attachment[] }
   /** An informational line in the transcript (e.g. a missing attachment); the turn goes on. */
   | { kind: 'notice'; text: string }
-  | { kind: 'turn_end'; result: PromptResult }
+  | { kind: 'turn_end'; result: PromptResult; durationMs?: number }
+  /** Restored per-turn durations (aligned with replayed user prompts) on session reload. */
+  | { kind: 'turn_durations'; durations: (number | undefined)[] }
   | { kind: 'plan'; steps: PlanStep[] }
   | { kind: 'wrapup'; recap: string; actions: WrapUpAction[] }
   | { kind: 'ask'; askId: string; questions: AskQuestion[] }
   | { kind: 'ask_resolved'; askId: string; answers: AskAnswers | 'cancelled' }
   /** Not answered within the in-turn wait: the turn goes on without it, the card stays open. */
   | { kind: 'ask_deferred'; askId: string }
-  | { kind: 'permission'; requestKey: string; params: PermissionView }
+  | { kind: 'permission'; requestKey: string; params: PermissionView; autoApproved?: true }
   | { kind: 'permission_resolved'; requestKey: string; resolution: PermissionResolution }
   | { kind: 'agent_exit'; code: number | null }
   | { kind: 'turn_error'; message: string } // session/prompt failed with an RPC error (agent still alive)
@@ -209,6 +234,8 @@ export interface ToolItem {
   status: ToolStatus
   title: string
   summary?: string
+  /** UI identity from an MCP wrapper, even if the final update omits its arguments. */
+  desktopTool?: boolean
   paths: string[]
   diffs: { path: string; oldText?: string; newText: string }[]
   output?: string
@@ -226,6 +253,8 @@ export type TranscriptItem =
       id: string
       text: string
       echo?: string
+      /** Measured by the host on the user item of a completed turn. Absent on ACP replay. */
+      durationMs?: number
       /** user items: images / files sent with the message (shown by the host). */
       attachments?: Attachment[]
     }
@@ -248,6 +277,8 @@ export type TranscriptItem =
   | { type: 'notice'; id: string; text: string; resetAt?: number }
 export interface SessionView {
   sessionId: string
+  fork?: ForkOrigin
+  forkShortened?: boolean
   title?: string
   cwd?: string
   tierName?: string

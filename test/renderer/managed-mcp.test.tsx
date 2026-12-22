@@ -1,4 +1,4 @@
-import { render, screen, within, fireEvent, waitFor } from '@testing-library/react'
+import { act, render, screen, within, fireEvent, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import App from '../../src/renderer/src/App'
 import { Composer } from '../../src/renderer/src/components/Composer'
@@ -35,6 +35,23 @@ async function setup() {
   await screen.findByText('docs')
   return { api, user }
 }
+
+test('assistant changes refresh the open settings inventory without reopening the tab', async () => {
+  const { api } = await setup()
+  api.managedMcp.mockResolvedValue([{ ...sample, id: 'added-by-assistant' }])
+  act(() => {
+    for (const [listener] of api.onHost.mock.calls) listener({ type: 'mcp' })
+  })
+  expect(await screen.findByText('added-by-assistant')).toBeInTheDocument()
+  expect(screen.queryByText('docs')).toBeNull()
+  api.extension.mockClear()
+  act(() => {
+    for (const [listener] of api.onHost.mock.calls) listener({ type: 'extensions-changed' })
+  })
+  await waitFor(() =>
+    expect(api.extension).toHaveBeenCalledWith(expect.objectContaining({ kind: 'catalog' }))
+  )
+})
 
 test('local stdio form keeps arguments separate, never enables on save, and surfaces launch errors', async () => {
   const { api, user } = await setup()

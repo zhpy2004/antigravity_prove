@@ -64,8 +64,9 @@ test('sidebar New session calls onNew when given', async () => {
   expect(api.pickFolder).not.toHaveBeenCalled()
 })
 
-test('a tool row expands on click in Normal view', async () => {
-  render(<Chat view={turn1View()} mode="normal" api={fakeApi()} />)
+test('a tool row expands on click in work details', async () => {
+  render(<Chat view={turn1View()} api={fakeApi()} />)
+  await userEvent.click(screen.getByRole('button', { name: 'Work details' }))
   const row = screen.getAllByTestId('tool-row')[2]
   const toggle = within(row).getByRole('button')
   expect(toggle).toHaveAttribute('aria-expanded', 'false')
@@ -93,8 +94,9 @@ test('sidebar says it is loading until the first list arrives', async () => {
   expect(screen.queryByText('Loading sessions…')).toBeNull()
 })
 
-test('file tools without a summary read as "Read hello.txt" / "Edit out.txt", full path as tooltip', () => {
-  render(<Chat view={turn1View()} mode="normal" api={fakeApi()} />)
+test('file tools without a summary read as "Read hello.txt" / "Edit out.txt", full path as tooltip', async () => {
+  render(<Chat view={turn1View()} api={fakeApi()} />)
+  await userEvent.click(screen.getByRole('button', { name: 'Work details' }))
   const [read, write] = screen.getAllByTestId('tool-row')
   expect(within(read).getByRole('button')).toHaveTextContent(/^Read hello\.txt/)
   expect(within(write).getByRole('button')).toHaveTextContent(/^Edit out\.txt/)
@@ -104,7 +106,7 @@ test('file tools without a summary read as "Read hello.txt" / "Edit out.txt", fu
   )
 })
 
-test('host plan / wrap-up tool calls are hidden from the transcript except in Verbose', () => {
+test('host plan / wrap-up tool calls are hidden from the transcript even in work details', async () => {
   const v = applyUpdate(turn1View(), {
     sessionUpdate: 'tool_call',
     toolCallId: 'h1',
@@ -114,11 +116,10 @@ test('host plan / wrap-up tool calls are hidden from the transcript except in Ve
     title: 'Run mcp_agyhost_update_plan',
     args: { toolSummary: 'Update plan: write out.txt' }
   })
-  const { rerender } = render(<Chat view={v} mode="normal" api={fakeApi()} />)
+  render(<Chat view={v} api={fakeApi()} />)
+  await userEvent.click(screen.getByRole('button', { name: 'Work details' }))
   expect(screen.queryByText('Update plan: write out.txt')).toBeNull()
   expect(screen.getAllByTestId('tool-row')).toHaveLength(4)
-  rerender(<Chat view={v} mode="verbose" api={fakeApi()} />)
-  expect(screen.getByText('Update plan: write out.txt')).toBeInTheDocument()
 })
 
 test('the session list is re-read when a turn ends (new sessions appear after their first message)', async () => {

@@ -178,13 +178,11 @@ function Page({ api, view }: { api: AgyApi; view: SessionView }): React.JSX.Elem
         project="demo-workspace"
         sidebarOpen
         onToggleSidebar={() => {}}
-        mode="normal"
-        onModeChange={() => {}}
       />
       <div className="pp-body">
         <div>
           <div className="pp-chat" ref={chat}>
-            <Chat view={view} mode="normal" api={api} />
+            <Chat view={view} api={api} />
           </div>
           <div className="pp-composer">
             <Composer view={view} sessionId={SID} api={api} queue={[]} />

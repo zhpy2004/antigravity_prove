@@ -22,7 +22,7 @@ export function shouldNotify(
   const titles = TITLES[o.lang]
   const ev = e.event
   if (ev.kind === 'permission') {
-    if (!s.notifications.permission) return null
+    if (ev.autoApproved || !s.notifications.permission) return null
     const tc = ev.params.toolCall
     const command = typeof tc.args?.CommandLine === 'string' ? tc.args.CommandLine : undefined
     const loc = tc.locations?.[0]?.path

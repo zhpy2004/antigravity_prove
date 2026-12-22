@@ -11,40 +11,47 @@ import { fakeApi, fx, turn1View } from './helpers'
 
 const toolRows = () => screen.getAllByTestId('tool-row')
 
-test('Normal shows one-line tool summaries, Verbose expands output and diffs', () => {
-  const api = fakeApi()
-  const view = turn1View()
-  const { rerender } = render(<Chat view={view} mode="normal" api={api} />)
+test('work is folded on replay, tool output and the change summary expand independently', async () => {
+  const user = userEvent.setup()
+  render(<Chat view={turn1View()} api={fakeApi()} />)
+  const details = screen.getByRole('button', { name: 'Work details' })
+  expect(details).toHaveAttribute('aria-expanded', 'false')
+  expect(screen.queryByTestId('tool-row')).toBeNull()
+  expect(screen.getAllByRole('link', { name: 'hello.txt' })[0]).toBeVisible()
+  details.focus()
+  await user.keyboard('{Enter}')
   expect(toolRows()).toHaveLength(4)
-  expect(screen.getByText('Echo shell ok')).toBeInTheDocument()
-  for (const row of toolRows()) {
-    expect(row.textContent).not.toContain('SHELL_OK')
-    expect(row.textContent).not.toContain('phase1-ok')
-  }
-  rerender(<Chat view={view} mode="verbose" api={api} />)
-  const text = toolRows()
-    .map((r) => r.textContent)
-    .join('\n')
-  expect(text).toContain('SHELL_OK')
-  expect(text).toContain('phase1-ok')
+  expect(screen.queryByRole('button', { name: 'Thought' })).toBeNull()
+  expect(document.querySelector('.turn-answer .turn-changes + .msg-actions')).toBeInTheDocument()
+  expect(document.querySelector('.turn-changes .diff')).toBeNull()
+  await user.click(screen.getByRole('button', { name: 'Echo shell ok' }))
+  expect(toolRows()[2]).toHaveTextContent('SHELL_OK')
+  await user.click(details)
+  await user.click(screen.getByRole('button', { name: /Changed 1 file/ }))
+  expect(document.querySelector('.turn-changes .diff')).toHaveTextContent('phase1-ok')
+  expect(screen.queryByTestId('tool-row')).toBeNull()
 })
 
-test('thought items are visible only in thinking and verbose modes', () => {
+test('thoughts are opt-in per entry, populated only from non-empty thought chunks', async () => {
   const api = fakeApi()
-  const view = applyUpdate(turn1View(), {
+  let view = applyUpdate(emptyView('s'), {
+    sessionUpdate: 'agent_thought_chunk',
+    content: { type: 'text', text: '   ' }
+  })
+  const { rerender } = render(<Chat view={view} api={api} />)
+  expect(screen.queryByRole('button', { name: 'Thought' })).toBeNull()
+  view = applyUpdate(view, {
     sessionUpdate: 'agent_thought_chunk',
     content: { type: 'text', text: 'pondering deeply' }
   })
-  const { rerender } = render(<Chat view={view} mode="normal" api={api} />)
+  rerender(<Chat view={view} api={api} />)
   expect(screen.queryByText('pondering deeply')).toBeNull()
-  rerender(<Chat view={view} mode="thinking" api={api} />)
-  expect(screen.getByText('pondering deeply')).toBeInTheDocument()
-  rerender(<Chat view={view} mode="verbose" api={api} />)
-  expect(screen.getByText('pondering deeply')).toBeInTheDocument()
+  await userEvent.click(screen.getByRole('button', { name: 'Thought' }))
+  expect(screen.getByText('pondering deeply')).toBeVisible()
 })
 
 test('file:/// links in agent text show as local paths', () => {
-  render(<Chat view={turn1View()} mode="normal" api={fakeApi()} />)
+  render(<Chat view={turn1View()} api={fakeApi()} />)
   const link = screen.getAllByRole('link', { name: 'hello.txt' })[0]
   expect(link).toHaveAttribute('title', expect.stringMatching(/^C:\\Users\\.*\\hello\.txt$/))
 })
@@ -56,7 +63,7 @@ test('PermissionCard: Allow for this session resolves with remember=true; card s
     requestKey: 'rk',
     params: { ...fx('permission-write.json'), canRemember: true }
   })
-  render(<Chat view={view} mode="normal" api={api} />)
+  render(<Chat view={view} api={api} />)
   const card = screen.getByTestId('permission-card')
   expect(within(card).getByText('phase1-ok')).toBeInTheDocument()
   await userEvent.click(within(card).getByRole('button', { name: 'Allow for this session' }))
@@ -70,7 +77,7 @@ test('PermissionCard: Allow once / Deny, and buttons disappear once resolved', a
     requestKey: 'rk',
     params: fx('permission-write.json')
   })
-  const { rerender } = render(<Chat view={view} mode="normal" api={api} />)
+  const { rerender } = render(<Chat view={view} api={api} />)
   await userEvent.click(screen.getByRole('button', { name: 'Allow once' }))
   expect(api.resolvePermission).toHaveBeenCalledWith('s1', 'rk', 'allow', false)
   await userEvent.click(screen.getByRole('button', { name: 'Deny' }))
@@ -80,8 +87,10 @@ test('PermissionCard: Allow once / Deny, and buttons disappear once resolved', a
     requestKey: 'rk',
     resolution: 'denied'
   })
-  rerender(<Chat view={view} mode="normal" api={api} />)
+  rerender(<Chat view={view} api={api} />)
   expect(screen.queryByRole('button', { name: 'Deny' })).toBeNull()
+  const details = screen.getAllByRole('button', { name: 'Work details' }).at(-1)
+  await userEvent.click(details as HTMLElement)
   expect(screen.getByTestId('permission-card')).toHaveTextContent('Denied')
 })
 
@@ -99,10 +108,15 @@ test('AskCard: Submit stays disabled until every question is answered', async ()
       }
     ]
   })
-  render(<Chat view={view} mode="normal" api={api} />)
+  render(<Chat view={view} api={api} />)
   const card = screen.getByTestId('ask-card')
-  const submit = within(card).getByRole('button', { name: 'Submit' })
+  const next = within(card).getByRole('button', { name: 'Next' })
+  expect(next).toBeDisabled()
+  expect(within(card).queryByText('Q2')).toBeNull()
   await userEvent.click(within(card).getByLabelText('A'))
+  await userEvent.click(next)
+  expect(api.answerAsk).not.toHaveBeenCalled()
+  const submit = within(card).getByRole('button', { name: 'Submit 2 answers' })
   expect(submit).toBeDisabled()
   await userEvent.click(within(card).getByLabelText('x'))
   await userEvent.click(within(card).getByLabelText('y'))
@@ -118,7 +132,7 @@ test('AskCard is read-only once answered or cancelled', () => {
     questions: [{ question: 'Q1', options: [{ label: 'A' }, { label: 'B' }] }]
   })
   view = applyHostEvent(view, { kind: 'ask_resolved', askId: 'a1', answers: 'cancelled' })
-  render(<Chat view={view} mode="normal" api={fakeApi()} />)
+  render(<Chat view={view} api={fakeApi()} />)
   expect(screen.queryByRole('button', { name: 'Submit' })).toBeNull()
   expect(screen.getByTestId('ask-card')).toHaveTextContent('Cancelled')
 })
@@ -150,7 +164,7 @@ test('PlanBox shows steps while running, and recap with action buttons', async (
 test('exited view shows Agent exited with a Restart button', async () => {
   const api = fakeApi()
   const view = applyHostEvent(turn1View(), { kind: 'agent_exit', code: 1 })
-  render(<Chat view={view} mode="normal" api={api} />)
+  render(<Chat view={view} api={api} />)
   expect(screen.getByText('Agent exited')).toBeInTheDocument()
   await userEvent.click(screen.getByRole('button', { name: 'Restart' }))
   expect(api.restartAgent).toHaveBeenCalled()
@@ -159,7 +173,7 @@ test('exited view shows Agent exited with a Restart button', async () => {
 test('Interrupted notice is rendered', () => {
   let view = applyHostEvent(turn1View(), { kind: 'turn_start', text: 'go' })
   view = applyHostEvent(view, { kind: 'turn_end', result: { stopReason: 'cancelled' } })
-  render(<Chat view={view} mode="normal" api={fakeApi()} />)
+  render(<Chat view={view} api={fakeApi()} />)
   expect(screen.getByText('Interrupted')).toBeInTheDocument()
 })
 
@@ -200,7 +214,7 @@ describe('review comments in user messages', () => {
 
   test('user message with comments renders cards', async () => {
     const view = applyHostEvent(turn1View(), { kind: 'turn_start', text })
-    render(<Chat view={view} mode="normal" api={fakeApi()} />)
+    render(<Chat view={view} api={fakeApi()} />)
     expectCards()
     expect(screen.queryByText('const x = 1', { exact: false })).toBeNull()
     const toggle = screen.getAllByRole('button', { name: 'Show code' })[0]
@@ -219,14 +233,14 @@ describe('review comments in user messages', () => {
         applyUpdate(v, { sessionUpdate: 'user_message_chunk', content: { type: 'text', text: c } }),
       emptyView('s1', { configOptions: [], tierName: '', cwd: 'C:\\work\\proj' })
     )
-    render(<Chat view={view} mode="normal" api={fakeApi()} />)
+    render(<Chat view={view} api={fakeApi()} />)
     expectCards()
   })
 
   test('a malformed block shows as plain text', () => {
     const bad = '<review-comments>\n<file path="x">\nnope\n</review-comments>\n\nhi'
     const view = applyHostEvent(turn1View(), { kind: 'turn_start', text: bad })
-    render(<Chat view={view} mode="normal" api={fakeApi()} />)
+    render(<Chat view={view} api={fakeApi()} />)
     expect(screen.queryByTestId('review-comment-card')).toBeNull()
     expect(document.body.textContent).toContain('<review-comments>')
   })
@@ -247,7 +261,7 @@ describe('git action messages', () => {
   test('action messages render as a chip', async () => {
     const prompt = createPrPrompt(target, { draft: false })
     const view = applyHostEvent(turn1View(), { kind: 'turn_start', text: prompt })
-    render(<Chat view={view} mode="normal" api={fakeApi()} />)
+    render(<Chat view={view} api={fakeApi()} />)
     const chip = screen.getByRole('button', { name: '/create-pr' })
     expect(chip).toHaveAttribute('aria-expanded', 'false')
     expect(document.body.textContent).not.toContain('gh pr create')
@@ -261,11 +275,11 @@ describe('git action messages', () => {
       kind: 'turn_start',
       text: createPrPrompt(target, { draft: true })
     })
-    const { unmount } = render(<Chat view={v1} mode="normal" api={fakeApi()} />)
+    const { unmount } = render(<Chat view={v1} api={fakeApi()} />)
     expect(screen.getByRole('button', { name: '/create-pr --draft' })).toBeInTheDocument()
     unmount()
     const v2 = applyHostEvent(turn1View(), { kind: 'turn_start', text: commitPrompt(target) })
-    render(<Chat view={v2} mode="normal" api={fakeApi()} />)
+    render(<Chat view={v2} api={fakeApi()} />)
     expect(screen.getByRole('button', { name: '/commit' })).toBeInTheDocument()
   })
 
@@ -278,7 +292,7 @@ describe('git action messages', () => {
         text: '已建好。\n<pr-created>https://github.com/o/r/pull/12</pr-created>'
       }
     })
-    render(<Chat view={view} mode="normal" api={api} />)
+    render(<Chat view={view} api={api} />)
     expect(screen.getByText('已建好。')).toBeInTheDocument()
     expect(document.body.textContent).not.toContain('pr-created')
     await userEvent.click(screen.getByRole('button', { name: /PR #12/ }))
@@ -290,7 +304,7 @@ describe('git action messages', () => {
       sessionUpdate: 'agent_message_chunk',
       content: { type: 'text', text: '<pr-created>nope</pr-created>' }
     })
-    render(<Chat view={view} mode="normal" api={fakeApi()} />)
+    render(<Chat view={view} api={fakeApi()} />)
     expect(screen.queryByRole('button', { name: /PR #/ })).toBeNull()
   })
 })
@@ -309,7 +323,7 @@ test('external approval shows destinations, bounded argument details and no sess
     }
   }
   const view = applyHostEvent(emptyView('s1'), { kind: 'permission', requestKey: 'm', params })
-  render(<Chat view={view} mode="normal" api={api} />)
+  render(<Chat view={view} api={api} />)
   const card = within(screen.getByTestId('permission-card'))
   expect(card.getByText('https://example.invalid')).toBeVisible()
   expect(card.getByText('GET')).toBeVisible()
@@ -334,15 +348,15 @@ test('deny-only, cancel-only and sensitive approvals expose only valid actions',
       requestKey: 'r',
       params: { ...params, options }
     })
-  const { rerender } = render(<Chat view={build([params.options[1]])} mode="normal" api={api} />)
+  const { rerender } = render(<Chat view={build([params.options[1]])} api={api} />)
   const card = within(screen.getByTestId('permission-card'))
   expect(card.queryByRole('button', { name: /Allow/ })).toBeNull()
   await userEvent.click(card.getByRole('button', { name: 'Deny' }))
   expect(api.resolvePermission).toHaveBeenCalledWith('s1', 'r', 'deny', false)
-  rerender(<Chat view={build([])} mode="normal" api={api} />)
+  rerender(<Chat view={build([])} api={api} />)
   await userEvent.click(card.getByRole('button', { name: 'Cancel' }))
   expect(api.resolvePermission).toHaveBeenCalledWith('s1', 'r', 'cancelled', false)
-  rerender(<Chat view={build(params.options)} mode="normal" api={api} />)
+  rerender(<Chat view={build(params.options)} api={api} />)
   expect(card.queryByRole('button', { name: 'Allow for this session' })).toBeNull()
   expect(card.getByRole('button', { name: 'Allow once' })).toBeVisible()
 })

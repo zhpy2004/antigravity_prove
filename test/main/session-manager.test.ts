@@ -4,6 +4,9 @@ import { join, resolve } from 'node:path'
 import { AcpClient } from '../../src/main/agy/acp-client'
 import { HostBridgeServer } from '../../src/main/bridge/bridge-server'
 import { PromptQueue } from '../../src/main/queue'
+import { SessionForks } from '../../src/main/session-forks'
+import { WORK_TOOLS, WorkService } from '../../src/main/work-service'
+import type { GitService } from '../../src/main/git/git-service'
 import { SessionManager, type ManagerEvent } from '../../src/main/session-manager'
 import type { HostEvent } from '../../src/shared/types'
 
@@ -16,10 +19,12 @@ let queue: PromptQueue
 let manager: SessionManager
 let events: ManagerEvent[]
 let logFile: string
+let forkDir: string
 
 beforeEach(async () => {
   const dir = mkdtempSync(join(tmpdir(), 'mgr-'))
   logFile = join(dir, 'fake.jsonl')
+  forkDir = join(dir, 'forks')
   process.env.FAKE_AGY_LOG = logFile
   acp = AcpClient.spawn(process.execPath, [FAKE])
   await acp.initialize()
@@ -33,6 +38,7 @@ beforeEach(async () => {
     acp,
     bridge,
     queue,
+    forks: new SessionForks(forkDir),
     nodeExecPath: process.execPath,
     mcpScriptPath: MCP_SCRIPT
   })
@@ -89,12 +95,146 @@ test('call-agyhost: plan and wrapup arrive, host tools are auto-approved without
   expect(turnEnds()[0].result.stopReason).toBe('end_turn')
 })
 
+test('an active agent can save a paused project task over MCP, while plan mode denies the same call', async () => {
+  manager.dispose()
+  const confirm = vi.fn(async () => false)
+  const work = new WorkService(
+    {
+      manager: () => manager,
+      git: {} as GitService,
+      emit: vi.fn(),
+      confirm,
+      archived: () => false,
+      archive: async () => false,
+      title: () => undefined
+    },
+    join(forkDir, '..', 'schedules.json')
+  )
+  manager = new SessionManager({
+    acp,
+    bridge,
+    queue,
+    nodeExecPath: process.execPath,
+    mcpScriptPath: MCP_SCRIPT,
+    dev: {
+      tools: WORK_TOOLS,
+      model: (id, tool, args, _full, valid) => work.model(id, tool, args, valid)
+    }
+  })
+  manager.on('event', (e: ManagerEvent) => events.push(e))
+  const { sessionId } = await manager.newSession(tmpdir())
+  manager.send(sessionId, 'schedule-with-agyhost')
+  await waitFor(() => turnEnds().length === 1)
+  const [row] = work.schedules.rows
+  expect(row).toMatchObject({
+    parent: sessionId,
+    name: 'Weekday check',
+    enabled: false,
+    mode: 'default'
+  })
+  expect(hostEvents('permission')).toEqual([])
+  const result = logged().find((m) => m.method === 'fake/schedule').params
+  expect(JSON.parse(result.content[0].text)).toMatchObject({
+    id: row.id,
+    enabled: false,
+    next: row.next
+  })
+  expect(confirm).not.toHaveBeenCalled()
+  await manager.setConfig(sessionId, 'mode', 'plan')
+  manager.send(sessionId, 'schedule-with-agyhost')
+  await waitFor(() => turnEnds().length === 2)
+  expect(work.schedules.rows).toHaveLength(1)
+  expect(
+    logged()
+      .filter((m) => m.method === 'fake/schedule')
+      .at(-1).params.isError
+  ).toBe(true)
+}, 15000)
 test('session/new carries the agyhost server and the system prompt append', async () => {
   await manager.newSession('C:\\w')
   const req = logged().find((m) => m.method === 'session/new')
   expect(req.params.mcpServers[0].name).toBe('agyhost')
   expect(req.params.mcpServers[0].args).toEqual([MCP_SCRIPT])
   expect(req.params._meta.antigravity.systemPrompt.append).toContain('Antigravity Desktop')
+})
+
+test('fork snapshots a completed prefix without running anything, replays once and can branch again', async () => {
+  const cwd = 'C:\\w'
+  const { sessionId: parent } = await manager.newSession(cwd)
+  const chunk = (id: string, kind: string, text: string) =>
+    acp.emit('update', id, {
+      sessionUpdate: kind + '_message_chunk',
+      content: { type: 'text', text }
+    })
+  const prompt = vi.spyOn(acp, 'prompt').mockImplementation(async (id, text) => {
+    acp.emit('update', id, {
+      sessionUpdate: 'agent_thought_chunk',
+      content: { type: 'text', text: 'private scratch' }
+    })
+    chunk(id, 'agent', 'Answer ' + String(text).slice(-1))
+    return { stopReason: 'end_turn' }
+  })
+  manager.send(parent, 'Question 1')
+  await expect(manager.forkSession(parent, 1, 'too soon')).rejects.toThrow('FORK_TURN')
+  await waitFor(() => turnEnds().length === 1)
+  manager.send(parent, 'Later 2')
+  await waitFor(() => turnEnds().length === 2)
+  await expect(manager.forkSession(parent, 0, 'bad')).rejects.toThrow('FORK_TURN')
+  await expect(manager.forkSession(parent, 1, '  ')).rejects.toThrow('FORK_NAME')
+  const create = vi
+    .spyOn(acp, 'newSession')
+    .mockResolvedValueOnce({ sessionId: parent, configOptions: [] })
+  await expect(manager.forkSession(parent, 1, 'Collision')).rejects.toThrow('FORK_EXISTS')
+  expect(new SessionForks(forkDir).get(parent)).toBeUndefined()
+  create.mockRestore()
+  const branch = await manager.forkSession(parent, 1, 'Branch A')
+  const id = branch.init.sessionId
+  expect(id).not.toBe(parent)
+  expect(branch.cwd).toBe(cwd)
+  expect(prompt).toHaveBeenCalledTimes(2)
+  expect(hostEvents('fork_history')).toEqual([
+    expect.objectContaining({
+      fork: { parent, turn: 1 },
+      turns: [{ user: 'Question 1', assistant: 'Answer 1' }]
+    })
+  ])
+  expect((await manager.listSessions()).find((r) => r.sessionId === id)).toMatchObject({
+    cwd,
+    title: 'Branch A',
+    fork: { parent, turn: 1 }
+  })
+  expect(new SessionForks(forkDir).get(id)?.turns).toEqual([
+    { user: 'Question 1', assistant: 'Answer 1' }
+  ])
+  manager.send(id, 'Follow up 3')
+  await waitFor(() => turnEnds().length === 3)
+  const first = String(prompt.mock.calls[2][1])
+  expect(first).toContain('Question 1')
+  expect(first).toContain('Answer 1')
+  expect(first.endsWith('Follow up 3')).toBe(true)
+  expect(first).not.toMatch(/Later 2|Answer 2|private scratch/)
+  manager.send(id, 'Next 4')
+  await waitFor(() => turnEnds().length === 4)
+  expect(prompt).toHaveBeenLastCalledWith(id, 'Next 4')
+  await expect(manager.loadSession(id, 'D:\\other')).rejects.toThrow('FORK_FOLDER')
+  vi.spyOn(acp, 'loadSession').mockImplementation(async (key) => {
+    chunk(key, 'user', first.slice(0, 16))
+    chunk(key, 'user', first.slice(16))
+    chunk(key, 'agent', 'Answer 3')
+    return { sessionId: key, configOptions: [] }
+  })
+  events.length = 0
+  await manager.loadSession(id, cwd)
+  expect(hostEvents('fork_history')).toHaveLength(1)
+  expect(events.find((e) => e.type === 'update')).toMatchObject({
+    update: { content: { text: 'Follow up 3' } }
+  })
+  const nested = await manager.forkSession(id, 2, 'Nested')
+  expect(new SessionForks(forkDir).get(nested.init.sessionId)?.turns).toEqual([
+    { user: 'Question 1', assistant: 'Answer 1' },
+    { user: 'Follow up 3', assistant: 'Answer 3' }
+  ])
+  expect(manager.cwdOf(parent)).toBe(cwd)
 })
 
 test('needs-permission: card, allow for session, second time auto', async () => {

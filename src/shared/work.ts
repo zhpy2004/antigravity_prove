@@ -38,6 +38,8 @@ export interface ScheduleInput {
 }
 export interface Schedule extends ScheduleInput {
   id: string
+  /** Set by the host after approval, invalidated on changes to the execution rule. */
+  approved?: boolean
   cwd: string
   parent: string
   next?: number
@@ -89,6 +91,7 @@ export interface SwarmOverview {
   posts: { agent: string; text: string }[]
 }
 export interface WorkState {
+  cancelled?: boolean
   swarm?: SwarmOverview
   runs: WorkRun[]
   schedules: Schedule[]

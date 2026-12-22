@@ -71,6 +71,9 @@ test('a finished turn is logged with model, tool calls and context used', async 
   })
   expect(e.at).toBeGreaterThanOrEqual(before)
   expect(e.durationMs).toBeGreaterThanOrEqual(0)
+  expect(events.find((ev) => ev.type === 'host' && ev.event.kind === 'turn_end')).toMatchObject({
+    event: { durationMs: e.durationMs }
+  })
 })
 
 test('a finished turn logs agy token usage and the session folder', async () => {

@@ -175,15 +175,10 @@ test('a cleaned-up worktree session disables the input and says why', async () =
 
 test('Chat shows the cleaned-up note on top; a refused load shows the read-only empty state', () => {
   const api = fakeApi()
-  const { rerender } = render(<Chat view={turn1View()} mode="normal" api={api} worktreeCleaned />)
+  const { rerender } = render(<Chat view={turn1View()} api={api} worktreeCleaned />)
   expect(screen.getByRole('note')).toHaveTextContent("This session's worktree has been cleaned up")
   rerender(
-    <Chat
-      view={{ ...turn1View(), items: [], worktreeGone: true }}
-      mode="normal"
-      api={api}
-      worktreeCleaned
-    />
+    <Chat view={{ ...turn1View(), items: [], worktreeGone: true }} api={api} worktreeCleaned />
   )
   expect(screen.getByRole('note')).toHaveTextContent(
     "The worktree was cleaned up; this history can't be loaded"

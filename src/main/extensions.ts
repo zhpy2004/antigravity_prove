@@ -273,7 +273,10 @@ export class Extensions {
     if (!files.includes(file) || !(await safeDir(dirname(join(row.folder, file))))) return invalid()
     return { path: join(row.folder, file), files, text: await fileText(join(row.folder, file)) }
   }
-  async execute(a: ExtensionAction): Promise<ExtensionResult> {
+  async execute(
+    a: ExtensionAction,
+    agent?: { valid: () => boolean; source?: string; origin?: string }
+  ): Promise<ExtensionResult> {
     if (!a || typeof a !== 'object' || a.kind === 'reload') return invalid()
     const readOnly = a.kind === 'read' || a.kind === 'catalog'
     if (!readOnly && this.changing) throw new Error('EXT_BUSY')
@@ -281,14 +284,14 @@ export class Extensions {
     try {
       const project = a.sessionId ? this.o.project(a.sessionId) : null
       if (a.sessionId && project === null) return invalid()
-      if (a.kind === 'plugin') return await this.plugin(a.op, a.target)
+      if (a.kind === 'plugin') return await this.plugin(a.op, a.target, agent?.valid)
       const roots = await this.roots(project)
       if (a.kind === 'create' || a.kind === 'importSkill') {
         const scope = a.scope
         if (scope !== 'personal' && scope !== 'project') return invalid()
         const root = roots.find((r) => r.scope === scope && r.enabled)
         if (!root) return invalid()
-        const source = a.kind === 'importSkill' ? await this.o.pick() : null
+        const source = a.kind === 'importSkill' ? (agent?.source ?? (await this.o.pick())) : null
         if (a.kind === 'importSkill' && !source) return { cancelled: true }
         if (source && (!isAbsolute(source) || !(await safeDir(source)))) return invalid()
         const text = a.kind === 'create' ? a.text : await fileText(join(source!, 'SKILL.md'))
@@ -301,10 +304,19 @@ export class Extensions {
         if (
           !(await this.o.confirm(
             a.kind,
-            [source, target, meta.description, ...files.slice(0, 12)].filter(Boolean).join('\n')
+            [
+              agent?.origin ?? source,
+              target,
+              meta.description,
+              ...files.slice(0, 12),
+              agent && text.slice(0, 1600)
+            ]
+              .filter(Boolean)
+              .join('\n')
           ))
         )
           return { cancelled: true }
+        if (agent && !agent.valid()) return { cancelled: true }
         await safeDir(root.dir)
         await mkdir(root.dir, { recursive: true })
         if (!(await safeDir(root.dir)) || (await stat(target))) return invalid()
@@ -319,6 +331,7 @@ export class Extensions {
               await copyFile(from, join(temp, rel))
             }
           await writeFile(join(temp, 'SKILL.md'), text, 'utf8')
+          if (agent && !agent.valid()) return { cancelled: true }
           await rename(temp, target)
         } finally {
           await rm(temp, { recursive: true, force: true })
@@ -331,6 +344,8 @@ export class Extensions {
       if (!row) return invalid()
       const { folder, entry, root } = row
       if (a.kind === 'read') {
+        if (agent && (a.file || !(await this.o.confirm('readSkill', entry.path)) || !agent.valid()))
+          return { cancelled: true }
         const files = await contents(folder)
         const file = a.file ?? 'SKILL.md'
         if (!files.includes(file)) return invalid()
@@ -341,7 +356,10 @@ export class Extensions {
       if (root.scope === 'plugin' || root.scope === 'builtin') return invalid()
       if (!['edit', 'toggle', 'remove'].includes(a.kind)) return invalid()
       if (a.kind === 'edit' && skillMetadata(a.text).name !== basename(folder)) return invalid()
-      if (!(await this.o.confirm(a.kind, entry.path))) return { cancelled: true }
+      const target =
+        agent && a.kind === 'edit' ? entry.path + '\n\n' + a.text.slice(0, 1600) : entry.path
+      if (!(await this.o.confirm(a.kind, target)) || (agent && !agent.valid()))
+        return { cancelled: true }
       if (!(await safeDir(folder))) return invalid()
       if (a.kind === 'edit') {
         if (digest(await fileText(entry.path)) !== a.revision) throw new Error('EXT_STALE')
@@ -369,7 +387,11 @@ export class Extensions {
       if (!readOnly) this.changing = false
     }
   }
-  private async plugin(op: PluginOperation, target: string): Promise<ExtensionResult> {
+  private async plugin(
+    op: PluginOperation,
+    target: string,
+    valid?: () => boolean
+  ): Promise<ExtensionResult> {
     if (
       !['enable', 'disable', 'uninstall', 'install', 'import', 'validate'].includes(op) ||
       typeof target !== 'string' ||
@@ -403,7 +425,8 @@ export class Extensions {
       !/^https:\/\/[^\s@?#\\]+$/i.test(target)
     )
       return invalid()
-    if (!(await this.o.confirm('plugin.' + op, target))) return { cancelled: true }
+    if (!(await this.o.confirm('plugin.' + op, target)) || (valid && !valid()))
+      return { cancelled: true }
     try {
       if (
         op === 'validate' ||
@@ -419,6 +442,7 @@ export class Extensions {
         if (op === 'validate')
           return { summary: JSON.stringify(report.components ?? { valid: true }).slice(0, 800) }
       }
+      if (valid && !valid()) return { cancelled: true }
       await run(['plugin', op, target], this.o.cwd)
       return {}
     } catch {

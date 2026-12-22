@@ -135,17 +135,18 @@ export function parseSkills(text: string, data?: unknown): SkillInfo[] {
     })
 }
 
-/** The usage group a model belongs to, by display name without " (Thinking)" etc. */
+/** Parentheses can identify a model (Orchestrator (Neon)) or an optional effort level. */
 export function groupForModel(
   groups: UsageGroup[],
   modelName: string | undefined
 ): UsageGroup | undefined {
   if (!modelName) return undefined
-  const want = modelName
-    .replace(/\s*\([^)]*\)\s*$/, '')
-    .trim()
-    .toLowerCase()
-  return groups.find((g) => g.models.some((m) => m.toLowerCase() === want))
+  const name = modelName.trim().toLowerCase()
+  const find = (want: string): UsageGroup | undefined =>
+    groups.find((g) => g.models.some((m) => m.toLowerCase() === want))
+  const exact = find(name)
+  if (exact || !name.endsWith(')')) return exact
+  return find(name.replace(/\s*\([^)]*\)$/, ''))
 }
 
 /** "Resets in 147h10m53s" (in agy's quota error) → absolute epoch ms. */

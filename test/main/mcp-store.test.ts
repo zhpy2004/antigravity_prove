@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync, rmSync } from 'nod
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { McpStore, validateDraft } from '../../src/main/mcp-store'
+import { windowsUserEnv } from '../../src/main/mcp-env'
 import { SessionManager } from '../../src/main/session-manager'
 import { PromptQueue } from '../../src/main/queue'
 import { applyHostEvent, emptyView } from '../../src/shared/transcript'
@@ -127,6 +128,37 @@ test('no plaintext fallback, only named env travels to ACP and an inflight grant
   await expect(store.mount(['docs'], run)).rejects.toThrow('MCP_MISSING_ENV')
   expect(run).toHaveBeenCalledTimes(1)
 })
+
+test('missing process variables are resolved per mount, never persisted or cached', async () => {
+  const { opts, add } = fixture()
+  await add()
+  const fallbackEnv = vi.fn(async () => ({ DOCS_KEY: 'from-user' }))
+  const store = new McpStore({ ...opts, fallbackEnv })
+  const read = () => store.mount(['docs'], async ([server]) => server.env)
+  expect(await read()).toEqual([{ name: 'DOCS_KEY', value: 'dummy-value' }])
+  expect(fallbackEnv).not.toHaveBeenCalled()
+  Reflect.deleteProperty(opts.env, 'DOCS_KEY')
+  expect(await read()).toEqual([{ name: 'DOCS_KEY', value: 'from-user' }])
+  expect(fallbackEnv).toHaveBeenCalledWith(['DOCS_KEY'])
+  expect(opts.env).not.toHaveProperty('DOCS_KEY')
+  fallbackEnv.mockRejectedValueOnce(Error('private detail'))
+  await expect(read()).rejects.toThrow('MCP_MISSING_ENV')
+  expect(JSON.stringify(store.list())).not.toContain('from-user')
+})
+
+test.runIf(process.platform === 'win32')(
+  'Windows lookup only returns the declared user variable when the launcher lacks it',
+  async () => {
+    const { opts, add } = fixture()
+    await add()
+    const store = new McpStore({ ...opts, env: {}, fallbackEnv: windowsUserEnv })
+    await store.change({ kind: 'save', draft: { ...draft, env: ['TEMP'] }, editing: true })
+    await store.change({ kind: 'enable', id: 'docs', on: true })
+    const result = await store.mount(['docs'], async ([server]) => server.env)
+    expect(result.map((x) => x.name)).toEqual(['TEMP'])
+    expect(Boolean(result[0].value)).toBe(true)
+  }
+)
 
 async function session(defaultOn = false) {
   const { store, add, opts } = fixture()

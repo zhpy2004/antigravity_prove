@@ -8,6 +8,8 @@ import { SessionFeatureStore } from '../../src/main/plugins/session-features'
 import type { MainPlugin } from '../../src/main/plugins/types'
 import { SYSTEM_PROMPT_APPEND, buildAgyhostServer } from '../../src/main/bridge/system-prompt'
 import { SessionManager } from '../../src/main/session-manager'
+import { shouldNotify } from '../../src/main/notify'
+import { DEFAULT_SETTINGS } from '../../src/shared/app-settings'
 import { fakeMain, resetFakeCalls } from '../fixtures/plugins/fake.main'
 import type {
   McpServerSpec,
@@ -406,9 +408,17 @@ describe('permission boundary', () => {
       outcome: { outcome: 'selected', optionId: 'a' }
     })
     expect(events.at(-1).resolution).toBe('auto')
+    const notification = (event: (typeof events)[number]) =>
+      shouldNotify({ type: 'host', sessionId, event }, DEFAULT_SETTINGS, {
+        focused: false,
+        lang: 'zh'
+      })
+    expect(events.at(-2).kind).toBe('permission')
+    expect(events.map(notification).filter(Boolean)).toEqual([])
     expect(JSON.stringify(events)).not.toContain('DUMMY')
     void send('mcp_demo_read', { password: 'DUMMY' }, [options[1]])
     expect(events.at(-1).kind).toBe('permission')
+    expect(notification(events.at(-1))?.title).toBe('需要你的审批')
   })
   test('an enabled desktop plugin still receives its full tool payload', async () => {
     await setup()

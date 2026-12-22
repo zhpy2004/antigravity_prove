@@ -1,6 +1,7 @@
 import * as fs from 'node:fs'
 import { dirname } from 'node:path'
 import { randomUUID } from 'node:crypto'
+import { retryFileOp } from './file-retry'
 
 import type { Attachment, QueuedPrompt } from '../shared/types'
 
@@ -20,24 +21,6 @@ const realIo: QueueIo = {
   writeFileSync: (p, d, enc) => fs.writeFileSync(p, d, enc),
   renameSync: fs.renameSync,
   mkdirSync: fs.mkdirSync
-}
-
-// Windows: antivirus / the search indexer briefly lock files. Retry those, fail on anything else.
-const TRANSIENT = new Set(['EBUSY', 'EPERM', 'EACCES'])
-const ATTEMPTS = 5
-const sleepSync = (ms: number): void => {
-  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms)
-}
-function retry<T>(fn: () => T): T {
-  for (let i = 1; ; i++) {
-    try {
-      return fn()
-    } catch (e) {
-      const code = (e as NodeJS.ErrnoException)?.code
-      if (i >= ATTEMPTS || !code || !TRANSIENT.has(code)) throw e
-      sleepSync(15 * i)
-    }
-  }
 }
 
 const isItem = (x: Partial<QueuedPrompt> | null): x is QueuedPrompt =>
@@ -139,7 +122,7 @@ export class PromptQueue {
     if (!this.io.existsSync(this.filePath)) return []
     let raw: string
     try {
-      raw = retry(() => this.io.readFileSync(this.filePath, 'utf8'))
+      raw = retryFileOp(() => this.io.readFileSync(this.filePath, 'utf8'))
     } catch (e) {
       return (e as NodeJS.ErrnoException)?.code === 'ENOENT' ? [] : 'unreadable'
     }
@@ -171,10 +154,10 @@ export class PromptQueue {
     }
     this.io.mkdirSync(dirname(this.filePath), { recursive: true })
     const tmp = `${this.filePath}.tmp`
-    retry(() =>
+    retryFileOp(() =>
       this.io.writeFileSync(tmp, JSON.stringify({ version: 1, items: toWrite }, null, 1), 'utf8')
     )
-    retry(() => this.io.renameSync(tmp, this.filePath))
+    retryFileOp(() => this.io.renameSync(tmp, this.filePath))
     this.items = toWrite
     this.unreadable = false
   }

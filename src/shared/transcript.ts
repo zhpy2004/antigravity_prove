@@ -1,6 +1,7 @@
 // Pure reducer: ACP session updates + host events → SessionView.
 // Never mutates its input. Phase 1 report wins over the design spec: the plan box's
 // only source is the host `update_plan` tool, so native ACP `plan` updates are ignored.
+import { desktopToolHint } from './desktop-tools'
 import { normalizeAgyPath } from './paths'
 import { parseResetIn } from './agy-cli-data'
 import type {
@@ -75,12 +76,20 @@ function mergeTool(v: SessionView, tc: AcpToolCall, now?: number): SessionView {
   else if (idx < 0 && tc.title) next.name = tc.title
   if (tc.kind) next.kind = tc.kind as ToolKind
   if (tc.status) next.status = tc.status as ToolStatus
-  if (v.running && next.status === 'in_progress' && now !== undefined) next.startedAt ??= now
-  else if (next.status !== 'in_progress') delete next.startedAt
+  if (next.status === 'completed' || next.status === 'failed') delete next.startedAt
+  else if (v.running && now !== undefined) next.startedAt ??= now
   if (tc.title) next.title = tc.title
   const summary = (tc.args?.toolSummary ?? tc.rawInput?.toolSummary) as unknown
   if (typeof summary === 'string' && summary) next.summary = summary
   if (tc.rawInput && Object.keys(tc.rawInput).length) next.rawInput = tc.rawInput
+  if (
+    next.desktopTool !== false &&
+    (next.name === 'call_mcp_tool' || (!tc.name && tc.title === next.name))
+  ) {
+    // Preserve just the classification, not the wrapper's full argument payload.
+    const hint = desktopToolHint({ ...tc, name: next.name, summary: next.summary })
+    if (hint !== undefined) next.desktopTool = hint
+  }
   if (tc.locations?.length) {
     const paths = new Set(prev.paths)
     for (const l of tc.locations) paths.add(normalizeAgyPath(l.path))
@@ -131,7 +140,7 @@ export function applyUpdate(v: SessionView, u: AcpSessionUpdate, now?: number): 
     }
     case 'session_info_update': {
       const title = (u as { title?: unknown }).title
-      return typeof title === 'string' ? { ...v, title } : v
+      return !v.fork && typeof title === 'string' ? { ...v, title } : v
     }
     case 'available_commands_update':
       return {
@@ -184,6 +193,22 @@ function stopTimers(items: TranscriptItem[]): TranscriptItem[] {
 
 export function applyHostEvent(v: SessionView, e: HostEvent): SessionView {
   switch (e.kind) {
+    case 'fork_history': {
+      // Arrives before ACP replays the branch's own messages. Never replay old tools or approvals.
+      const items: TranscriptItem[] = []
+      for (const [i, turn] of e.turns.entries()) {
+        items.push({
+          id: 'fork-user-' + i,
+          type: 'user',
+          text: turn.user + (turn.files?.length ? '\n' + turn.files.join(', ') : '')
+        })
+        if (turn.assistant)
+          items.push({ id: 'fork-agent-' + i, type: 'agent', text: turn.assistant })
+        if (turn.interrupted)
+          items.push({ id: 'fork-interrupted-' + i, type: 'notice', text: 'Interrupted' })
+      }
+      return { ...v, title: e.title, fork: e.fork, forkShortened: e.shortened, items }
+    }
     case 'turn_start':
       return {
         ...v,
@@ -207,12 +232,39 @@ export function applyHostEvent(v: SessionView, e: HostEvent): SessionView {
         items: [...v.items, { type: 'notice', id: nextId(v, 'notice'), text: e.text }]
       }
     case 'turn_end': {
-      const ended = { ...v, running: false, items: stopTimers(v.items) }
+      const items = stopTimers(v.items)
+      if (e.durationMs !== undefined && v.running) {
+        for (let i = items.length - 1; i >= 0; i--) {
+          const prompt = items[i]
+          if (prompt.type !== 'user') continue
+          items[i] = { ...prompt, durationMs: e.durationMs }
+          break
+        }
+      }
+      const ended = { ...v, running: false, items }
       if (e.result.stopReason !== 'cancelled') return ended
       return {
         ...ended,
         items: [...ended.items, { type: 'notice', id: nextId(v, 'notice'), text: 'Interrupted' }]
       }
+    }
+    case 'turn_durations': {
+      const userIndices: number[] = []
+      for (let i = 0; i < v.items.length; i++) {
+        if (v.items[i].type === 'user') userIndices.push(i)
+      }
+      if (userIndices.length !== e.durations.length) return v
+      let changed = false
+      const items = v.items.slice()
+      for (let i = 0; i < userIndices.length; i++) {
+        const idx = userIndices[i]
+        const item = items[idx]
+        const d = e.durations[i]
+        if (item.type !== 'user' || item.durationMs !== undefined || d === undefined) continue
+        items[idx] = { ...item, durationMs: d }
+        changed = true
+      }
+      return changed ? { ...v, items } : v
     }
     case 'plan':
       return { ...v, plan: e.steps.map((s) => ({ ...s })) }
@@ -229,7 +281,15 @@ export function applyHostEvent(v: SessionView, e: HostEvent): SessionView {
     case 'permission':
       return {
         ...v,
-        items: [...v.items, { type: 'permission', id: e.requestKey, params: e.params }]
+        items: [
+          ...v.items,
+          {
+            type: 'permission',
+            id: e.requestKey,
+            params: e.params,
+            resolution: e.autoApproved ? 'auto' : undefined
+          }
+        ]
       }
     case 'permission_resolved':
       return patchItem(v, e.requestKey, 'permission', { resolution: e.resolution })

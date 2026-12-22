@@ -25,7 +25,7 @@ test('M8: a tool row with an empty title falls back to the tool name', () => {
     paths: [],
     diffs: []
   }
-  render(<ToolRow item={item} mode="normal" />)
+  render(<ToolRow item={item} />)
   expect(screen.getByTestId('tool-row')).toHaveTextContent('grep_search')
 })
 
@@ -39,12 +39,18 @@ test('M9: two questions are answered independently even with similar setup', asy
       { question: 'Pick one (2)', options: [{ label: 'A' }, { label: 'B' }] }
     ]
   })
-  render(<Chat view={view} mode="normal" api={api} />)
+  render(<Chat view={view} api={api} />)
   const card = screen.getByTestId('ask-card')
-  const groups = within(card).getAllByRole('group')
-  expect(groups).toHaveLength(2)
-  await userEvent.click(within(groups[0]).getByLabelText('A'))
-  await userEvent.click(within(groups[1]).getByLabelText('B'))
-  await userEvent.click(within(card).getByRole('button', { name: 'Submit' }))
+  const step = within(card)
+  expect(step.getAllByRole('group')).toHaveLength(1)
+  await userEvent.click(step.getByLabelText('A'))
+  await userEvent.click(step.getByRole('button', { name: 'Next' }))
+  expect(step.getByLabelText('A')).not.toBeChecked()
+  await userEvent.click(step.getByLabelText('B'))
+  await userEvent.click(step.getByRole('button', { name: 'Previous' }))
+  expect(step.getByLabelText('A')).toBeChecked()
+  await userEvent.click(step.getByRole('button', { name: 'Next' }))
+  expect(step.getByLabelText('B')).toBeChecked()
+  await userEvent.click(step.getByRole('button', { name: 'Submit 2 answers' }))
   expect(api.answerAsk).toHaveBeenCalledWith('s1', 'a1', { 'Pick one': 'A', 'Pick one (2)': 'B' })
 })

@@ -72,6 +72,15 @@ test('groupForModel matches the display name without the bracketed level, never 
   expect(groupForModel(usage.groups, undefined)).toBeUndefined()
 })
 
+test('exact model names take priority over names without a parenthesized suffix', () => {
+  const groups = [
+    { name: 'Generic', models: ['Orchestrator'], buckets: [] },
+    { name: 'Gemini', models: ['Orchestrator (Neon)'], buckets: [] }
+  ]
+  expect(groupForModel(groups, ' orchestrator (NEON) ')).toBe(groups[1])
+  expect(groupForModel(groups, 'Orchestrator (Neon) (High)')).toBe(groups[1])
+})
+
 test('parseResetIn reads "Resets in 147h10m53s" from a quota error', () => {
   expect(parseResetIn('Individual quota reached. … Resets in 147h10m53s.', 1_000)).toBe(
     1_000 + (147 * 3600 + 10 * 60 + 53) * 1000

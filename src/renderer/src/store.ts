@@ -9,10 +9,6 @@ import type {
   SessionView
 } from '../../shared/types'
 
-export type ViewMode = 'normal' | 'thinking' | 'verbose'
-const MODES: ViewMode[] = ['normal', 'thinking', 'verbose']
-export const nextViewMode = (m: ViewMode): ViewMode => MODES[(MODES.indexOf(m) + 1) % MODES.length]
-
 interface State {
   views: Record<string, SessionView>
   queues: Record<string, QueuedPrompt[]>
