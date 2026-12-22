@@ -4,6 +4,8 @@ import { UxStudyContext } from '../ux-study-context'
 import type { AgyApi } from '../../../shared/ipc-contract'
 import type { Attachment, QueuedPrompt } from '../../../shared/types'
 import { splitReviewComments } from '../../../shared/review-comments'
+import { Icon } from './Icon'
+import { useI18n } from '../i18n'
 
 // Keep the turn navigator centered as the message queue changes height.
 function measureQueue(queue: HTMLDivElement | null): (() => void) | undefined {
@@ -20,8 +22,6 @@ function measureQueue(queue: HTMLDivElement | null): (() => void) | undefined {
     main.style.removeProperty('--queue-height')
   }
 }
-import { Icon } from './Icon'
-import { useI18n } from '../i18n'
 
 export function QueueList({
   sessionId,

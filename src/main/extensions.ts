@@ -15,6 +15,13 @@ import { dirname, join, basename, isAbsolute, resolve } from 'node:path'
 import { promisify } from 'node:util'
 import { parseDocument } from 'yaml'
 import type { PluginToolDef } from '../shared/plugin-api'
+import type {
+  ExtensionAction,
+  ExtensionResult,
+  SkillEntry,
+  Scope,
+  PluginOperation
+} from '../shared/extensions'
 
 export const BUILTIN_SKILL_TOOL: PluginToolDef = {
   name: 'skill_builtin',
@@ -26,13 +33,6 @@ export const BUILTIN_SKILL_TOOL: PluginToolDef = {
     additionalProperties: false
   }
 }
-import type {
-  ExtensionAction,
-  ExtensionResult,
-  SkillEntry,
-  Scope,
-  PluginOperation
-} from '../shared/extensions'
 
 interface Options {
   home: string

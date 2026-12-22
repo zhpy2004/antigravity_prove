@@ -1,1 +1,4 @@
+* text=auto eol=lf
+*.bat text eol=crlf
+*.cmd text eol=crlf
 docs/spec/client-prototype/index.html -diff linguist-generated=true

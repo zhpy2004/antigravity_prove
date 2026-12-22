@@ -1,4 +1,4 @@
-import { mkdtempSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, sep } from 'node:path'
 import { explorePath, previewFile, previewPathInfo } from '../../src/main/file-preview'
@@ -6,7 +6,7 @@ import { explorePath, previewFile, previewPathInfo } from '../../src/main/file-p
 let base: string
 let cwd: string
 beforeEach(() => {
-  base = mkdtempSync(join(tmpdir(), 'agy-preview-'))
+  base = realpathSync.native(mkdtempSync(join(tmpdir(), 'agy-preview-')))
   cwd = join(base, 'work')
   mkdirSync(cwd)
 })

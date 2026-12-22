@@ -58,8 +58,6 @@ import { mainPlugins } from '@plugins/main'
 import { PluginHost } from './plugins/plugin-host'
 import { SessionFeatureStore } from './plugins/session-features'
 import { FeatureService, sanitizeFeatures } from './plugins/feature-service'
-
-const heldNotifications = new Set<object>()
 import { mkdirSync, statSync } from 'fs'
 import { McpStore } from './mcp-store'
 import { Extensions, BUILTIN_SKILL_TOOL } from './extensions'
@@ -69,6 +67,8 @@ import type { McpChange } from '../shared/managed-mcp'
 import { IPC, isAgyMethod } from '../shared/ipc-contract'
 import type { ManagerEvent, SessionInit } from '../shared/types'
 import type { PluginInfo, SessionFeatureInfo } from '../shared/plugin-api'
+
+const heldNotifications = new Set<object>()
 
 let mainWindow: BrowserWindow | null = null
 /** System tray icon: exists while "keep running in the tray" is on. */
