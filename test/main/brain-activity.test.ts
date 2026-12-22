@@ -3,6 +3,7 @@ import {
   mkdtempSync,
   mkdirSync,
   readFileSync,
+  realpathSync,
   statSync,
   writeFileSync,
   rmSync,
@@ -31,6 +32,10 @@ import type { ManagerEvent } from '../../src/shared/types'
 
 const SID = '55034738-98fb-4242-9a37-74cd79f2d118'
 
+function tempDir(prefix: string): string {
+  return realpathSync.native(mkdtempSync(join(tmpdir(), prefix)))
+}
+
 function makeBrain(home: string, sessionId = SID, product = 'antigravity-cli'): string {
   const sys = join(home, '.gemini', product, 'brain', sessionId, '.system_generated')
   mkdirSync(join(sys, 'logs'), { recursive: true })
@@ -42,7 +47,7 @@ function makeBrain(home: string, sessionId = SID, product = 'antigravity-cli'): 
 
 describe('read-only brain activity inspection', () => {
   test('extracts running and completed background tasks with message correlation and bounded log tail', async () => {
-    const home = mkdtempSync(join(tmpdir(), 'agy-brain-'))
+    const home = tempDir('agy-brain-')
     try {
       const sys = makeBrain(home)
       const transcript = [
@@ -163,7 +168,7 @@ describe('read-only brain activity inspection', () => {
   })
 
   test('falls back to steps/<stepIndex>/output.txt and degrades silently for missing/corrupt data', async () => {
-    const home = mkdtempSync(join(tmpdir(), 'agy-brain-'))
+    const home = tempDir('agy-brain-')
     try {
       expect(await readBrainTasks(home, SID)).toEqual([])
       expect(await readBrainTaskLog(home, SID, 9)).toEqual({
@@ -192,7 +197,7 @@ describe('read-only brain activity inspection', () => {
   })
 
   test('rejects invalid UUIDs, path traversal, and Windows junctions', async () => {
-    const home = mkdtempSync(join(tmpdir(), 'agy-brain-'))
+    const home = tempDir('agy-brain-')
     try {
       const sys = makeBrain(home)
       writeFileSync(join(sys, 'tasks', 'task-1.log'), 'hello\n')
@@ -219,7 +224,7 @@ describe('read-only brain activity inspection', () => {
   })
 
   test('restores per-turn durations from transcript USER_INPUT to last step before next USER_INPUT', async () => {
-    const home = mkdtempSync(join(tmpdir(), 'agy-brain-'))
+    const home = tempDir('agy-brain-')
     try {
       const sys = makeBrain(home)
       const lines = [
@@ -270,7 +275,7 @@ describe('read-only brain activity inspection', () => {
   })
 
   test('tracks native subagent running vs idle via messages/*.json and detects re-awakening from newer child step', async () => {
-    const home = mkdtempSync(join(tmpdir(), 'agy-sub-'))
+    const home = tempDir('agy-sub-')
     const childId = 'f533640d-5055-4398-9894-a9538b930da2'
     try {
       const sys = makeBrain(home)
@@ -393,7 +398,7 @@ describe('read-only brain activity inspection', () => {
   })
 
   test('parses child transcript into grouped summaries and inline prose without raw protocol names or symlink escape', async () => {
-    const home = mkdtempSync(join(tmpdir(), 'agy-sub-tr-'))
+    const home = tempDir('agy-sub-tr-')
     const childId = 'a1111111-2222-3333-4444-555555555555'
     const linkedChildId = 'b2222222-2222-3333-4444-555555555555'
     try {
@@ -646,7 +651,7 @@ describe('ActivityService orchestration', () => {
   })
 
   test('deduplicates active brain background tasks with matching ACP commands and unifies desktop runs and servers', async () => {
-    const home = mkdtempSync(join(tmpdir(), 'agy-act-'))
+    const home = tempDir('agy-act-')
     const broadcasts: HostBroadcast[] = []
     const service = new ActivityService({
       home,
@@ -748,7 +753,7 @@ describe('ActivityService orchestration', () => {
   })
 
   test('starts watcher strictly on demand while running or watched and tears down when idle or switched', async () => {
-    const home = mkdtempSync(join(tmpdir(), 'agy-watch-'))
+    const home = tempDir('agy-watch-')
     const closeSpy = vi.fn()
     const watchSpy = vi.fn(() => ({ close: closeSpy, on: vi.fn() }))
     const service = new ActivityService({
@@ -790,8 +795,8 @@ describe('ActivityService orchestration', () => {
   })
 
   test('SessionManager.loadSession restores turn durations via turn_durations host event', async () => {
-    const home = mkdtempSync(join(tmpdir(), 'agy-mgr-home-'))
-    const dir = mkdtempSync(join(tmpdir(), 'agy-mgr-'))
+    const home = tempDir('agy-mgr-home-')
+    const dir = tempDir('agy-mgr-')
     const fake = resolve(__dirname, '../fixtures/fake-agy.mjs')
     const mcpScript = resolve(__dirname, '../../resources/agyhost-mcp.mjs')
     const sys = makeBrain(home)
@@ -858,7 +863,7 @@ describe('ActivityService orchestration', () => {
   })
 
   test('unifies native subagents, swarm workers without leaking worker IDs, and desktop parallel sessions while excluding native IDs from sidebar', async () => {
-    const home = mkdtempSync(join(tmpdir(), 'agy-sub-svc-'))
+    const home = tempDir('agy-sub-svc-')
     const nativeId = 'c3333333-3333-3333-3333-333333333333'
     const swarmWorkerId = 'd4444444-4444-4444-4444-444444444444'
     const service = new ActivityService({
@@ -1021,7 +1026,7 @@ describe('ActivityService orchestration', () => {
   })
 
   test('dismisses individual completed items, shrinks state on bulk clear, refuses clearing running items, and broadcasts changes', async () => {
-    const dir = mkdtempSync(join(tmpdir(), 'agy-clear-'))
+    const dir = tempDir('agy-clear-')
     const watermarkFile = join(dir, 'activity-watermarks.json')
     const broadcasts: HostBroadcast[] = []
     const service = new ActivityService({
@@ -1096,8 +1101,8 @@ describe('ActivityService orchestration', () => {
   })
 
   test('re-surfaces cleared idle SUBAGENT_STATE_ALIVE subagent on awakening, persists across restart, keeps brain files untouched, and protects unreadable watermark files', async () => {
-    const home = mkdtempSync(join(tmpdir(), 'agy-reawake-home-'))
-    const dir = mkdtempSync(join(tmpdir(), 'agy-reawake-store-'))
+    const home = tempDir('agy-reawake-home-')
+    const dir = tempDir('agy-reawake-store-')
     const watermarkFile = join(dir, 'activity-watermarks.json')
     const childId = 'e5555555-5555-5555-5555-555555555555'
     try {
@@ -1295,7 +1300,7 @@ describe('ActivityService orchestration', () => {
   })
 
   test('Stage 3 brain-activity regressions: running status clears on DONE, newest >200 messages kept, mismatched conversationId rejected, ANSI stripped before masking, mask before slice, swarm keys deduped, UTF-8 tail aligned', async () => {
-    const home = mkdtempSync(join(tmpdir(), 'agy-s3-brain-'))
+    const home = tempDir('agy-s3-brain-')
     const childId = '11111111-1111-1111-1111-111111111111'
     const mismatchFileId = '22222222-2222-2222-2222-222222222222'
     const mismatchTargetId = '33333333-3333-3333-3333-333333333333'
@@ -1446,7 +1451,7 @@ describe('ActivityService orchestration', () => {
   })
 
   test('ActivityClearStore hardens keys, enforces 1 MiB cap, handles corrupt backup rename failure, and dismisses timestamp-less items individually on bulk clear', () => {
-    const dir = mkdtempSync(join(tmpdir(), 'agy-s3-clear-'))
+    const dir = tempDir('agy-s3-clear-')
     try {
       const storeFile = join(dir, 'watermarks.json')
       const store = new ActivityClearStore(storeFile)
@@ -1514,7 +1519,7 @@ describe('ActivityService orchestration', () => {
   })
 
   test('Stage 3 ActivityService lifecycle, masking, dedup, empty itemId, fingerprint, and cap regressions', async () => {
-    const home = mkdtempSync(join(tmpdir(), 'agy-s3-svc-'))
+    const home = tempDir('agy-s3-svc-')
     const closeSpy = vi.fn()
     const watchSpy = vi.fn(() => ({ close: closeSpy, on: vi.fn() }))
     const broadcasts: HostBroadcast[] = []
@@ -1737,7 +1742,7 @@ describe('ActivityService orchestration', () => {
 
 describe('Real agy 1.6.1 lifecycle regressions', () => {
   test('child backgrounded GENERIC RUNNING row clears only when its task-finished SYSTEM_MESSAGE arrives', async () => {
-    const home = mkdtempSync(join(tmpdir(), 'agy-bg-child-'))
+    const home = tempDir('agy-bg-child-')
     const childId = '10101010-1010-1010-1010-101010101010'
     try {
       const sys = makeBrain(home)
@@ -1818,7 +1823,7 @@ describe('Real agy 1.6.1 lifecycle regressions', () => {
   })
 
   test('send_message report settles finished subagent with reply while mid-work send_message stays running', async () => {
-    const home = mkdtempSync(join(tmpdir(), 'agy-sendmsg-'))
+    const home = tempDir('agy-sendmsg-')
     const doneChild = '20202020-2020-2020-2020-202020202020'
     const busyChild = '30303030-3030-3030-3030-303030303030'
     try {
@@ -1913,7 +1918,7 @@ describe('Real agy 1.6.1 lifecycle regressions', () => {
   })
 
   test('subagent system error notice marks failed until reawakened and completed', async () => {
-    const home = mkdtempSync(join(tmpdir(), 'agy-suberr-'))
+    const home = tempDir('agy-suberr-')
     const childId = '40404040-4040-4040-4040-404040404040'
     try {
       const sys = makeBrain(home)
@@ -1995,7 +2000,7 @@ describe('Real agy 1.6.1 lifecycle regressions', () => {
   })
 
   test('system stop-all notice stops pre-restart subagents, tasks, and swarm workers without overwriting prior finishedAt or post-restart items', async () => {
-    const home = mkdtempSync(join(tmpdir(), 'agy-stopall-'))
+    const home = tempDir('agy-stopall-')
     const priorDoneId = '50505050-5050-5050-5050-505050505050'
     const preHungId = '60606060-6060-6060-6060-606060606060'
     const postNewId = '70707070-7070-7070-7070-707070707070'
@@ -2148,7 +2153,7 @@ describe('Real agy 1.6.1 lifecycle regressions', () => {
   })
 
   test('readBrainTasks falls back to transcript SYSTEM_MESSAGE when messages dir rolled past MAX_MESSAGES', async () => {
-    const home = mkdtempSync(join(tmpdir(), 'agy-task-fallback-'))
+    const home = tempDir('agy-task-fallback-')
     try {
       const sys = makeBrain(home)
       for (let i = 0; i < 205; i++) {
