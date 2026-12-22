@@ -46,32 +46,20 @@ function apiWith(entries: UsageEntry[]): ReturnType<typeof fakeApi> {
 
 test('shows tokens when the log has them, otherwise turns', async () => {
   const { unmount } = render(
-    <UsageOverview
-      api={apiWith([withTokens(1, 10_000), withTokens(2, 2_345)])}
-      usage={undefined}
-      modelName={undefined}
-    />
+    <UsageOverview api={apiWith([withTokens(1, 10_000), withTokens(2, 2_345)])} usage={undefined} />
   )
   expect(await screen.findByText('12.3K')).toBeInTheDocument()
   expect(screen.getByText('tokens in the last 30 days')).toBeInTheDocument()
   unmount()
 
-  render(
-    <UsageOverview
-      api={apiWith([entry(1), entry(2), entry(3)])}
-      usage={undefined}
-      modelName={undefined}
-    />
-  )
+  render(<UsageOverview api={apiWith([entry(1), entry(2), entry(3)])} usage={undefined} />)
   expect(await screen.findByText('turns in the last 30 days')).toBeInTheDocument()
   expect(screen.queryByText('tokens in the last 30 days')).toBeNull()
   expect(screen.queryByText(/tokens recorded since/)).toBeNull()
 })
 
 test('the footer shows dashes for figures without a source', async () => {
-  render(
-    <UsageOverview api={apiWith([entry(1), entry(2)])} usage={undefined} modelName={undefined} />
-  )
+  render(<UsageOverview api={apiWith([entry(1), entry(2)])} usage={undefined} />)
   await screen.findByText('turns in the last 30 days')
   expect(stat('Cache hit rate')).toHaveTextContent('—')
   expect(stat('Tokens/s')).toHaveTextContent('—')
@@ -83,11 +71,7 @@ test('the footer shows dashes for figures without a source', async () => {
 
 test('the footer and the note report what the log has', async () => {
   render(
-    <UsageOverview
-      api={apiWith([withTokens(1, 5000), withTokens(2, 5000)])}
-      usage={undefined}
-      modelName={undefined}
-    />
+    <UsageOverview api={apiWith([withTokens(1, 5000), withTokens(2, 5000)])} usage={undefined} />
   )
   await screen.findByText('10K')
   expect(stat('Cache hit rate')).toHaveTextContent('33%')
@@ -97,7 +81,7 @@ test('the footer and the note report what the log has', async () => {
 
 test('switching the range reloads the log for that many days', async () => {
   const api = apiWith([entry(1)])
-  render(<UsageOverview api={api} usage={undefined} modelName={undefined} />)
+  render(<UsageOverview api={api} usage={undefined} />)
   await waitFor(() => expect(api.usageLog).toHaveBeenLastCalledWith(30))
   expect(screen.getByRole('button', { name: '30 days' })).toHaveAttribute('aria-pressed', 'true')
   await userEvent.click(screen.getByRole('button', { name: '7 days' }))
@@ -107,62 +91,60 @@ test('switching the range reloads the log for that many days', async () => {
   await waitFor(() => expect(api.usageLog).toHaveBeenLastCalledWith(365))
 })
 
-test("limits list only the windows agy reports for the selected model's group", async () => {
-  const { unmount } = render(
-    <UsageOverview api={apiWith([entry(1)])} usage={usage} modelName="Gemini 3.8 Flash" />
-  )
-  await screen.findByText('turns in the last 30 days')
-  const limits = screen.getByRole('region', { name: 'Limits' })
-  expect(within(limits).getAllByRole('listitem')).toHaveLength(1)
-  expect(within(limits).getByText('Weekly')).toBeInTheDocument()
-  expect(within(limits).queryByText('5 hours')).toBeNull()
-  unmount()
-
-  // no group for the model: the whole block is gone
-  render(<UsageOverview api={apiWith([entry(1)])} usage={usage} modelName="Unknown" />)
-  await screen.findByText('turns in the last 30 days')
-  expect(screen.queryByRole('region', { name: 'Limits' })).toBeNull()
-})
-
-test('switching from Gemini to each Orchestrator keeps both shared quota windows', async () => {
+test('limits render all Account Quota groups returned by agy Core with group headings (data-driven)', async () => {
   const api = apiWith([entry(1)])
-  const models = [
-    'Gemini 4 Neon',
-    'Orchestrator (Neon)',
-    'Orchestrator (Carbon)',
-    'Orchestrator (Argon)'
-  ]
-  const proUsage = {
+  const multiUsage: AgyCliResult = {
     ...usage,
     data: {
       groups: [
         {
           name: 'Gemini Models',
-          description: 'Models within this group: ' + models.join(', '),
+          description: 'Models within this group: Gemini 3.8 Flash, Gemini 4 Neon',
           buckets: [
             { id: 'gemini-weekly', window: 'weekly', remaining_fraction: 0.8 },
             { id: 'gemini-5h', window: '5h', remaining_fraction: 0.7 }
           ]
+        },
+        {
+          name: 'Claude and GPT models',
+          description: 'Models within this group: Claude Sonnet 4.6, GPT-5',
+          buckets: [{ id: 'claude-5h', window: '5h', remaining_fraction: 0.15 }]
+        },
+        {
+          name: 'Future Pool X',
+          description: 'Models within this group: Future Model 1',
+          buckets: [{ id: 'future-weekly', window: 'weekly', remaining_fraction: 0.9 }]
         }
       ]
     }
   }
-  const overview = (modelName: string) => (
-    <UsageOverview api={api} usage={proUsage} modelName={modelName} />
-  )
-  const { rerender } = render(overview(models[0]))
+  render(<UsageOverview api={api} usage={multiUsage} />)
   await screen.findByText('turns in the last 30 days')
-  for (const model of models) {
-    rerender(overview(model))
-    const limits = within(screen.getByRole('region', { name: 'Limits' }))
-    expect(limits.getByText('Weekly')).toBeInTheDocument()
-    expect(limits.getByText('5 hours')).toBeInTheDocument()
-  }
+  const limits = screen.getByRole('region', { name: 'Limits' })
+  expect(within(limits).getByRole('heading', { name: 'Gemini Models' })).toBeInTheDocument()
+  expect(within(limits).getByRole('heading', { name: 'Claude and GPT models' })).toBeInTheDocument()
+  expect(within(limits).getByRole('heading', { name: 'Future Pool X' })).toBeInTheDocument()
+  expect(within(limits).getAllByText('2 models')).toHaveLength(2)
+  expect(within(limits).getByText('1 model')).toBeInTheDocument()
+  // Low quota (<20% left, >80% used) gets warning state.
+  expect(within(limits).getByText('Used 85%').closest('li')).toHaveClass('low')
+  expect(within(limits).getAllByRole('listitem')).toHaveLength(4)
 })
 
-test('no turns yet shows the empty hint', async () => {
-  render(<UsageOverview api={apiWith([])} usage={undefined} modelName={undefined} />)
+test('no turns yet keeps the empty hint and still renders multi-group limits when quota exists', async () => {
+  const { unmount } = render(<UsageOverview api={apiWith([])} usage={undefined} />)
   expect(await screen.findByText('Stats start after your first message')).toBeInTheDocument()
+  expect(screen.queryByRole('region', { name: 'Limits' })).toBeNull()
+  expect(document.body.textContent).not.toMatch(/NaN|Infinity/)
+  unmount()
+
+  render(<UsageOverview api={apiWith([])} usage={usage} />)
+  expect(await screen.findByText('Stats start after your first message')).toBeInTheDocument()
+  const limits = screen.getByRole('region', { name: 'Limits' })
+  expect(within(limits).getByRole('heading', { name: 'Gemini Models' })).toBeInTheDocument()
+  expect(within(limits).getByRole('heading', { name: 'Claude and GPT models' })).toBeInTheDocument()
+  expect(stat('Turns')).toHaveTextContent('0')
+  expect(stat('Tool calls')).toHaveTextContent('0')
   expect(document.body.textContent).not.toMatch(/NaN|Infinity/)
 })
 
@@ -188,7 +170,7 @@ test('heatmap cells carry their day and turn count', () => {
 
 test('the previous figures stay until the new range has loaded', async () => {
   const api = apiWith([entry(1), entry(2)])
-  render(<UsageOverview api={api} usage={undefined} modelName={undefined} />)
+  render(<UsageOverview api={api} usage={undefined} />)
   await screen.findByText('turns in the last 30 days')
   let release: (e: UsageEntry[]) => void = () => {}
   api.usageLog.mockReturnValueOnce(new Promise<UsageEntry[]>((r) => (release = r)))
@@ -198,65 +180,82 @@ test('the previous figures stay until the new range has loaded', async () => {
   expect(await screen.findByText('turns in the last 7 days')).toBeInTheDocument()
 })
 
-test('manual refresh control shows synced, refreshing, and failed-retained-cache status with retry', async () => {
-  const onRefresh = vi.fn()
+test('Refresh usage button triggers quota refresh and usageLog reload, and status bar distinguishes all 5 states', async () => {
+  const onRefreshQuota = vi.fn()
   const fetchedAt = new Date(2026, 11, 19, 9, 42).getTime()
+  const cachedUsage: AgyCliResult = { ...usage, fetchedAt }
   const api = apiWith([entry(1)])
   const { rerender } = render(
     <UsageOverview
       api={api}
-      usage={usage}
-      modelName="Gemini 3.8 Flash"
-      refreshState="idle"
-      catalogFetchedAt={fetchedAt}
-      onRefresh={onRefresh}
+      usage={cachedUsage}
+      quotaRefreshState="idle"
+      onRefreshQuota={onRefreshQuota}
     />
   )
+  await waitFor(() => expect(api.usageLog).toHaveBeenCalledTimes(1))
 
-  const refreshBtn = screen.getByRole('button', { name: 'Refresh catalog & quota' })
+  // 1. Synced with quota timestamp
+  const refreshBtn = screen.getByRole('button', { name: 'Refresh usage' })
   expect(refreshBtn).toHaveAttribute('data-state', 'idle')
-  expect(screen.getByText(/Runtime Catalog synced · Updated 09:42/)).toBeInTheDocument()
+  expect(screen.getByText('Quota synced · 09:42')).toBeInTheDocument()
   await userEvent.click(refreshBtn)
-  expect(onRefresh).toHaveBeenCalledTimes(1)
+  expect(onRefreshQuota).toHaveBeenCalledTimes(1)
+  await waitFor(() => expect(api.usageLog).toHaveBeenCalledTimes(2))
 
+  // 2. Refreshing with cached quota (cold start / background update)
   rerender(
     <UsageOverview
       api={api}
-      usage={usage}
-      modelName="Gemini 3.8 Flash"
-      refreshState="refreshing"
-      catalogFetchedAt={fetchedAt}
-      onRefresh={onRefresh}
+      usage={cachedUsage}
+      quotaRefreshState="refreshing"
+      onRefreshQuota={onRefreshQuota}
     />
   )
   const busyBtn = screen.getByRole('button', { name: 'Refreshing…' })
   expect(busyBtn).toBeDisabled()
   expect(busyBtn).toHaveAttribute('aria-busy', 'true')
-  expect(
-    screen.getByText('Probing Runtime Catalog and fetching /usage (zero quota)…')
-  ).toBeInTheDocument()
+  expect(screen.getByText('Cached quota · 09:42, updating in background…')).toBeInTheDocument()
 
+  // 3. Refreshing without cached quota
   rerender(
     <UsageOverview
       api={api}
-      usage={usage}
-      modelName="Gemini 3.8 Flash"
-      refreshState="error"
-      catalogFetchedAt={fetchedAt}
-      onRefresh={onRefresh}
+      usage={undefined}
+      quotaRefreshState="refreshing"
+      onRefreshQuota={onRefreshQuota}
     />
   )
-  expect(screen.getByRole('button', { name: 'Retry refresh' })).toHaveAttribute(
+  expect(screen.getByText('Refreshing account quota…')).toBeInTheDocument()
+
+  // 4. Error retaining cached quota (+ Retry reloads quota and usageLog)
+  rerender(
+    <UsageOverview
+      api={api}
+      usage={cachedUsage}
+      quotaRefreshState="error"
+      onRefreshQuota={onRefreshQuota}
+    />
+  )
+  expect(screen.getByRole('button', { name: 'Refresh usage' })).toHaveAttribute(
     'data-state',
     'error'
   )
-  expect(
-    screen.getByText(
-      /Refresh failed \(offline or logged out\)\. Retained cached Runtime Catalog from 09:42/
-    )
-  ).toBeInTheDocument()
+  expect(screen.getByText('Refresh failed. Retained cached quota from 09:42')).toBeInTheDocument()
   await userEvent.click(screen.getByRole('button', { name: 'Retry' }))
-  expect(onRefresh).toHaveBeenCalledTimes(2)
+  expect(onRefreshQuota).toHaveBeenCalledTimes(2)
+  await waitFor(() => expect(api.usageLog).toHaveBeenCalledTimes(3))
+
+  // 5. Error without cached quota
+  rerender(
+    <UsageOverview
+      api={api}
+      usage={undefined}
+      quotaRefreshState="error"
+      onRefreshQuota={onRefreshQuota}
+    />
+  )
+  expect(screen.getByText('Refresh failed. No cached quota available yet.')).toBeInTheDocument()
 })
 
 test('catalog status bar spans the full usage-overview grid width on desktop layout', () => {

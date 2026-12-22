@@ -425,6 +425,9 @@ async function startAgent(): Promise<void> {
     if (e.type === 'host' && e.event.kind === 'turn_end') devWorkspace.afterTurn(e.sessionId)
   })
   m.on('event', (e) => git?.onManagerEvent(e))
+  client.on('update', (sid, update) => {
+    if (acp === client) host?.onAcpUpdate(sid, update)
+  })
   acp = client
   manager = m
 }
@@ -445,6 +448,7 @@ async function doRestart(): Promise<void> {
   const oldManager = manager
   work?.interrupt()
   activityService?.resetAgent()
+  host?.resetAgent()
   acp = null
   manager = null
   oldManager?.removeAllListeners('event')
@@ -458,6 +462,7 @@ async function doRestart(): Promise<void> {
   await upgradeWatcher?.recordActive(found)
   host?.recordActiveAgyVersion(found.version)
   void host?.probeCatalog()
+  void host?.syncAccountQuotaFromCli()
 }
 
 async function boot(settings: AppSettingsStore): Promise<void> {
@@ -739,10 +744,10 @@ async function boot(settings: AppSettingsStore): Promise<void> {
     console.warn('Could not load local schedules')
   }
   worktrees.start()
-  // Quota, credits and initial Runtime Catalog probe; never blocks startup.
-  void host.agyCli('usage')
-  void host.agyCli('credits')
+  // Warm utility session (Runtime Catalog + fast /usage), coordinated JSON mapping refresh, and credits; never blocks startup.
   void host.probeCatalog()
+  void host.syncAccountQuotaFromCli()
+  void host.agyCli('credits')
 }
 
 function errorPage(message: string): string {
@@ -985,8 +990,11 @@ async function dispatch(method: string, args: unknown[]): Promise<unknown> {
   }
   if (method === 'updateSettings' && typeof args[0] === 'object' && args[0] !== null) {
     // Plugin on/off goes through setPluginEnabled, which also starts / stops the plugin.
+    // Quota cache and utility session ID are host-owned and never writable from the renderer.
     const patch = { ...(args[0] as Record<string, unknown>) }
     delete patch.plugins
+    delete patch.lastQuota
+    delete patch.quotaProbeSessionId
     args = [patch]
   }
   if (isHostMethod(method)) {
@@ -1224,6 +1232,7 @@ function createWindow(): void {
     onForeground()
   })
   mainWindow.on('blur', () => pluginHost?.windowFocus(false))
+  mainWindow.on('hide', () => host?.onWindowHide())
   // Closing hides the window to the tray (sessions keep running); quitting really closes it.
   mainWindow.on('close', (e) => {
     if (
@@ -1361,6 +1370,7 @@ app.whenReady().then(async () => {
 app.on('before-quit', () => {
   quitting = true
   activityService?.dispose()
+  host?.dispose()
   devWorkspace.dispose()
   work?.dispose()
   worktrees?.stop()

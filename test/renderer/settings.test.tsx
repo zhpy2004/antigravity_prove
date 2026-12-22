@@ -174,7 +174,7 @@ test('General Settings renders unknown selectable configOptions rows, unlocalize
   expect(screen.queryByRole('combobox', { name: 'empty_dim' })).toBeNull()
 })
 
-test('manual refresh in General Settings and Usage section triggers combined refreshRuntimeCatalog and updates catalog', async () => {
+test('manual refresh in General Settings refreshes Runtime Catalog while Usage section refreshes Account Quota', async () => {
   const api = fakeApi()
   api.runtimeCatalog.mockResolvedValue({ configOptions: OPTIONS, fetchedAt: 1000 })
   const withSpeed = [
@@ -194,16 +194,25 @@ test('manual refresh in General Settings and Usage section triggers combined ref
     catalog: { configOptions: withSpeed, fetchedAt: 2000 },
     usage: { ok: true, command: 'usage', data: { groups: [] }, text: '', fetchedAt: 2000 }
   })
+  api.refreshAccountQuota.mockResolvedValue({
+    ok: true,
+    command: 'usage',
+    data: { groups: [] },
+    text: '',
+    fetchedAt: 3000
+  })
   render(<App api={api} />)
   await userEvent.click(screen.getByRole('button', { name: 'Settings' }))
   await screen.findByRole('combobox', { name: 'Model' })
-  await userEvent.click(screen.getByRole('button', { name: 'Refresh catalog & quota' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Refresh catalog' }))
   expect(api.refreshRuntimeCatalog).toHaveBeenCalledTimes(1)
+  expect(api.refreshAccountQuota).not.toHaveBeenCalled()
   expect(await screen.findByRole('combobox', { name: 'speed' })).toBeInTheDocument()
 
   await userEvent.click(screen.getByRole('tab', { name: 'Usage' }))
   await userEvent.click(screen.getByRole('button', { name: 'Refresh' }))
-  expect(api.refreshRuntimeCatalog).toHaveBeenCalledTimes(2)
+  expect(api.refreshRuntimeCatalog).toHaveBeenCalledTimes(1)
+  expect(api.refreshAccountQuota).toHaveBeenCalledWith(true)
 })
 
 test('clicking a system notification brings its session to front', async () => {

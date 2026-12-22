@@ -589,3 +589,23 @@ test('isIdle reflects loaded sessions, running turns, and pending prompts', asyn
   manager.dispose()
   expect(manager.isIdle()).toBe(true)
 })
+
+test('first turn on a forked branch sending /usage includes fork preamble so it is not treated as a direct /usage command', async () => {
+  const cwd = 'C:\\w'
+  const { sessionId: parent } = await manager.newSession(cwd)
+  const prompt = vi.spyOn(acp, 'prompt').mockImplementation(async (id, text) => {
+    acp.emit('update', id, {
+      sessionUpdate: 'agent_message_chunk',
+      content: { type: 'text', text: 'Reply to ' + String(text).slice(-6) }
+    })
+    return { stopReason: 'end_turn' }
+  })
+  manager.send(parent, 'Question 1')
+  await waitFor(() => turnEnds().length === 1)
+  const branch = await manager.forkSession(parent, 1, 'Usage Fork')
+  manager.send(branch.init.sessionId, '/usage')
+  await waitFor(() => turnEnds().length === 2)
+  expect(String(prompt.mock.calls[1][1])).not.toBe('/usage')
+  expect(turnEnds()[1]).not.toHaveProperty('skipQuotaRefresh')
+  expect(turnEnds()[1]).not.toHaveProperty('usageCommandText')
+})

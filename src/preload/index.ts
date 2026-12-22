@@ -38,6 +38,7 @@ const api: AgyApi = {
   appInfo: call('appInfo'),
   runtimeCatalog: call('runtimeCatalog'),
   refreshRuntimeCatalog: call('refreshRuntimeCatalog'),
+  refreshAccountQuota: call('refreshAccountQuota'),
   setCatalogSurface: call('setCatalogSurface'),
   agyUpgradeState: call('agyUpgradeState'),
   acknowledgeAgyVersion: call('acknowledgeAgyVersion'),

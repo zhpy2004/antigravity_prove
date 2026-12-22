@@ -42,6 +42,7 @@ describe('ChangesCard', () => {
     const card = screen.getByRole('region', { name: 'Changes' })
     expect(within(card).getByText('+128')).toBeInTheDocument()
     expect(within(card).getByText('-40')).toBeInTheDocument()
+    fireEvent.click(within(card).getByRole('button', { name: 'Changes' }))
     const rows = within(card).getAllByRole('listitem')
     expect(rows).toHaveLength(3)
     expect(rows.map((r) => r.textContent)).toEqual([
@@ -55,6 +56,7 @@ describe('ChangesCard', () => {
     const files = Array.from({ length: 25 }, (_, i) => file(`f${i}.ts`))
     render(<ChangesCard view={baseView()} summary={summary(files)} onOpenDiff={() => {}} />)
     const card = screen.getByRole('region', { name: 'Changes' })
+    fireEvent.click(within(card).getByRole('button', { name: 'Changes' }))
     expect(within(card).getAllByRole('listitem')).toHaveLength(20)
     expect(within(card).getByText('5 more')).toBeInTheDocument()
   })
@@ -67,6 +69,7 @@ describe('ChangesCard', () => {
         onOpenDiff={() => {}}
       />
     )
+    fireEvent.click(screen.getByRole('button', { name: 'Changes' }))
     expect(screen.getByText('Not a git repository')).toBeInTheDocument()
     rerender(<ChangesCard view={baseView()} summary={summary([], 0, 0)} onOpenDiff={() => {}} />)
     expect(screen.getByText('No changes')).toBeInTheDocument()
@@ -83,6 +86,7 @@ describe('ChangesCard', () => {
     )
     fireEvent.click(screen.getByRole('button', { name: /\+128/ }))
     expect(onOpenDiff).toHaveBeenLastCalledWith()
+    fireEvent.click(screen.getByRole('button', { name: 'Changes' }))
     fireEvent.click(screen.getByRole('button', { name: /src\/a\.ts/ }))
     expect(onOpenDiff).toHaveBeenLastCalledWith('src/a.ts')
   })

@@ -278,3 +278,115 @@ test('lastSeenAgyVersion is optional, normalized, and survives reopen without ch
   a.patch({ lastSeenAgyVersion: '1.6.1' })
   expect(new AppSettingsStore(f).get().lastSeenAgyVersion).toBe('1.6.1')
 })
+
+test('lastQuota and quotaProbeSessionId are optional, sanitized, persisted, and clearable via undefined', () => {
+  expect('lastQuota' in DEFAULT_SETTINGS).toBe(false)
+  expect('quotaProbeSessionId' in DEFAULT_SETTINGS).toBe(false)
+
+  const validData = {
+    groups: [
+      {
+        name: 'Gemini Models',
+        buckets: [
+          { id: 'gemini-weekly', name: 'Weekly', window: 'weekly', remaining_fraction: 0.5 }
+        ]
+      }
+    ]
+  }
+  expect(
+    normalizeSettings({ lastQuota: { data: {}, text: '', fetchedAt: 100 } }).lastQuota
+  ).toBeUndefined()
+  expect(
+    normalizeSettings({ lastQuota: { data: validData, text: 42, fetchedAt: 100 } }).lastQuota
+  ).toBeUndefined()
+  expect(
+    normalizeSettings({ lastQuota: { data: validData, text: 'ok', fetchedAt: Number.NaN } })
+      .lastQuota
+  ).toBeUndefined()
+  expect(normalizeSettings({ quotaProbeSessionId: '' }).quotaProbeSessionId).toBeUndefined()
+  expect(
+    normalizeSettings({ quotaProbeSessionId: 'bad id with spaces' }).quotaProbeSessionId
+  ).toBeUndefined()
+  expect(normalizeSettings({ quotaProbeSessionId: '../evil' }).quotaProbeSessionId).toBeUndefined()
+  expect(
+    normalizeSettings({ quotaProbeSessionId: 'a'.repeat(129) }).quotaProbeSessionId
+  ).toBeUndefined()
+  expect(normalizeSettings({ quotaProbeSessionId: '  abc-123_DEF.4  ' }).quotaProbeSessionId).toBe(
+    'abc-123_DEF.4'
+  )
+
+  const f = file()
+  const a = new AppSettingsStore(f)
+  a.patch({
+    lastQuota: {
+      data: validData,
+      text: 'Gemini Models\tWeekly\t50%\n',
+      fetchedAt: 1_700_000_000_000
+    },
+    quotaProbeSessionId: 'util-session-1'
+  })
+  const reloaded = new AppSettingsStore(f).get()
+  expect(reloaded.lastQuota).toEqual({
+    data: validData,
+    text: 'Gemini Models\tWeekly\t50%\n',
+    fetchedAt: 1_700_000_000_000
+  })
+  expect(reloaded.quotaProbeSessionId).toBe('util-session-1')
+
+  // Explicit undefined clears persisted values.
+  a.patch({ lastQuota: undefined, quotaProbeSessionId: undefined })
+  const cleared = new AppSettingsStore(f).get()
+  expect(cleared.lastQuota).toBeUndefined()
+  expect(cleared.quotaProbeSessionId).toBeUndefined()
+
+  // Extra untrusted fields on lastQuota.data are stripped and text is stripped of ANSI + bounded to 64 KB.
+  const dirty = normalizeSettings({
+    lastQuota: {
+      data: {
+        description: 'Quota summary',
+        extra: 'should-drop',
+        groups: [
+          {
+            name: 'Gemini Models',
+            description: 'Models within this group: Gemini 3.8 Flash',
+            bogus: 123,
+            buckets: [
+              {
+                id: 'gemini-weekly',
+                name: 'Weekly',
+                window: 'weekly',
+                description: '7d limit',
+                remaining_fraction: 0.4,
+                reset_time: '2026-12-27T08:53:45Z',
+                injected: true
+              }
+            ]
+          }
+        ]
+      },
+      text: '\u001b[31m' + 'x'.repeat(70_000),
+      fetchedAt: 5_000
+    }
+  }).lastQuota
+  expect(dirty?.data).toEqual({
+    description: 'Quota summary',
+    groups: [
+      {
+        name: 'Gemini Models',
+        description: 'Models within this group: Gemini 3.8 Flash',
+        buckets: [
+          {
+            id: 'gemini-weekly',
+            name: 'Weekly',
+            window: 'weekly',
+            description: '7d limit',
+            remaining_fraction: 0.4,
+            reset_time: '2026-12-27T08:53:45Z'
+          }
+        ]
+      }
+    ]
+  })
+  expect(dirty?.text).toHaveLength(64 * 1024)
+  expect(dirty?.text).not.toContain('\u001b')
+})

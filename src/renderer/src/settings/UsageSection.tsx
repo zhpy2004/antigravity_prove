@@ -11,6 +11,7 @@ import { useI18n, type Translate } from '../i18n'
 import { formatClockHHMM, formatUntil } from '../time'
 
 const REFRESH_MS = 5 * 60_000
+const STALE_MS = 60_000
 const TREND_DAYS = 7
 const DAY_MS = 86_400_000
 
@@ -31,12 +32,19 @@ interface Loaded {
  */
 export function UsageSection({ api, host }: { api: AgyApi; host: HostState }): React.JSX.Element {
   const { t } = useI18n()
-  const { refreshCli, refreshCatalog, catalogRefresh } = host
+  const { refreshQuota, quotaRefresh } = host
   const [data, setData] = useState<Loaded | null>(null)
   const [range, setRange] = useState<RangeDays>(30)
 
   // Only the latest load may apply its result: an older one resolving late must not overwrite it.
   const loadSeq = useRef(0)
+  const mountedRef = useRef(true)
+  useEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+    }
+  }, [])
   const loadStats = useCallback(() => {
     const seq = ++loadSeq.current
     // Either source failing leaves its part empty; the other still renders.
@@ -44,21 +52,52 @@ export function UsageSection({ api, host }: { api: AgyApi; host: HostState }): R
       api.usageLog(365).catch((): UsageEntry[] => []),
       api.usageSnapshots(TREND_DAYS).catch((): UsageSnapshot[] => [])
     ]).then(([entries, snaps]) => {
-      if (seq === loadSeq.current) setData({ entries, snaps, now: Date.now() })
+      if (mountedRef.current && seq === loadSeq.current)
+        setData({ entries, snaps, now: Date.now() })
     })
   }, [api])
 
+  const runRefresh = useCallback(
+    async (force = true): Promise<void> => {
+      await refreshQuota(force)
+      if (mountedRef.current) loadStats()
+    },
+    [refreshQuota, loadStats]
+  )
+  const runRefreshRef = useRef(runRefresh)
   useEffect(() => {
-    void refreshCli('usage', false)
+    runRefreshRef.current = runRefresh
+  })
+  const usageRef = useRef(host.cli.usage)
+  useEffect(() => {
+    usageRef.current = host.cli.usage
+  })
+
+  useEffect(() => {
     loadStats()
-    const timer = setInterval(() => void refreshCli('usage', true), REFRESH_MS)
+    const current = usageRef.current
+    if (!current?.ok || Date.now() - current.fetchedAt >= STALE_MS) {
+      void runRefreshRef.current(false)
+    }
+    const timer = setInterval(() => void runRefreshRef.current(true), REFRESH_MS)
     return () => clearInterval(timer)
-  }, [refreshCli, loadStats])
+  }, [loadStats])
 
   const result = host.cli.usage
   const usage = result?.ok ? parseUsage(result.data) : null
   // Count down from when agy answered (refreshed every 5 minutes), not from render time.
   const fetchedAt = result?.fetchedAt ?? 0
+  const busy = quotaRefresh.state === 'refreshing'
+  const updatedTime =
+    result?.ok && Number.isFinite(result.fetchedAt) ? formatClockHHMM(result.fetchedAt) : null
+  const showStatus =
+    quotaRefresh.state === 'refreshing' || quotaRefresh.state === 'error' || updatedTime !== null
+  const statusClass =
+    quotaRefresh.state === 'error'
+      ? 'catalog-status-bar warn'
+      : quotaRefresh.state === 'refreshing'
+        ? 'catalog-status-bar info'
+        : 'catalog-status-bar ok'
 
   const heat = useMemo(
     () => (data ? computeUsageStats(data.entries, data.now, range).heat : null),
@@ -84,43 +123,53 @@ export function UsageSection({ api, host }: { api: AgyApi; host: HostState }): R
         <button
           type="button"
           className="btn"
-          aria-busy={catalogRefresh.state === 'refreshing'}
-          disabled={catalogRefresh.state === 'refreshing'}
-          onClick={() => {
-            void refreshCatalog()
-            loadStats()
-          }}
+          aria-busy={busy}
+          disabled={busy}
+          onClick={() => void runRefresh(true)}
         >
           {t('refresh')}
         </button>
       </div>
 
-      {catalogRefresh.state === 'error' && (
-        <div className="catalog-status-bar warn" role="status" aria-live="polite">
+      {showStatus && (
+        <div className={statusClass} role="status" aria-live="polite">
           <span className="catalog-status-main">
-            <Icon name="alert" size={13} />
-            <span>
-              {host.catalog?.fetchedAt !== undefined && Number.isFinite(host.catalog.fetchedAt)
-                ? t('catalogRefreshErrorCached', {
-                    time: formatClockHHMM(host.catalog.fetchedAt)
-                  })
-                : t('catalogRefreshErrorNoCache')}
-            </span>
+            {quotaRefresh.state === 'refreshing' ? (
+              <>
+                <Icon name="refresh" size={13} className="spinning" />
+                <span>
+                  {updatedTime
+                    ? t('quotaRefreshingCached', { time: updatedTime })
+                    : t('quotaRefreshing')}
+                </span>
+              </>
+            ) : quotaRefresh.state === 'error' ? (
+              <>
+                <Icon name="alert" size={13} />
+                <span>
+                  {updatedTime
+                    ? t('quotaRefreshErrorCached', { time: updatedTime })
+                    : t('quotaRefreshErrorNoCache')}
+                </span>
+              </>
+            ) : (
+              <>
+                <Icon name="checkCircle" size={13} />
+                <span>{t('quotaSyncedAt', { time: updatedTime ?? '' })}</span>
+              </>
+            )}
           </span>
-          <button
-            type="button"
-            className="btn sm quiet"
-            onClick={() => {
-              void refreshCatalog()
-              loadStats()
-            }}
-          >
-            {t('retry')}
-          </button>
+          {quotaRefresh.state === 'error' && (
+            <button type="button" className="btn sm quiet" onClick={() => void runRefresh(true)}>
+              {t('retry')}
+            </button>
+          )}
         </div>
       )}
 
-      {!result && <p className="settings-note">{t('querying')}</p>}
+      {!result && quotaRefresh.state === 'idle' && (
+        <p className="settings-note">{t('quotaRefreshing')}</p>
+      )}
       {result && !result.ok && (
         <div className="settings-note">
           {result.reason === 'no-account-quota' ? (

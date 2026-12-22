@@ -1,11 +1,16 @@
-import { mkdtempSync } from 'node:fs'
+import { mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { AcpClient } from '../../src/main/agy/acp-client'
+import { AppSettingsStore } from '../../src/main/app-settings'
 import { HostBridgeServer } from '../../src/main/bridge/bridge-server'
+import { HostServices } from '../../src/main/host-services'
 import { PromptQueue } from '../../src/main/queue'
 import { SessionManager, type ManagerEvent } from '../../src/main/session-manager'
+import { UsageLog } from '../../src/main/usage-log'
+import type { HostBroadcast } from '../../src/shared/ipc-contract'
 import { normalizeCwd } from '../../src/shared/paths'
+import type { HostEvent } from '../../src/shared/types'
 import type { UsageEntry } from '../../src/shared/usage-summary'
 
 const FAKE = resolve(__dirname, '../fixtures/fake-agy.mjs')
@@ -167,4 +172,248 @@ test('the tier agy reports on new and load is passed on', async () => {
     }
   ])
   m3.dispose()
+})
+
+test('direct /usage turn captures response text, skips usageLog, and resets for the next turn', async () => {
+  const { sessionId } = await manager.newSession('C:\\w')
+  manager.send(sessionId, '/usage')
+  const usageEnd = await waitFor(
+    () =>
+      events.find(
+        (ev): ev is Extract<ManagerEvent, { type: 'host' }> =>
+          ev.type === 'host' && ev.event.kind === 'turn_end'
+      )?.event
+  )
+  expect(entries).toHaveLength(0)
+  expect(usageEnd).toMatchObject({
+    kind: 'turn_end',
+    skipQuotaRefresh: true,
+    usageCommandText:
+      '### Quota\n- **Gemini Models**\n  - Weekly Limit Remaining: 52% (resets 2026-12-27 08:53:45 UTC)\n'
+  })
+
+  manager.send(sessionId, 'replay')
+  const normalEntry = await waitFor(() => entries[0])
+  expect(normalEntry.stopReason).toBe('end_turn')
+  const turnEnds = events.filter(
+    (ev): ev is Extract<ManagerEvent, { type: 'host' }> =>
+      ev.type === 'host' && ev.event.kind === 'turn_end'
+  )
+  expect(turnEnds).toHaveLength(2)
+  expect(turnEnds[1].event).not.toHaveProperty('skipQuotaRefresh')
+  expect(turnEnds[1].event).not.toHaveProperty('usageCommandText')
+})
+
+test('end-to-end: in-session /usage updates Account Quota via HostServices without logging a turn or running CLI refresh, and falls back when unparseable', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'usage-e2e-'))
+  const usageLog = new UsageLog(join(dir, 'usage-log.jsonl'))
+  const settings = new AppSettingsStore(join(dir, 'settings.json'))
+  const baseUsage = {
+    groups: [
+      {
+        name: 'Gemini Models',
+        description: 'Models within this group: Gemini 3.8 Flash',
+        buckets: [
+          {
+            id: 'gemini-weekly',
+            name: 'Weekly Limit Remaining',
+            window: 'weekly',
+            remaining_fraction: 0.7,
+            reset_time: '2026-12-27T08:53:45Z'
+          }
+        ]
+      }
+    ]
+  }
+  settings.patch({
+    lastQuota: { data: baseUsage, text: 'seed', fetchedAt: 1_000 }
+  })
+  const sent: HostBroadcast[] = []
+  const cliRun = vi.fn(async () => ({
+    ok: true as const,
+    command: 'usage' as const,
+    data: baseUsage,
+    text: 'cli-fallback',
+    fetchedAt: 50_000
+  }))
+  const host = new HostServices({
+    settings,
+    cli: { run: cliRun, changelog: vi.fn() } as never,
+    broadcast: (e) => sent.push(e),
+    applyTheme: () => {},
+    usageLog,
+    now: () => 25_000
+  })
+  const queue = new PromptQueue(join(dir, 'queue.json'))
+  queue.load()
+  const m = new SessionManager({
+    acp,
+    bridge,
+    queue,
+    nodeExecPath: process.execPath,
+    mcpScriptPath: MCP_SCRIPT,
+    usageLog
+  })
+  const seen: ManagerEvent[] = []
+  m.on('event', (e: ManagerEvent) => {
+    seen.push(e)
+    host.onManagerEvent(e)
+  })
+  try {
+    const { sessionId } = await m.newSession('C:\\w')
+    m.send(sessionId, '/usage')
+    await waitFor(() => seen.some((ev) => ev.type === 'host' && ev.event.kind === 'turn_end'))
+    expect(usageLog.read(0)).toEqual([])
+    expect(cliRun).not.toHaveBeenCalled()
+    expect(settings.get().lastQuota?.fetchedAt).toBe(25_000)
+    expect(settings.get().lastQuota?.text).toContain('52%')
+    expect(sent).toContainEqual(
+      expect.objectContaining({
+        type: 'cli',
+        result: expect.objectContaining({ ok: true, fetchedAt: 25_000 })
+      })
+    )
+    expect(sent.filter((e) => e.type === 'quota-refresh')).toEqual([])
+
+    // Unparseable /usage response skips usageLog and falls back to forced CLI refresh.
+    const spy = vi.spyOn(acp, 'prompt').mockImplementationOnce(async (sid) => {
+      acp.emit('update', sid, {
+        sessionUpdate: 'agent_message_chunk',
+        content: { type: 'text', text: 'Quota info unavailable' }
+      })
+      return { stopReason: 'end_turn' }
+    })
+    m.send(sessionId, '  /USAGE\n')
+    await waitFor(() => cliRun.mock.calls.length === 1)
+    spy.mockRestore()
+    expect(usageLog.read(0)).toEqual([])
+    expect(cliRun).toHaveBeenCalledWith('usage', { force: true })
+  } finally {
+    m.dispose()
+    host.dispose()
+  }
+})
+
+test('/usage edge cases: queued, extra text, attachments, cancelled, error, exit, and 64 KB cap', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'usage-edge-'))
+  const file = join(dir, 'note.txt')
+  writeFileSync(file, 'hello')
+  const { sessionId } = await manager.newSession('C:\\w')
+  const turnEnds = () =>
+    events.flatMap((ev) =>
+      ev.type === 'host' && ev.event.kind === 'turn_end'
+        ? [ev.event as Extract<HostEvent, { kind: 'turn_end' }>]
+        : []
+    )
+
+  // Queued whitespace/uppercase /usage is still recognized and excluded from usageLog.
+  manager.send(sessionId, 'hang')
+  await waitFor(() => events.some((ev) => ev.type === 'host' && ev.event.kind === 'turn_start'))
+  const promptSpy = vi.spyOn(acp, 'prompt')
+  promptSpy.mockImplementationOnce(async (sid) => {
+    acp.emit('update', sid, {
+      sessionUpdate: 'agent_message_chunk',
+      content: { type: 'text', text: 'x'.repeat(70_000) }
+    })
+    return { stopReason: 'end_turn' }
+  })
+  expect(manager.send(sessionId, '  /USAGE\n')).toBe('queued')
+  // Wait for cancel to finish first turn; sendNow jumps into the queued /usage.
+  const queuedId = manager.queueList(sessionId)[0].id
+  manager.sendNow(sessionId, queuedId)
+  await waitFor(() => turnEnds().length === 2)
+  expect(entries).toHaveLength(1) // only the cancelled 'hang' turn
+  expect(turnEnds()[1].skipQuotaRefresh).toBe(true)
+  expect(turnEnds()[1].usageCommandText).toHaveLength(64 * 1024)
+
+  // Extra text or attachments treat the turn as a normal prompt.
+  manager.send(sessionId, '/usage extra')
+  await waitFor(() => turnEnds().length === 3)
+  expect(entries).toHaveLength(2)
+  expect(turnEnds()[2]).not.toHaveProperty('skipQuotaRefresh')
+
+  manager.send(sessionId, '/usage', [{ kind: 'file', path: file, name: 'note.txt' }])
+  await waitFor(() => turnEnds().length === 4)
+  expect(entries).toHaveLength(3)
+  expect(turnEnds()[3]).not.toHaveProperty('skipQuotaRefresh')
+
+  // Cancelled /usage after a partial chunk omits usageCommandText and skips usageLog.
+  let resolveCancel!: (r: { stopReason: 'cancelled' }) => void
+  promptSpy.mockImplementationOnce(async (sid) => {
+    acp.emit('update', sid, {
+      sessionUpdate: 'agent_message_chunk',
+      content: { type: 'text', text: '### Quota\n- **Gemini Models**\n' }
+    })
+    return new Promise((res) => {
+      resolveCancel = res
+    })
+  })
+  manager.send(sessionId, '/usage')
+  await waitFor(() => Boolean(resolveCancel))
+  manager.cancel(sessionId)
+  resolveCancel({ stopReason: 'cancelled' })
+  await waitFor(() => turnEnds().length === 5)
+  expect(entries).toHaveLength(3)
+  expect(turnEnds()[4].skipQuotaRefresh).toBe(true)
+  expect(turnEnds()[4]).not.toHaveProperty('usageCommandText')
+
+  // Prompt RPC error during /usage skips usageLog and resets flags for the next turn.
+  promptSpy.mockRejectedValueOnce(new Error('boom'))
+  manager.send(sessionId, '/usage')
+  await waitFor(() => events.some((ev) => ev.type === 'host' && ev.event.kind === 'turn_error'))
+  expect(entries).toHaveLength(3)
+
+  // Next normal turn after error is logged normally.
+  manager.send(sessionId, 'replay')
+  await waitFor(() => turnEnds().length === 6)
+  expect(entries).toHaveLength(4)
+  expect(turnEnds()[5]).not.toHaveProperty('skipQuotaRefresh')
+
+  // agent_exit during /usage skips usageLog cleanly.
+  promptSpy.mockImplementationOnce(() => new Promise(() => {}))
+  manager.send(sessionId, '/usage')
+  await waitFor(() => manager.isRunning(sessionId))
+  acp.emit('exit', 1)
+  await waitFor(() => events.some((ev) => ev.type === 'host' && ev.event.kind === 'agent_exit'))
+  expect(entries).toHaveLength(4)
+})
+
+test('/usage omits skipQuotaRefresh on empty end_turn and strips ANSI + masks secrets before 64 KB truncation', async () => {
+  const { sessionId } = await manager.newSession('C:\\w')
+  const turnEnds = () =>
+    events.flatMap((ev) =>
+      ev.type === 'host' && ev.event.kind === 'turn_end'
+        ? [ev.event as Extract<HostEvent, { kind: 'turn_end' }>]
+        : []
+    )
+  const promptSpy = vi.spyOn(acp, 'prompt')
+
+  // Empty end_turn must NOT suppress fallback quota refresh.
+  promptSpy.mockImplementationOnce(async () => ({ stopReason: 'end_turn' }))
+  manager.send(sessionId, '/usage')
+  await waitFor(() => turnEnds().length === 1)
+  expect(turnEnds()[0]).not.toHaveProperty('skipQuotaRefresh')
+  expect(turnEnds()[0]).not.toHaveProperty('usageCommandText')
+
+  // ANSI escape sequences and secrets spanning chunk boundaries & 64 KB cap are sanitized first.
+  const pad = 'a'.repeat(64 * 1024 - 12)
+  promptSpy.mockImplementationOnce(async (sid) => {
+    acp.emit('update', sid, {
+      sessionUpdate: 'agent_message_chunk',
+      content: { type: 'text', text: `\u001b[31m${pad}tok` }
+    })
+    acp.emit('update', sid, {
+      sessionUpdate: 'agent_message_chunk',
+      content: { text: 'en=SUPERSECRET_CROSS_BOUNDARY Bearer ALSO_SECRET' }
+    })
+    return { stopReason: 'end_turn' }
+  })
+  manager.send(sessionId, '/usage')
+  await waitFor(() => turnEnds().length === 2)
+  const out = turnEnds()[1].usageCommandText ?? ''
+  expect(out).toHaveLength(64 * 1024)
+  expect(out).not.toContain('\u001b')
+  expect(out).not.toContain('SUPERSECRET')
+  expect(out).not.toContain('ALSO_SECRET')
+  expect(out).toContain('token=••••')
 })

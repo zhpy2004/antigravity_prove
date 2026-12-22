@@ -1,12 +1,12 @@
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { parseUsage } from '../../shared/agy-cli-data'
+import { parseAcpUsageMarkdown, parseUsage } from '../../shared/agy-cli-data'
 import { AcpClient } from './acp-client'
 import { AgyCli, parseMcpList, parsePluginList } from './agy-cli'
 import { isVersionAtLeast, locateAgy, MIN_AGY_VERSION, type LocatedAgy } from './locate'
 
-export type ContractCheckId = 'discovery' | 'acp' | 'usage' | 'mcp' | 'plugins'
+export type ContractCheckId = 'discovery' | 'acp' | 'acp-usage' | 'usage' | 'mcp' | 'plugins'
 export type ContractCheckStatus = 'pass' | 'fail' | 'skip'
 export type ContractCliCommand = 'usage' | 'mcp' | 'plugins'
 
@@ -26,9 +26,17 @@ export interface AcpProbeResult {
   canCloseSession: boolean
   closed: boolean
   closeError?: string
+  canResumeSession?: boolean
+  resumed?: boolean
+  resumeError?: string
+  usageCommandAdvertised?: boolean
+  acpUsageMarkdown?: string
+  acpUsageError?: string
   initMs?: number
   sessionNewMs?: number
   sessionCloseMs?: number
+  sessionResumeMs?: number
+  acpUsageMs?: number
 }
 
 export type CliCommandResult =
@@ -39,6 +47,8 @@ export interface AcpLatency {
   initMs?: number
   sessionNewMs?: number
   sessionCloseMs?: number
+  sessionResumeMs?: number
+  acpUsageMs?: number
 }
 
 export interface ContractSelfCheckReport {
@@ -58,6 +68,8 @@ export interface ContractSelfCheckDeps {
 }
 
 const ACP_PROBE_TIMEOUT_MS = 30_000
+const ACP_COMMANDS_WAIT_MS = 1_500
+const ACP_USAGE_CAPTURE_LIMIT = 64 * 1024
 
 function isPlainObject(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null && !Array.isArray(v)
@@ -121,6 +133,12 @@ function formatLatencyBreakdown(latency: AcpLatency): string {
   if (latency.sessionCloseMs !== undefined) {
     parts.push(`session/close ${Math.round(latency.sessionCloseMs)}ms`)
   }
+  if (latency.sessionResumeMs !== undefined) {
+    parts.push(`session/resume ${Math.round(latency.sessionResumeMs)}ms`)
+  }
+  if (latency.acpUsageMs !== undefined) {
+    parts.push(`acp /usage ${Math.round(latency.acpUsageMs)}ms`)
+  }
   return parts.length > 0
     ? `${Math.round(latency.totalMs)}ms (${parts.join(', ')})`
     : `${Math.round(latency.totalMs)}ms`
@@ -150,6 +168,14 @@ function defaultRunAcpProbe(now: () => number): (located: LocatedAgy) => Promise
         let sessionCloseMs: number | undefined
         let closed = false
         let closeError: string | undefined
+        let sessionResumeMs: number | undefined
+        let resumed = false
+        let resumeError: string | undefined
+        let usageCommandAdvertised: boolean | undefined
+        let acpUsageMarkdown: string | undefined
+        let acpUsageError: string | undefined
+        let acpUsageMs: number | undefined
+
         if (!init.sessionId) {
           closeError = 'session/new did not return a sessionId'
         } else if (!client.canCloseSession) {
@@ -164,6 +190,94 @@ function defaultRunAcpProbe(now: () => number): (located: LocatedAgy) => Promise
             closeError = `session/close failed: ${errorMessage(e)}`
           }
         }
+
+        const canResumeSession = client.canResumeSession === true
+        if (closed && canResumeSession && init.sessionId) {
+          let commandsReceived = false
+          let capturing = false
+          let captured = ''
+          const waiters = new Set<() => void>()
+          const notifyWaiters = (): void => {
+            for (const done of waiters) done()
+            waiters.clear()
+          }
+          const targetSessionId = init.sessionId
+          const onUpdate = (
+            sid: string,
+            update: { sessionUpdate: string; [k: string]: unknown }
+          ): void => {
+            if (sid !== targetSessionId) return
+            if (
+              update.sessionUpdate === 'available_commands_update' &&
+              Array.isArray(update.availableCommands)
+            ) {
+              commandsReceived = true
+              usageCommandAdvertised = update.availableCommands.some(
+                (c) =>
+                  typeof c === 'object' && c !== null && (c as { name?: unknown }).name === 'usage'
+              )
+              notifyWaiters()
+            } else if (update.sessionUpdate === 'agent_message_chunk' && capturing) {
+              const content = update.content as { type?: unknown; text?: unknown } | undefined
+              if (
+                content &&
+                (content.type === undefined || content.type === 'text') &&
+                typeof content.text === 'string'
+              ) {
+                const rem = ACP_USAGE_CAPTURE_LIMIT - captured.length
+                if (rem > 0) captured += content.text.slice(0, rem)
+              }
+            }
+          }
+          const listening = typeof client.on === 'function'
+          if (listening) client.on('update', onUpdate)
+          const resumeStart = now()
+          let needsFinalClose = false
+          let waitTimer: ReturnType<typeof setTimeout> | undefined
+          try {
+            await client.resumeSession(init.sessionId, cwd, [], '')
+            sessionResumeMs = now() - resumeStart
+            resumed = true
+            needsFinalClose = true
+            if (!commandsReceived) {
+              await new Promise<void>((resolve) => {
+                const done = (): void => {
+                  if (waitTimer) clearTimeout(waitTimer)
+                  waitTimer = undefined
+                  waiters.delete(done)
+                  resolve()
+                }
+                waitTimer = setTimeout(done, ACP_COMMANDS_WAIT_MS)
+                waitTimer.unref?.()
+                waiters.add(done)
+              })
+            }
+            if (usageCommandAdvertised === true) {
+              captured = ''
+              capturing = true
+              const usageStart = now()
+              try {
+                await client.prompt(init.sessionId, '/usage')
+                acpUsageMs = now() - usageStart
+                acpUsageMarkdown = captured
+              } catch (e) {
+                acpUsageError = `ACP /usage failed: ${errorMessage(e)}`
+              } finally {
+                capturing = false
+              }
+            }
+          } catch (e) {
+            resumeError = `session/resume failed: ${errorMessage(e)}`
+          } finally {
+            if (waitTimer) clearTimeout(waitTimer)
+            waiters.clear()
+            if (listening && typeof client.off === 'function') client.off('update', onUpdate)
+            if (needsFinalClose && client.canCloseSession) {
+              await client.closeSession(init.sessionId).catch(() => {})
+            }
+          }
+        }
+
         return {
           agentInfo: { name: info.name, version: info.version },
           configOptions: init.configOptions,
@@ -171,9 +285,17 @@ function defaultRunAcpProbe(now: () => number): (located: LocatedAgy) => Promise
           canCloseSession: client.canCloseSession,
           closed,
           ...(closeError ? { closeError } : {}),
+          canResumeSession,
+          resumed,
+          ...(resumeError ? { resumeError } : {}),
+          ...(usageCommandAdvertised !== undefined ? { usageCommandAdvertised } : {}),
+          ...(acpUsageMarkdown !== undefined ? { acpUsageMarkdown } : {}),
+          ...(acpUsageError ? { acpUsageError } : {}),
           initMs,
           sessionNewMs,
-          ...(sessionCloseMs !== undefined ? { sessionCloseMs } : {})
+          ...(sessionCloseMs !== undefined ? { sessionCloseMs } : {}),
+          ...(sessionResumeMs !== undefined ? { sessionResumeMs } : {}),
+          ...(acpUsageMs !== undefined ? { acpUsageMs } : {})
         }
       }
       const runPromise = run()
@@ -264,6 +386,7 @@ export async function runContractSelfCheck(
     })
     checks.push(
       skip('acp', 'ACP initialize, session/new configOptions & session/close'),
+      skip('acp-usage', 'ACP session/resume & zero-quota /usage'),
       skip('usage', '/usage JSON schema'),
       skip('mcp', 'mcp list table format'),
       skip('plugins', 'plugin list --json schema')
@@ -271,16 +394,20 @@ export async function runContractSelfCheck(
     return { ok: false, exitCode: 1, minVersion: MIN_AGY_VERSION, checks }
   }
 
-  // 2. ACP probe
+  // 2. ACP probe + 2b. session/resume & zero-quota ACP /usage
   const a0 = now()
+  let probeResult: AcpProbeResult | undefined
   try {
     const probe = await runAcpProbe(located)
+    probeResult = probe
     const totalMs = now() - a0
     acpLatencyMs = {
       totalMs,
       ...(probe.initMs !== undefined ? { initMs: probe.initMs } : {}),
       ...(probe.sessionNewMs !== undefined ? { sessionNewMs: probe.sessionNewMs } : {}),
-      ...(probe.sessionCloseMs !== undefined ? { sessionCloseMs: probe.sessionCloseMs } : {})
+      ...(probe.sessionCloseMs !== undefined ? { sessionCloseMs: probe.sessionCloseMs } : {}),
+      ...(probe.sessionResumeMs !== undefined ? { sessionResumeMs: probe.sessionResumeMs } : {}),
+      ...(probe.acpUsageMs !== undefined ? { acpUsageMs: probe.acpUsageMs } : {})
     }
     const shapeError = validateConfigOptions(probe.configOptions)
     const issues: string[] = []
@@ -317,6 +444,81 @@ export async function runContractSelfCheck(
       durationMs: totalMs,
       diagnostic: errorMessage(e)
     })
+  }
+
+  // 2b. ACP session/resume + zero-quota /usage (skip safely when usage command is absent)
+  const auDuration = (probeResult?.sessionResumeMs ?? 0) + (probeResult?.acpUsageMs ?? 0)
+  if (!probeResult) {
+    checks.push({
+      id: 'acp-usage',
+      label: 'ACP session/resume & zero-quota /usage',
+      status: 'skip',
+      durationMs: 0,
+      diagnostic: 'Skipped because ACP probe failed'
+    })
+  } else if (!probeResult.canResumeSession) {
+    checks.push({
+      id: 'acp-usage',
+      label: 'ACP session/resume & zero-quota /usage',
+      status: 'skip',
+      durationMs: auDuration,
+      diagnostic: 'session/resume capability not advertised by agy Core'
+    })
+  } else if (!probeResult.closed) {
+    checks.push({
+      id: 'acp-usage',
+      label: 'ACP session/resume & zero-quota /usage',
+      status: 'skip',
+      durationMs: auDuration,
+      diagnostic: probeResult.closeError
+        ? `Skipped because session/close failed (${probeResult.closeError})`
+        : 'Skipped because session/close did not complete'
+    })
+  } else if (probeResult.resumed === false) {
+    checks.push({
+      id: 'acp-usage',
+      label: 'ACP session/resume & zero-quota /usage',
+      status: 'fail',
+      durationMs: auDuration,
+      diagnostic: probeResult.resumeError ?? 'session/resume did not succeed'
+    })
+  } else if (probeResult.usageCommandAdvertised !== true) {
+    checks.push({
+      id: 'acp-usage',
+      label: 'ACP session/resume & zero-quota /usage',
+      status: 'skip',
+      durationMs: auDuration,
+      diagnostic:
+        'available_commands_update did not advertise "usage" (skipped to avoid spending quota)'
+    })
+  } else if (probeResult.acpUsageError) {
+    checks.push({
+      id: 'acp-usage',
+      label: 'ACP session/resume & zero-quota /usage',
+      status: 'fail',
+      durationMs: auDuration,
+      diagnostic: probeResult.acpUsageError
+    })
+  } else {
+    const parsed = parseAcpUsageMarkdown(probeResult.acpUsageMarkdown ?? '', Date.now())
+    if (!parsed) {
+      checks.push({
+        id: 'acp-usage',
+        label: 'ACP session/resume & zero-quota /usage',
+        status: 'fail',
+        durationMs: auDuration,
+        diagnostic: 'ACP /usage Markdown did not match parseAcpUsageMarkdown schema'
+      })
+    } else {
+      const buckets = parsed.reduce((sum, g) => sum + g.buckets.length, 0)
+      checks.push({
+        id: 'acp-usage',
+        label: 'ACP session/resume & zero-quota /usage',
+        status: 'pass',
+        durationMs: auDuration,
+        detail: `${parsed.length} group(s), ${buckets} bucket(s)`
+      })
+    }
   }
 
   // 3. /usage JSON parsing
@@ -468,7 +670,9 @@ export async function runContractSelfCheck(
     })
   }
 
-  const ok = checks.every((c) => c.status === 'pass')
+  const ok = checks.every(
+    (c) => c.status === 'pass' || (c.id === 'acp-usage' && c.status === 'skip')
+  )
   return {
     ok,
     exitCode: ok ? 0 : 1,
@@ -495,7 +699,8 @@ export function formatContractReport(report: ContractSelfCheckReport): string {
   const skipped = report.checks.filter((c) => c.status === 'skip').length
   const total = report.checks.length
   if (report.ok) {
-    lines.push(`Result: ${passed}/${total} passed`)
+    const extra = skipped > 0 ? ` (${skipped} skipped)` : ''
+    lines.push(`Result: ${passed}/${total} passed${extra}`)
   } else {
     const extra = skipped > 0 ? `, ${skipped} skipped` : ''
     lines.push(`Result: ${passed}/${total} passed, ${failed} failed${extra} (exit code 1)`)

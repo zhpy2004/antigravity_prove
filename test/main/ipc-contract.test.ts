@@ -29,6 +29,7 @@ test('whitelisted methods pass', () => {
     'appInfo',
     'runtimeCatalog',
     'refreshRuntimeCatalog',
+    'refreshAccountQuota',
     'setCatalogSurface',
     'agyUpgradeState',
     'acknowledgeAgyVersion',

@@ -2806,6 +2806,12 @@ body.resizing .sidebar-resize {
   background: var(--surface);
   color: var(--muted);
 }
+.catalog-status-bar.ok .icon {
+  color: var(--ok);
+}
+.catalog-status-bar.info .icon {
+  color: var(--accent);
+}
 .catalog-status-bar.warn {
   border-color: color-mix(in srgb, var(--warn) 48%, transparent);
   background: color-mix(in srgb, var(--warn) 10%, transparent);
@@ -2863,6 +2869,27 @@ body.resizing .sidebar-resize {
   margin: 18px 0 14px;
   text-align: center;
   color: var(--muted);
+}
+.ov-empty-box {
+  padding: 18px 14px;
+  border-radius: 10px;
+  border: 1px dashed var(--border);
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 12.5px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  text-align: center;
+}
+.ov-empty-box strong {
+  color: var(--text);
+  font-weight: 600;
+}
+.ov-limits-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
 }
 .ov-body {
   display: grid;
@@ -3037,7 +3064,7 @@ body.resizing .sidebar-resize {
 .rail {
   width: 300px;
   flex: none;
-  padding: 12px;
+  padding: 12px 2px 12px 12px;
   border-left: 1px solid var(--border);
   /* The edge glow is a second background layer, not a pseudo-element: the rail scrolls, and a
      background (default attachment) stays put with the box while the content moves. */
@@ -3046,6 +3073,7 @@ body.resizing .sidebar-resize {
     var(--rail-grad);
   backdrop-filter: blur(var(--blur));
   overflow-y: auto;
+  scrollbar-gutter: stable;
 }
 .rail-card {
   border: 1px solid var(--border);
@@ -4247,6 +4275,9 @@ body.resizing .sidebar-resize {
 .quota-ring .ring-arc {
   stroke: var(--accent);
 }
+.quota-ring.low .ring-arc {
+  stroke: var(--warn);
+}
 .quota-ring.empty .ring-track,
 .quota-ring.empty .ring-arc {
   stroke: var(--danger);
@@ -4256,22 +4287,121 @@ body.resizing .sidebar-resize {
   right: 0;
   bottom: calc(100% + 10px);
   z-index: 20;
-  width: 320px;
-  max-width: calc(100vw - 32px);
-  padding: 12px 14px;
+  width: min(350px, calc(100vw - 32px));
+  padding: 12px 13px;
   border: 1px solid var(--border-strong);
   border-radius: var(--radius);
   background: var(--bg-2);
   box-shadow: var(--shadow);
-  font-size: 12.5px;
+  font-size: 12px;
 }
 .quota-pop-head {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  margin-bottom: 10px;
+  gap: 8px;
+  margin-bottom: 9px;
   color: var(--muted);
+}
+.quota-pop-title {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text);
+}
+.quota-pop-head .spacer {
+  flex: 1;
+}
+.pop-refresh-btn {
+  position: relative;
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
+  display: inline-grid;
+  place-items: center;
+  color: var(--muted);
+  border: 1px solid transparent;
+}
+.pop-refresh-btn:hover:not(:disabled) {
+  background: var(--hover);
+  color: var(--text);
+  border-color: var(--border);
+}
+.pop-refresh-btn .err-dot {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--warn);
+}
+.quota-pop-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 260px;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+.quota-group-mini {
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.quota-group-mini.is-current {
+  border-color: color-mix(in srgb, var(--accent) 44%, transparent);
+  background: color-mix(in srgb, var(--accent-soft) 55%, var(--bg-2));
+}
+.quota-group-mini-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.quota-group-mini-title {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.badge-current,
+.badge-neutral {
+  font-size: 10.5px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+.badge-current {
+  font-weight: 600;
+  background: var(--accent-soft);
+  color: var(--accent);
+  border: 1px solid color-mix(in srgb, var(--accent) 34%, transparent);
+}
+.badge-neutral {
+  font-weight: 500;
+  background: var(--surface-2);
+  color: var(--muted);
+}
+.quota-pop-foot {
+  margin-top: 9px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 11px;
+  color: var(--faint);
+}
+.quota-pop-foot.warn {
+  color: var(--warn);
 }
 .quota-pop-all {
   border: 0;
@@ -4287,7 +4417,7 @@ body.resizing .sidebar-resize {
 .quota-windows {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 8px;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -4295,19 +4425,36 @@ body.resizing .sidebar-resize {
 .quota-window-head {
   display: flex;
   align-items: baseline;
-  gap: 8px;
-  margin-bottom: 5px;
+  gap: 7px;
+  margin-bottom: 4px;
+  font-size: 12px;
 }
 .quota-window-name {
   color: var(--text);
   font-weight: 600;
+  white-space: nowrap;
 }
 .quota-window-reset {
   color: var(--faint);
+  font-size: 11px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .quota-window-pct {
   margin-left: auto;
   color: var(--muted);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.quota-windows .low .quota-window-pct {
+  color: var(--warn);
+  font-weight: 600;
+}
+.quota-windows .used-up .quota-window-pct {
+  color: var(--danger);
+  font-weight: 600;
 }
 .quota-bar {
   height: 5px;
@@ -4320,6 +4467,9 @@ body.resizing .sidebar-resize {
   height: 100%;
   border-radius: inherit;
   background: var(--accent-strong);
+}
+.quota-windows .low .quota-bar > span {
+  background: var(--warn);
 }
 .quota-windows .used-up .quota-bar > span {
   background: var(--danger);

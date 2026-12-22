@@ -2,7 +2,7 @@ import type { CatalogRefreshState } from '../host-store'
 import { useI18n } from '../i18n'
 import { Icon } from './Icon'
 
-/** Manual refresh button triggering combined Runtime Catalog probe + forced /usage refresh. */
+/** Manual refresh button triggering an ACP Runtime Catalog probe (decoupled from quota). */
 export function CatalogRefreshButton({
   state,
   onClick

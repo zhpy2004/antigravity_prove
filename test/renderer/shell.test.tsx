@@ -10,6 +10,7 @@ test('ContextCard shows percent and totals only, no invented breakdown', async (
   const api = fakeApi()
   render(<ContextCard usage={{ used: 10676, size: 1048576 }} sessionId="s1" api={api} />)
   expect(screen.getByText('Context · 1%')).toBeInTheDocument()
+  await userEvent.click(screen.getByRole('button', { name: /Context · 1%/ }))
   expect(screen.getByText('10.7K / 1M tokens')).toBeInTheDocument()
   for (const bogus of ['System prompt', 'Messages', 'Tools', 'Autocompact', 'Free space'])
     expect(screen.queryByText(new RegExp(bogus, 'i'))).toBeNull()
@@ -17,8 +18,9 @@ test('ContextCard shows percent and totals only, no invented breakdown', async (
   expect(api.send).toHaveBeenCalledWith('s1', '/compact')
 })
 
-test('ContextCard with no usage yet shows a dash', () => {
+test('ContextCard with no usage yet shows a dash', async () => {
   render(<ContextCard usage={null} sessionId="s1" api={fakeApi()} />)
+  await userEvent.click(screen.getByRole('button', { name: /Context/ }))
   expect(screen.getByText('—')).toBeInTheDocument()
 })
 

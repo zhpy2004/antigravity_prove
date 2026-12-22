@@ -1,0 +1,16 @@
+# Refresh Account Quota via a Reusable Warm ACP Session Merged with JSON CLI Metadata
+
+Antigravity Desktop refreshes **Account Quota** in near real time (~0.4–0.7 s) by running the official zero-quota `/usage` command inside a single hidden, zero-MCP ACP session persisted across restarts via `session/resume` (reused from the startup **Runtime Catalog** probe and closed after 15 minutes of inactivity or tray hide to reclaim ~110–180 MB of worker RAM), while merging those live percentages and reset times into the authoritative group-to-model mapping and exact UTC reset timestamps obtained in the background from structured `agy` JSON CLI output and cached locally for instant cold start. Before issuing `/usage` over ACP, the host verifies that `available_commands_update` advertises `usage` (introduced in `agy` 1.5.31) and automatically falls back to the structured JSON CLI path whenever the command is absent, parsing fails, or an unseen quota group appears.
+
+## Considered Options
+
+- **Call `agy usage --json` or `agy -p "/usage" --output-format json` on every refresh**: Produces authoritative structured JSON with zero extra worker RAM or conversation files, but cold-starts an embedded language server on every invocation (~6.8–7.4 s on `agy` 1.6.1). Attempting `agy --server usage --json` is explicitly rejected by the CLI (`--server is only supported for interactive local sessions`).
+- **Call the official app's private in-process RPC (`GetUserStatus`) or read OAuth credentials directly**: Would match the official app's internal speed, but violates the project's strict boundary of using only documented, official **agy Core** interfaces and never reading `~/.gemini/oauth_creds.json`.
+- **Keep the warm ACP worker alive permanently without idle eviction**: Avoids the ~3.7 s wake latency after long idle periods, but holds ~110–180 MB of idle worker RAM indefinitely even while minimized to the system tray.
+
+## Consequences
+
+- Extends ADR-0001's startup probe lifecycle: instead of closing the startup **Runtime Catalog** probe session immediately after `session/new`, the host reuses a single persisted utility session via `session/resume` (falling back to `session/new` if missing) and defers `session/close` until 15 minutes of inactivity or tray hide.
+- Manual refreshes on Welcome, Session `QuotaRing`, and Settings › Usage—as well as post-turn and foreground refreshes—drop from ~7–8 s to ~0.4–0.7 s without interrupting or queuing behind active user sessions, and **Account Quota** refreshes are decoupled from **Runtime Catalog** probes.
+- Reusing a single persisted utility session ID via `session/resume` bounds disk footprint to one ~425 KB hidden conversation file in `agy`'s CLI data directory (isolated from Antigravity Desktop's sidebar via `own-sessions.json` and cleanly recreated via `session/new` if removed by `agy conversations clean` or account switch).
+- Local-timezone timestamps in ACP `/usage` Markdown (such as `YYYY-MM-DD HH:mm <TZ>`) must be parsed in local wall-clock time rather than naive `Date.parse()` to avoid cross-timezone ambiguity (e.g., `CST`), preserving second-precision UTC timestamps from the JSON CLI whenever they agree within the same minute.

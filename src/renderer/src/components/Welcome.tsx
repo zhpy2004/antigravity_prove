@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { RepoState, BranchList, WorktreeStep } from '../../../shared/git-types'
-import type { AgyApi } from '../../../shared/ipc-contract'
+import type { AccountQuotaRefreshState, AgyApi } from '../../../shared/ipc-contract'
 import { folderName, normalizeCwd } from '../../../shared/paths'
 import type { Attachment, ConfigOption, SessionInit, SessionSummary } from '../../../shared/types'
 import { Icon } from './Icon'
@@ -13,7 +13,6 @@ import { QuotaBanner, ringStatus } from './QuotaHint'
 import { Pet } from './Pet'
 import { petMood, type PetCoat } from '../pet'
 import { UsageOverview } from './UsageOverview'
-import type { CatalogRefreshState } from '../host-store'
 import { SlashMenu } from './SlashMenu'
 import { useSlash, type SlashCommand } from '../slash'
 import { useAttachments } from '../attachments'
@@ -137,9 +136,8 @@ export function Welcome({
   imagesAllowed = true,
   worktreePrefs = {},
   onOpenUsage,
-  refreshState,
-  catalogFetchedAt,
-  onRefreshCatalog,
+  quotaRefreshState,
+  onRefreshQuota,
   pet
 }: {
   api: AgyApi
@@ -160,9 +158,8 @@ export function Welcome({
   worktreePrefs?: Record<string, { on: boolean; source?: string }>
   /** "View all" on the usage card: open the usage page in settings. */
   onOpenUsage?: () => void
-  refreshState?: CatalogRefreshState
-  catalogFetchedAt?: number
-  onRefreshCatalog?: () => void
+  quotaRefreshState?: AccountQuotaRefreshState
+  onRefreshQuota?: () => void
   /** The desk pet above the input (Settings › General › Appearance). */
   pet?: { enabled: boolean; coat: PetCoat }
 }): React.JSX.Element {
@@ -454,11 +451,9 @@ export function Welcome({
           <UsageOverview
             api={api}
             usage={usage}
-            modelName={nameOf('model')}
             onOpenUsage={onOpenUsage}
-            refreshState={refreshState}
-            catalogFetchedAt={catalogFetchedAt}
-            onRefresh={onRefreshCatalog}
+            quotaRefreshState={quotaRefreshState}
+            onRefreshQuota={onRefreshQuota}
           />
           {recent.length > 0 && (
             <div className="recent-folders" role="group" aria-label={t('recentFolders')}>

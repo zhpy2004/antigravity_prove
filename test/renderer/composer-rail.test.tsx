@@ -81,6 +81,7 @@ test('context card warns as the window fills', () => {
   const { container, rerender } = render(
     <ContextCard usage={{ used: 100, size: 1000 }} sessionId="s1" api={fakeApi()} />
   )
+  fireEvent.click(screen.getByRole('button', { name: /Context/ }))
   expect(screen.getByText('100 / 1K tokens')).toBeInTheDocument()
   expect(container.querySelector('.context-bar')).not.toHaveClass('warn')
   rerender(<ContextCard usage={{ used: 750, size: 1000 }} sessionId="s1" api={fakeApi()} />)
@@ -97,6 +98,7 @@ test('the context card lists each part with tokens and percent, plus unused spac
   const { container, rerender } = render(
     <ContextCard usage={{ used: 1000, size: 4000 }} items={items} sessionId="s1" api={fakeApi()} />
   )
+  fireEvent.click(screen.getByRole('button', { name: /Context/ }))
   const rows = Array.from(container.querySelectorAll('.context-parts li')).map((r) => r.textContent)
   expect(rows).toEqual([
     'You100 · 3%',
@@ -119,15 +121,32 @@ test('a collapsed context card does not scan the transcript', async () => {
   const { rerender } = render(
     <ContextCard usage={usage} items={items} sessionId="s1" api={fakeApi()} />
   )
-  await userEvent.click(screen.getByRole('button', { name: /Context/ }))
+  const head = screen.getByRole('button', { name: /Context/ })
+  expect(head).toHaveAttribute('aria-expanded', 'false')
   const before = estimateStats.itemScans
   const more: TranscriptItem[] = [...items, { type: 'agent', id: 'a1', text: 'new delta' }]
   rerender(<ContextCard usage={usage} items={more} sessionId="s1" api={fakeApi()} />)
   expect(estimateStats.itemScans).toBe(before)
+  await userEvent.click(head)
+  expect(head).toHaveAttribute('aria-expanded', 'true')
+  expect(estimateStats.itemScans).toBeGreaterThan(before)
+  const expandedScans = estimateStats.itemScans
+  await userEvent.click(head)
+  expect(head).toHaveAttribute('aria-expanded', 'false')
+  rerender(
+    <ContextCard
+      usage={usage}
+      items={[...more, { type: 'agent', id: 'a2', text: 'after re-collapse' }]}
+      sessionId="s1"
+      api={fakeApi()}
+    />
+  )
+  expect(estimateStats.itemScans).toBe(expandedScans)
 })
 
 test('usage not reported yet shows a dash', () => {
   render(<ContextCard usage={null} sessionId="s1" api={fakeApi()} />)
+  fireEvent.click(screen.getByRole('button', { name: /Context/ }))
   expect(screen.getByText('—')).toBeInTheDocument()
   expect(screen.getByRole('button', { name: '/compact' })).toBeInTheDocument()
 })
@@ -145,6 +164,7 @@ test('session card shows folder, model, mode and id, with copy buttons', async (
   Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
   render(<SessionRail view={turn1View()} api={fakeApi()} />)
   const card = screen.getByRole('region', { name: 'Session' })
+  fireEvent.click(within(card).getByRole('button', { name: 'Session' }))
   expect(within(card).getByText('C:\\work\\proj')).toBeInTheDocument()
   expect(within(card).getByText('Gemini 4 Hydrogen')).toBeInTheDocument()
   expect(within(card).getByText('High')).toBeInTheDocument()
@@ -166,6 +186,7 @@ test('session card shows folder, model, mode and id, with copy buttons', async (
 test('files card lists the files this session edited and read, edited first', () => {
   render(<SessionRail view={turn1View()} api={fakeApi()} />)
   const card = screen.getByRole('region', { name: 'Files' })
+  fireEvent.click(within(card).getByRole('button', { name: 'Files' }))
   const rows = within(card).getAllByRole('listitem')
   expect(rows.map((r) => r.textContent)).toEqual(['out.txtEdited', 'hello.txtRead'])
   expect(rows[0]).toHaveAttribute('title', expect.stringMatching(/out\.txt$/))
@@ -174,6 +195,7 @@ test('files card lists the files this session edited and read, edited first', ()
 test('files card with nothing touched yet', () => {
   render(<SessionRail view={{ ...turn1View(), items: [] }} api={fakeApi()} />)
   const card = screen.getByRole('region', { name: 'Files' })
+  fireEvent.click(within(card).getByRole('button', { name: 'Files' }))
   expect(within(card).getByText('No files touched yet')).toBeInTheDocument()
 })
 
@@ -206,6 +228,7 @@ test('session card shows the current branch for a repo session', () => {
     />
   )
   const card = screen.getByRole('region', { name: 'Session' })
+  fireEvent.click(within(card).getByRole('button', { name: 'Session' }))
   expect(within(card).getByText('dev')).toBeInTheDocument()
   expect(within(card).queryByText('Worktree')).toBeNull()
 })
@@ -220,6 +243,7 @@ test('session card marks a ready worktree session and shows its recorded source 
     />
   )
   const card = screen.getByRole('region', { name: 'Session' })
+  fireEvent.click(within(card).getByRole('button', { name: 'Session' }))
   expect(within(card).getByText('agy/x')).toBeInTheDocument()
   expect(within(card).getByText('Worktree')).toBeInTheDocument()
   expect(within(card).getByText('main')).toBeInTheDocument()
@@ -236,6 +260,7 @@ test('a repo whose git dir is elsewhere (not a worktree) gets no Worktree badge'
     />
   )
   const card = screen.getByRole('region', { name: 'Session' })
+  fireEvent.click(within(card).getByRole('button', { name: 'Session' }))
   expect(within(card).getByText('dev')).toBeInTheDocument()
   expect(within(card).queryByText('Worktree')).toBeNull()
   expect(within(card).queryByText('Source branch')).toBeNull()
@@ -250,6 +275,7 @@ test('a removed worktree session says it was cleaned up', () => {
     />
   )
   const card = screen.getByRole('region', { name: 'Session' })
+  fireEvent.click(within(card).getByRole('button', { name: 'Session' }))
   expect(within(card).getByText('worktree cleaned up')).toBeInTheDocument()
   expect(within(card).queryByText('Worktree', { selector: '.fact-badge' })).toBeNull()
 })

@@ -23,9 +23,16 @@ function passingDeps(overrides: Partial<ContractSelfCheckDeps> = {}): ContractSe
       tierName: 'Antigravity Starter Quota',
       canCloseSession: true,
       closed: true,
+      canResumeSession: true,
+      resumed: true,
+      usageCommandAdvertised: true,
+      acpUsageMarkdown:
+        '### Quota\n- **Gemini Models**\n  - Weekly Limit Remaining: 58% (resets 2026-12-27 00:53 UTC)\n',
       initMs: 42,
       sessionNewMs: 120,
-      sessionCloseMs: 15
+      sessionCloseMs: 15,
+      sessionResumeMs: 30,
+      acpUsageMs: 410
     }),
     runCliCommand: async (_located, cmd) => {
       if (cmd === 'usage') return { ok: true, data: usageFixture }
@@ -43,13 +50,14 @@ function passingDeps(overrides: Partial<ContractSelfCheckDeps> = {}): ContractSe
   }
 }
 
-test('all five zero-quota contracts pass and report ACP probe latency', async () => {
+test('all six zero-quota contracts pass and report ACP probe latency', async () => {
   const report = await runContractSelfCheck(passingDeps())
   expect(report.ok).toBe(true)
   expect(report.exitCode).toBe(0)
   expect(report.checks.map((c) => [c.id, c.status])).toEqual([
     ['discovery', 'pass'],
     ['acp', 'pass'],
+    ['acp-usage', 'pass'],
     ['usage', 'pass'],
     ['mcp', 'pass'],
     ['plugins', 'pass']
@@ -61,12 +69,15 @@ test('all five zero-quota contracts pass and report ACP probe latency', async ()
     totalMs: report.checks[1].durationMs,
     initMs: 42,
     sessionNewMs: 120,
-    sessionCloseMs: 15
+    sessionCloseMs: 15,
+    sessionResumeMs: 30,
+    acpUsageMs: 410
   })
 
   const text = formatContractReport(report)
   expect(text).toContain('[PASS] discovery')
   expect(text).toContain('[PASS] acp')
+  expect(text).toContain('[PASS] acp-usage')
   expect(text).toContain('[PASS] usage')
   expect(text).toContain('[PASS] mcp')
   expect(text).toContain('[PASS] plugins')
@@ -74,7 +85,9 @@ test('all five zero-quota contracts pass and report ACP probe latency', async ()
   expect(text).toContain('init 42ms')
   expect(text).toContain('session/new 120ms')
   expect(text).toContain('session/close 15ms')
-  expect(text).toContain('5/5 passed')
+  expect(text).toContain('session/resume 30ms')
+  expect(text).toContain('acp /usage 410ms')
+  expect(text).toContain('6/6 passed')
 })
 
 test('fails discovery when version is below MIN_AGY_VERSION and skips remaining checks', async () => {
@@ -94,6 +107,7 @@ test('fails discovery when version is below MIN_AGY_VERSION and skips remaining 
   expect(thrown.checks.map((c) => [c.id, c.status])).toEqual([
     ['discovery', 'fail'],
     ['acp', 'skip'],
+    ['acp-usage', 'skip'],
     ['usage', 'skip'],
     ['mcp', 'skip'],
     ['plugins', 'skip']
@@ -106,7 +120,7 @@ test('fails discovery when version is below MIN_AGY_VERSION and skips remaining 
   const text = formatContractReport(thrown)
   expect(text).toContain('[FAIL] discovery')
   expect(text).toContain('[SKIP] acp')
-  expect(text).toContain('0/5 passed, 1 failed, 4 skipped (exit code 1)')
+  expect(text).toContain('0/6 passed, 1 failed, 5 skipped (exit code 1)')
 
   const returnedOld = await runContractSelfCheck(
     passingDeps({
@@ -171,8 +185,8 @@ test.each([
   expect(report.checks[1].status).toBe('fail')
   expect(report.checks[1].diagnostic).toMatch(pattern)
   // Other checks still execute so one run surfaces all contract drifts.
-  expect(report.checks.slice(2).every((c) => c.status === 'pass')).toBe(true)
-  expect(formatContractReport(report)).toContain('4/5 passed, 1 failed (exit code 1)')
+  expect(report.checks.slice(3).every((c) => c.status === 'pass')).toBe(true)
+  expect(formatContractReport(report)).toContain('4/6 passed, 1 failed, 1 skipped (exit code 1)')
 })
 
 test('fails ACP check when session/close is unsupported or errors', async () => {
@@ -203,8 +217,8 @@ test('fails /usage check on broken schema or logged-out CLI response', async () 
   )
   expect(badSchema.ok).toBe(false)
   expect(badSchema.exitCode).toBe(1)
-  expect(badSchema.checks[2]).toMatchObject({ id: 'usage', status: 'fail' })
-  expect(badSchema.checks[2].diagnostic).toContain('parseUsage')
+  expect(badSchema.checks[3]).toMatchObject({ id: 'usage', status: 'fail' })
+  expect(badSchema.checks[3].diagnostic).toContain('parseUsage')
 
   const loggedOut = await runContractSelfCheck(
     passingDeps({
@@ -215,9 +229,9 @@ test('fails /usage check on broken schema or logged-out CLI response', async () 
     })
   )
   expect(loggedOut.ok).toBe(false)
-  expect(loggedOut.checks[2].status).toBe('fail')
-  expect(loggedOut.checks[2].diagnostic).toContain('logged-out')
-  expect(loggedOut.checks[2].diagnostic).toContain('sign in')
+  expect(loggedOut.checks[3].status).toBe('fail')
+  expect(loggedOut.checks[3].diagnostic).toContain('logged-out')
+  expect(loggedOut.checks[3].diagnostic).toContain('sign in')
 })
 
 test('fails mcp check on altered table header without leaking raw command arguments', async () => {
@@ -234,8 +248,8 @@ test('fails mcp check on altered table header without leaking raw command argume
   )
   expect(report.ok).toBe(false)
   expect(report.exitCode).toBe(1)
-  expect(report.checks[3]).toMatchObject({ id: 'mcp', status: 'fail' })
-  expect(report.checks[3].diagnostic).toContain('NAME  TYPE  STATUS  COMMAND/URL')
+  expect(report.checks[4]).toMatchObject({ id: 'mcp', status: 'fail' })
+  expect(report.checks[4].diagnostic).toContain('NAME  TYPE  STATUS  COMMAND/URL')
   expect(formatContractReport(report)).not.toContain('SECRET')
 
   const emptyMcp = await runContractSelfCheck(
@@ -247,7 +261,7 @@ test('fails mcp check on altered table header without leaking raw command argume
     })
   )
   expect(emptyMcp.ok).toBe(true)
-  expect(emptyMcp.checks[3].detail).toBe('0 server(s)')
+  expect(emptyMcp.checks[4].detail).toBe('0 server(s)')
 })
 
 test('fails plugins check on invalid JSON or incompatible entry shape', async () => {
@@ -261,8 +275,8 @@ test('fails plugins check on invalid JSON or incompatible entry shape', async ()
   )
   expect(invalidJson.ok).toBe(false)
   expect(invalidJson.exitCode).toBe(1)
-  expect(invalidJson.checks[4]).toMatchObject({ id: 'plugins', status: 'fail' })
-  expect(invalidJson.checks[4].diagnostic).toContain('plugin list --json')
+  expect(invalidJson.checks[5]).toMatchObject({ id: 'plugins', status: 'fail' })
+  expect(invalidJson.checks[5].diagnostic).toContain('plugin list --json')
 
   const badShape = await runContractSelfCheck(
     passingDeps({
@@ -274,8 +288,8 @@ test('fails plugins check on invalid JSON or incompatible entry shape', async ()
   )
   expect(badShape.ok).toBe(false)
   expect(badShape.exitCode).toBe(1)
-  expect(badShape.checks[4]).toMatchObject({ id: 'plugins', status: 'fail' })
-  expect(badShape.checks[4].diagnostic).toContain('enabled: boolean')
+  expect(badShape.checks[5]).toMatchObject({ id: 'plugins', status: 'fail' })
+  expect(badShape.checks[5].diagnostic).toContain('enabled: boolean')
 })
 
 test('defaultRunAcpProbe handles timeout followed by dispose rejection without unhandledRejection', async () => {
@@ -318,4 +332,73 @@ test('defaultRunAcpProbe handles timeout followed by dispose rejection without u
     spawnSpy.mockRestore()
     vi.useRealTimers()
   }
+})
+
+test('skips acp-usage without failing when usage command is absent (agy 1.5.9-1.5.30), and fails when resume or markdown fails', async () => {
+  const skipped = await runContractSelfCheck(
+    passingDeps({
+      runAcpProbe: async () => ({
+        configOptions: sessionNewFixture.configOptions,
+        canCloseSession: true,
+        closed: true,
+        canResumeSession: true,
+        resumed: true,
+        usageCommandAdvertised: false
+      })
+    })
+  )
+  expect(skipped.ok).toBe(true)
+  expect(skipped.exitCode).toBe(0)
+  expect(skipped.checks[2]).toMatchObject({ id: 'acp-usage', status: 'skip' })
+  expect(formatContractReport(skipped)).toContain('Result: 5/6 passed (1 skipped)')
+
+  const closeFailed = await runContractSelfCheck(
+    passingDeps({
+      runAcpProbe: async () => ({
+        configOptions: sessionNewFixture.configOptions,
+        canCloseSession: true,
+        closed: false,
+        closeError: 'session/close failed: boom',
+        canResumeSession: true,
+        resumed: false
+      })
+    })
+  )
+  expect(closeFailed.ok).toBe(false)
+  expect(closeFailed.checks[2]).toMatchObject({ id: 'acp-usage', status: 'skip' })
+  expect(closeFailed.checks[2].diagnostic).toContain('session/close')
+
+  const resumeFailed = await runContractSelfCheck(
+    passingDeps({
+      runAcpProbe: async () => ({
+        configOptions: sessionNewFixture.configOptions,
+        canCloseSession: true,
+        closed: true,
+        canResumeSession: true,
+        resumed: false,
+        resumeError: 'session/resume failed: -32002',
+        usageCommandAdvertised: true
+      })
+    })
+  )
+  expect(resumeFailed.ok).toBe(false)
+  expect(resumeFailed.checks[2]).toMatchObject({ id: 'acp-usage', status: 'fail' })
+  expect(resumeFailed.checks[2].diagnostic).toContain('session/resume')
+
+  const badMd = await runContractSelfCheck(
+    passingDeps({
+      runAcpProbe: async () => ({
+        configOptions: sessionNewFixture.configOptions,
+        canCloseSession: true,
+        closed: true,
+        canResumeSession: true,
+        resumed: true,
+        usageCommandAdvertised: true,
+        acpUsageMarkdown: '### Quota\nQuota info unavailable'
+      })
+    })
+  )
+  expect(badMd.ok).toBe(false)
+  expect(badMd.checks[2]).toMatchObject({ id: 'acp-usage', status: 'fail' })
+  expect(badMd.checks[2].diagnostic).toContain('parseAcpUsageMarkdown')
 })

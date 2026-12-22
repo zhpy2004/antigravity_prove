@@ -223,6 +223,7 @@ describe('PrButton', () => {
     await userEvent.click(view)
     expect(s.api.openExternal).toHaveBeenCalledWith('https://github.com/o/r/pull/12')
     const card = screen.getByRole('region', { name: 'Changes' })
+    await userEvent.click(within(card).getByRole('button', { name: 'Changes' }))
     expect(within(card).getByText('PR #12 · Open')).toBeInTheDocument()
     await userEvent.click(within(card).getByRole('button', { name: 'Open PR #12 on GitHub' }))
     expect(s.api.openExternal).toHaveBeenLastCalledWith('https://github.com/o/r/pull/12')
@@ -291,6 +292,7 @@ describe('PrButton', () => {
 
   test('PR state refreshes on open and at turn end', async () => {
     const s = setup(ready({ pr: pr('OPEN') }))
+    await userEvent.click(screen.getByRole('button', { name: 'Changes' }))
     expect(await screen.findByText('PR #12 · Open')).toBeInTheDocument()
     expect(s.api.gitPr).toHaveBeenCalledTimes(1)
     expect(s.api.gitPr).toHaveBeenCalledWith('s1', 'C:\\work\\proj')
@@ -385,6 +387,7 @@ describe('PrButton', () => {
 
   test('a draft PR is labelled Draft', async () => {
     setup(ready({ pr: pr('DRAFT') }))
+    await userEvent.click(screen.getByRole('button', { name: 'Changes' }))
     expect(await screen.findByText('PR #12 · Draft')).toBeInTheDocument()
   })
 })

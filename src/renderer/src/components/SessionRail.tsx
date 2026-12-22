@@ -1,3 +1,4 @@
+import { useRef, useState } from 'react'
 import type { ActivitySnapshot } from '../../../shared/activity'
 import type { AgyApi } from '../../../shared/ipc-contract'
 import type { ChangesSummary, PrInfo } from '../../../shared/git-types'
@@ -6,6 +7,12 @@ import { ActivityCard } from './ActivityCard'
 import { ChangesCard } from './ChangesCard'
 import { ContextCard } from './ContextCard'
 import { FilesCard, SessionCard } from './RailCards'
+import {
+  readRailCardStates,
+  writeRailCardStates,
+  type RailCardKey,
+  type RailCardStates
+} from './rail-state'
 import { useI18n } from '../i18n'
 
 /**
@@ -34,9 +41,24 @@ export function SessionRail({
   row?: SessionSummary
 }): React.JSX.Element {
   const { t } = useI18n()
+  const [cardStates, setCardStates] = useState<RailCardStates>(readRailCardStates)
+  const cardStatesRef = useRef(cardStates)
+  const toggleCard = (key: RailCardKey): void => {
+    const next = { ...cardStatesRef.current, [key]: !cardStatesRef.current[key] }
+    cardStatesRef.current = next
+    writeRailCardStates(next)
+    setCardStates(next)
+  }
   return (
     <aside className="rail" aria-label={t('sessionRail')}>
-      <ContextCard usage={view.usage} items={view.items} sessionId={view.sessionId} api={api} />
+      <ContextCard
+        usage={view.usage}
+        items={view.items}
+        sessionId={view.sessionId}
+        api={api}
+        open={cardStates.context}
+        onToggle={() => toggleCard('context')}
+      />
       <ActivityCard
         sessionId={view.sessionId}
         api={api}
@@ -45,9 +67,29 @@ export function SessionRail({
         onOpenOverview={() => onOpenActivity()}
         onOpenItem={(item) => onOpenActivity(item.id)}
       />
-      <ChangesCard view={view} summary={summary} onOpenDiff={onOpenDiff} pr={pr} api={api} />
-      <FilesCard view={view} sessionId={view.sessionId} api={api} />
-      <SessionCard view={view} summary={summary} row={row} />
+      <ChangesCard
+        view={view}
+        summary={summary}
+        onOpenDiff={onOpenDiff}
+        pr={pr}
+        api={api}
+        open={cardStates.changes}
+        onToggle={() => toggleCard('changes')}
+      />
+      <FilesCard
+        view={view}
+        sessionId={view.sessionId}
+        api={api}
+        open={cardStates.files}
+        onToggle={() => toggleCard('files')}
+      />
+      <SessionCard
+        view={view}
+        summary={summary}
+        row={row}
+        open={cardStates.session}
+        onToggle={() => toggleCard('session')}
+      />
     </aside>
   )
 }

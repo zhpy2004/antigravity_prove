@@ -51,7 +51,7 @@ const boundPr = {
   state: 'OPEN' as const
 }
 
-test('no glyph icons left: the Changes card PR link draws an svg, not ↗', () => {
+test('no glyph icons left: the Changes card PR link draws an svg, not ↗', async () => {
   const view = { ...turn1View(), items: [], running: false }
   const summary = {
     repo: { kind: 'repo' as const, root: 'C:\\p', commonDir: 'x', branch: 'main', head: 'abc' },
@@ -63,6 +63,7 @@ test('no glyph icons left: the Changes card PR link draws an svg, not ↗', () =
   render(
     <ChangesCard view={view} summary={summary} onOpenDiff={() => {}} pr={boundPr} api={fakeApi()} />
   )
+  await userEvent.click(screen.getByRole('button', { name: 'Changes' }))
   const btn = screen.getByRole('button', { name: 'Open PR #12 on GitHub' })
   expect(btn.textContent).not.toContain('↗')
   expect(btn.querySelector('svg.icon')).not.toBeNull()

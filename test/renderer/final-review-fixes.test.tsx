@@ -50,7 +50,7 @@ describe('queued messages with review comments', () => {
 })
 
 describe('session card', () => {
-  test('a detached HEAD shows the short commit id as the branch', () => {
+  test('a detached HEAD shows the short commit id as the branch', async () => {
     const summary = {
       repo: {
         kind: 'repo',
@@ -65,6 +65,7 @@ describe('session card', () => {
       dirty: false
     } as ChangesSummary
     render(<SessionCard view={turn1View()} summary={summary} />)
+    await userEvent.click(screen.getByRole('button', { name: 'Session' }))
     expect(screen.getByText('abcdef0')).toBeInTheDocument()
   })
 })

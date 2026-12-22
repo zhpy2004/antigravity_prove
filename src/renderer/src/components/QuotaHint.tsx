@@ -6,8 +6,9 @@ import {
   type AgyCliResult,
   type UsageBucket
 } from '../../../shared/agy-cli-data'
+import type { AccountQuotaRefreshState } from '../../../shared/ipc-contract'
 import { useI18n } from '../i18n'
-import { formatUntil } from '../time'
+import { formatClockHHMM, formatUntil } from '../time'
 import { Icon } from './Icon'
 
 interface Status {
@@ -53,8 +54,9 @@ export function QuotaWindowList({
     <ul className="quota-windows">
       {buckets.map((b) => {
         const used = Math.round((1 - b.remaining) * 100)
+        const cls = used >= 100 ? 'used-up' : b.remaining < 0.2 ? 'low' : undefined
         return (
-          <li key={b.id || b.window} className={used >= 100 ? 'used-up' : undefined}>
+          <li key={b.id || b.window} className={cls}>
             <div className="quota-window-head">
               <span className="quota-window-name">
                 {b.window === '5h'
@@ -84,13 +86,16 @@ export function QuotaWindowList({
 
 const R = 6
 const CIRC = 2 * Math.PI * R
+const POPOVER_STALE_MS = 60_000
 
-/** Composer-bar figure: a ring of the used share of the model's group; click for each window. */
+/** Composer-bar figure: a ring of the used share of the model's group; click for all groups. */
 export function QuotaRing({
   usage,
   modelName,
   fallback,
-  onOpenUsage
+  onOpenUsage,
+  quotaRefreshState = 'idle',
+  onRefreshQuota
 }: {
   usage: AgyCliResult | undefined
   modelName: string | undefined
@@ -98,16 +103,29 @@ export function QuotaRing({
   fallback?: string
   /** "View all": open the usage page in settings. */
   onOpenUsage?: () => void
+  quotaRefreshState?: AccountQuotaRefreshState
+  onRefreshQuota?: (force?: boolean) => void
 }): React.JSX.Element | null {
   const { t } = useI18n()
   const [open, setOpen] = useState(false)
   const wrap = useRef<HTMLSpanElement>(null)
   const button = useRef<HTMLButtonElement>(null)
+  const checkedOpen = useRef(false)
   const titleId = useId()
   const s = ringStatus(usage, modelName)
 
   useEffect(() => {
-    if (!open) return
+    if (!open) {
+      checkedOpen.current = false
+      return
+    }
+    if (!checkedOpen.current) {
+      checkedOpen.current = true
+      const stale = !usage?.ok || Date.now() - usage.fetchedAt >= POPOVER_STALE_MS
+      if (stale && quotaRefreshState !== 'refreshing') {
+        onRefreshQuota?.(false)
+      }
+    }
     const onKey = (e: KeyboardEvent): void => {
       if (e.key !== 'Escape') return
       e.preventDefault()
@@ -123,7 +141,7 @@ export function QuotaRing({
       document.removeEventListener('keydown', onKey)
       document.removeEventListener('mousedown', onDown)
     }
-  }, [open])
+  }, [open, usage, quotaRefreshState, onRefreshQuota])
 
   if (!s || !usage?.ok)
     return fallback ? (
@@ -133,12 +151,20 @@ export function QuotaRing({
     ) : null
   const pct = Math.round(s.used * 100)
   const empty = pct >= 100
+  const low = !empty && s.used > 0.8
+  const busy = quotaRefreshState === 'refreshing'
+  const allGroups = (parseUsage(usage.data)?.groups ?? []).filter((g) => g.buckets.length > 0)
+  const orderedGroups = [
+    ...allGroups.filter((g) => g.name === s.group),
+    ...allGroups.filter((g) => g.name !== s.group)
+  ]
+  const updatedTime = formatClockHHMM(usage.fetchedAt)
   return (
     <span className="quota-ring-wrap" data-control="tier" ref={wrap}>
       <button
         type="button"
         ref={button}
-        className={`quota-ring${empty ? ' empty' : ''}`}
+        className={`quota-ring${empty ? ' empty' : low ? ' low' : ''}`}
         aria-label={t('quotaRingLabel', { group: s.group, pct })}
         aria-haspopup="dialog"
         aria-expanded={open}
@@ -163,7 +189,25 @@ export function QuotaRing({
       {open && (
         <div className="quota-pop" role="dialog" aria-labelledby={titleId}>
           <div className="quota-pop-head">
-            <span id={titleId}>{t('quotaPopTitle', { group: s.group })}</span>
+            <span id={titleId} className="quota-pop-title">
+              {t('quotaPopTitle')}
+            </span>
+            <span className="spacer" />
+            {onRefreshQuota && (
+              <button
+                type="button"
+                className="pop-refresh-btn"
+                data-state={quotaRefreshState}
+                aria-label={t('refreshQuota')}
+                title={t('refreshQuota')}
+                aria-busy={busy}
+                disabled={busy}
+                onClick={() => onRefreshQuota(true)}
+              >
+                <Icon name="refresh" size={13} className={busy ? 'spinning' : undefined} />
+                {quotaRefreshState === 'error' && <i className="err-dot" aria-hidden="true" />}
+              </button>
+            )}
             <button
               type="button"
               className="quota-pop-all"
@@ -175,7 +219,34 @@ export function QuotaRing({
               {t('viewAll')}
             </button>
           </div>
-          <QuotaWindowList buckets={s.buckets} fetchedAt={usage.fetchedAt} />
+          <div className="quota-pop-groups">
+            {orderedGroups.map((g) => {
+              const isCurrent = g.name === s.group
+              return (
+                <div key={g.name} className={`quota-group-mini${isCurrent ? ' is-current' : ''}`}>
+                  <div className="quota-group-mini-head">
+                    <span className="quota-group-mini-title">
+                      {g.name}
+                      {isCurrent && <span className="badge-current">{t('current')}</span>}
+                    </span>
+                  </div>
+                  <QuotaWindowList buckets={g.buckets} fetchedAt={usage.fetchedAt} />
+                </div>
+              )
+            })}
+          </div>
+          <div className={quotaRefreshState === 'error' ? 'quota-pop-foot warn' : 'quota-pop-foot'}>
+            <span>
+              {quotaRefreshState === 'error'
+                ? t('quotaUpdatedError', { time: updatedTime })
+                : t('quotaUpdatedAt', { time: updatedTime })}
+            </span>
+            {quotaRefreshState === 'error' && onRefreshQuota && (
+              <button type="button" className="quota-pop-all" onClick={() => onRefreshQuota(true)}>
+                {t('retry')}
+              </button>
+            )}
+          </div>
         </div>
       )}
     </span>

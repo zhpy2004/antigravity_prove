@@ -1,3 +1,4 @@
+import { parseUsage } from './agy-cli-data'
 import { isPluginId } from './plugin-api'
 import type { ConfigOption, RuntimeCatalog, SlashCommand, Tier } from './types'
 
@@ -48,6 +49,10 @@ export interface AppSettings {
   lastCatalog?: RuntimeCatalog
   /** Highest agy Core version already seen/acknowledged for the one-time changelog notice. */
   lastSeenAgyVersion?: string
+  /** Last successful Account Quota payload for instant cold-start display. */
+  lastQuota?: { data: unknown; text: string; fetchedAt: number }
+  /** Reusable hidden zero-MCP ACP utility session ID for fast Account Quota refreshes. */
+  quotaProbeSessionId?: string
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {
@@ -153,8 +158,59 @@ export function normalizeSettings(raw: unknown): AppSettings {
     ...(normalizeCatalog(r.lastCatalog) ? { lastCatalog: normalizeCatalog(r.lastCatalog)! } : {}),
     ...(typeof r.lastSeenAgyVersion === 'string' && r.lastSeenAgyVersion.trim()
       ? { lastSeenAgyVersion: r.lastSeenAgyVersion.trim() }
+      : {}),
+    ...(normalizeLastQuota(r.lastQuota) ? { lastQuota: normalizeLastQuota(r.lastQuota)! } : {}),
+    ...(normalizeProbeSessionId(r.quotaProbeSessionId)
+      ? { quotaProbeSessionId: normalizeProbeSessionId(r.quotaProbeSessionId)! }
       : {})
   }
+}
+
+const PROBE_SESSION_ID_RE = /^[A-Za-z0-9._-]{1,128}$/
+
+function normalizeProbeSessionId(raw: unknown): string | undefined {
+  if (typeof raw !== 'string') return undefined
+  const trimmed = raw.trim()
+  if (!trimmed || trimmed.includes('..') || !PROBE_SESSION_ID_RE.test(trimmed)) return undefined
+  return trimmed
+}
+
+const MAX_QUOTA_TEXT_LENGTH = 64 * 1024
+const ANSI_CSI_RE = new RegExp(String.fromCharCode(0x1b) + '\\[[0-9;?]*[ -/]*[@-~]', 'g')
+
+function normalizeLastQuota(
+  raw: unknown
+): { data: unknown; text: string; fetchedAt: number } | undefined {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return undefined
+  const q = raw as Record<string, unknown>
+  if (
+    typeof q.text !== 'string' ||
+    typeof q.fetchedAt !== 'number' ||
+    !Number.isFinite(q.fetchedAt)
+  )
+    return undefined
+  const parsed = parseUsage(q.data)
+  if (!parsed) return undefined
+  for (const g of parsed.groups) {
+    if (g.buckets.some((b) => !Number.isFinite(b.remaining))) return undefined
+  }
+  const data = {
+    ...(parsed.description !== undefined ? { description: parsed.description } : {}),
+    groups: parsed.groups.map((g) => ({
+      name: g.name,
+      ...(g.description !== undefined ? { description: g.description } : {}),
+      buckets: g.buckets.map((b) => ({
+        id: b.id,
+        name: b.name,
+        window: b.window,
+        ...(b.description !== undefined ? { description: b.description } : {}),
+        remaining_fraction: b.remaining,
+        ...(b.resetAt !== null ? { reset_time: b.resetAt } : {})
+      }))
+    }))
+  }
+  const text = q.text.replace(ANSI_CSI_RE, '').slice(0, MAX_QUOTA_TEXT_LENGTH)
+  return { data, text, fetchedAt: q.fetchedAt }
 }
 
 function isTierShape(v: unknown): v is Tier {

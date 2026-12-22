@@ -129,6 +129,7 @@ test('links and rail open the same preview, ignore stale reads, and consume Esca
   await user.keyboard('{Escape}')
   expect(api.cancel).not.toHaveBeenCalled()
   expect(screen.queryByRole('complementary', { name: 'File preview' })).toBeNull()
+  await user.click(screen.getByRole('button', { name: 'Files' }))
   await user.click(screen.getByRole('button', { name: 'notes.md' }))
   const preview = within(screen.getByRole('complementary', { name: 'File preview' }))
   expect(await preview.findByRole('heading', { name: 'Hello' })).toBeInTheDocument()

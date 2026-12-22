@@ -28,15 +28,21 @@ export function ContextCard({
   usage,
   items = [],
   sessionId,
-  api
+  api,
+  open: controlledOpen,
+  onToggle
 }: {
   usage: { used: number; size: number } | null
   items?: TranscriptItem[]
   sessionId: string
   api: AgyApi
+  open?: boolean
+  onToggle?: () => void
 }): React.JSX.Element {
   const { t } = useI18n()
-  const [open, setOpen] = useState(true)
+  const [localOpen, setLocalOpen] = useState(false)
+  const open = controlledOpen ?? localOpen
+  const toggle = onToggle ?? (() => setLocalOpen((prev) => !prev))
   const pct = usage && usage.size > 0 ? Math.round((usage.used / usage.size) * 100) : null
   const breakdown = useMemo(
     () => (open && usage ? contextBreakdown(items, usage) : null),
@@ -45,12 +51,7 @@ export function ContextCard({
   const level = pct !== null && pct >= 90 ? ' danger' : pct !== null && pct >= 70 ? ' warn' : ''
   return (
     <section className="rail-card context-card" aria-label={t('context')}>
-      <button
-        type="button"
-        className="rail-card-head"
-        aria-expanded={open}
-        onClick={() => setOpen(!open)}
-      >
+      <button type="button" className="rail-card-head" aria-expanded={open} onClick={toggle}>
         <h4>{pct === null ? t('context') : t('contextPct', { pct })}</h4>
         <Icon name={open ? 'chevronDown' : 'chevronRight'} size={14} />
       </button>

@@ -160,3 +160,40 @@ test.each([undefined, false, 'true'])(
     expect(request).toHaveBeenCalledTimes(1)
   }
 )
+
+test('resumeSession sends session/resume with sessionId, cwd, mcpServers and _meta when advertised', async () => {
+  expect(client.canResumeSession).toBe(true)
+  const init = await client.resumeSession('s-util', 'C:\\w', [], '')
+  expect(init.sessionId).toBe('s-util')
+  expect(init.configOptions.some((o) => o.id === 'model')).toBe(true)
+  const req = logged().find((m) => m.method === 'session/resume')
+  expect(req.params).toMatchObject({
+    sessionId: 's-util',
+    cwd: 'C:\\w',
+    mcpServers: [],
+    _meta: { antigravity: { systemPrompt: { append: '' } } }
+  })
+})
+
+test('resumeSession ignores non-standard snake_case session_capabilities.resume', async () => {
+  const request = vi.fn(async () => ({
+    agentCapabilities: { session_capabilities: { resume: {} } }
+  }))
+  const c = new AcpClient({ onRequest: vi.fn(), onNotification: vi.fn(), request } as never)
+  await c.initialize()
+  expect(c.canResumeSession).toBe(false)
+})
+
+test.each([undefined, null, false, [], 'true'])(
+  'resumeSession requires explicit object capability, got %j',
+  async (resume) => {
+    const request = vi.fn(async () => ({
+      agentCapabilities: { sessionCapabilities: { resume } }
+    }))
+    const c = new AcpClient({ onRequest: vi.fn(), onNotification: vi.fn(), request } as never)
+    await c.initialize()
+    expect(c.canResumeSession).toBe(false)
+    await expect(c.resumeSession('s', 'C:/repo', [], '')).rejects.toThrow('SESSION_NO_RESUME')
+    expect(request).toHaveBeenCalledTimes(1)
+  }
+)

@@ -27,3 +27,7 @@ _Avoid_: worker (as the general term), child chat
 **Turn Trail**:
 The chronological execution record of a single turn—including opening remarks, thoughts, tool steps, mid-turn notes, and background or **Subagent** handoffs—that streams directly while running and collapses into a single summary line above the final reply once completed.
 _Avoid_: activity log, verbose mode, view mode
+
+**Account Quota**:
+The live server-side allowance windows and reset times published by **agy Core** for each model group (such as Gemini models and third-party Claude/GPT models), distinct from the **Runtime Catalog**, local turn history, and a single session's context window.
+_Avoid_: catalog (when referring to quota limits), usage log, context usage
