@@ -1,6 +1,6 @@
 {
   "name": "antigravity-desktop",
-  "version": "1.6.0",
+  "version": "1.6.1",
   "description": "Desktop client for the official agy (Google Antigravity CLI)",
   "main": "./out/main/index.js",
   "author": "zhpy2004",
@@ -8,10 +8,12 @@
   "homepage": "https://github.com/zhpy2004/antigravity_prove",
   "scripts": {
     "format": "prettier --write .",
-    "lint": "eslint --cache .",
+    "lint": "eslint --cache --max-warnings 0 .",
     "typecheck:node": "tsc --noEmit -p tsconfig.node.json --composite false",
     "typecheck:web": "tsc --noEmit -p tsconfig.web.json --composite false",
     "typecheck": "npm run typecheck:node && npm run typecheck:web",
+    "check": "npm run typecheck && npm run lint && npm test",
+    "check:private-leak": "node scripts/check-private-leak.mjs",
     "start": "electron-vite preview",
     "dev": "electron-vite dev",
     "build": "npm run typecheck && electron-vite build",

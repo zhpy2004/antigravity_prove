@@ -20,6 +20,11 @@ import {
   type WorkState,
   type WorkRun
 } from '../shared/work'
+import { parseUnifiedDiff } from '../shared/diff-parse'
+import { isSensitivePath } from './sensitive-paths'
+import { maskText } from './mcp-mask'
+import { Schedules, validateSchedule, nextTime, alreadyApproved } from './schedules'
+import { autoMerge, readPull, failing } from './git/pr-monitor'
 
 export class WorkModelUnavailableError extends Error {
   readonly code = WORK_MODEL_UNAVAILABLE
@@ -28,11 +33,6 @@ export class WorkModelUnavailableError extends Error {
     this.name = 'WorkModelUnavailableError'
   }
 }
-import { parseUnifiedDiff } from '../shared/diff-parse'
-import { isSensitivePath } from './sensitive-paths'
-import { maskText } from './mcp-mask'
-import { Schedules, validateSchedule, nextTime, alreadyApproved } from './schedules'
-import { autoMerge, readPull, failing } from './git/pr-monitor'
 interface Deps {
   home?: string
   cli?: string | (() => string | undefined)
