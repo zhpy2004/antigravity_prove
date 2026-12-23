@@ -1,8 +1,9 @@
-import { useContext, useState } from 'react'
+import { memo, useContext } from 'react'
 import { fileUrlToPath } from '../../../shared/paths'
 import type { ToolItem } from '../../../shared/types'
 import { FilePreviewContext } from '../file-links'
 import { useI18n } from '../i18n'
+import { useDisclosureState } from '../session-continuity'
 import { RawParamsToggle } from './ActivityStepBody'
 import { Diff } from './Diff'
 import { Icon } from './Icon'
@@ -12,18 +13,20 @@ import { toolFailed } from './turn-activity'
 import { formatElapsed, useElapsed } from './useElapsed'
 
 /** One line per tool call; click to expand. */
-export function ToolRow({
+export const ToolRow = memo(function ToolRow({
   item,
+  sessionId,
   live = false,
   onOpenActivity
 }: {
   item: ToolItem
+  sessionId?: string
   live?: boolean
   onOpenActivity?: (item: ToolItem) => void
 }): React.JSX.Element {
   const { t, lang } = useI18n()
   const openPreview = useContext(FilePreviewContext)
-  const [open, setOpen] = useState(false)
+  const [open, toggleOpen] = useDisclosureState(sessionId, `tool:${item.id}`)
   const failed = toolFailed(item)
   const isLive = live && !failed && (item.status === 'in_progress' || item.status === 'pending')
   const canOpenActivity =
@@ -42,7 +45,7 @@ export function ToolRow({
       className="tool-line"
       aria-expanded={open}
       aria-label={failure ? [failure, line].join(' ') : undefined}
-      onClick={() => setOpen(!open)}
+      onClick={toggleOpen}
     >
       <Icon name={KIND_ICON[item.kind] ?? 'tool'} />
       {failure && <span className="tool-failure">{failure}</span>}
@@ -117,4 +120,4 @@ export function ToolRow({
       )}
     </div>
   )
-}
+})

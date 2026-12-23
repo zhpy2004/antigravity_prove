@@ -100,7 +100,7 @@ export function Composer({
   const { t, optionName, lang } = useI18n()
   const commands = useDesktopCommands(api, sessionId, text, view.commands, lang === 'zh')
   const slash = useSlash(text, commands)
-  const att = useAttachments(api, imagesAllowed)
+  const att = useAttachments(api, imagesAllowed, sessionId)
   const mention = useMention(api, view.cwd, text)
   const pickMention = (i: number): void => {
     const r = mention.pick(i)

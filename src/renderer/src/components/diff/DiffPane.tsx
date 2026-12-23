@@ -17,9 +17,7 @@ import { CommentCard } from './CommentBox'
 import { DiffFileBlock } from './DiffFileBlock'
 import { DiffToolbar } from './DiffToolbar'
 import { PrButton } from './PrButton'
-import { CHAT_MIN, PANE_MIN, clampPaneWidth } from './pane-width'
 
-const KEY_STEP = 16
 const BIG_LINES = 3000
 const BIG_BYTES = 1024 * 1024
 const MANY_FILES = 100
@@ -64,7 +62,8 @@ export function DiffPane({
   settings,
   onSettings,
   pr,
-  branchPrefix = 'agy'
+  branchPrefix = 'agy',
+  hidden = false
 }: {
   api: AgyApi
   view: SessionView
@@ -81,6 +80,7 @@ export function DiffPane({
   pr?: { state: PrState | null }
   /** Prefix of branch names the agent creates (settings.git.branchPrefix). */
   branchPrefix?: string
+  hidden?: boolean
 }): React.JSX.Element {
   const { t } = useI18n()
   const [scope, setScope] = useState<GitScope>('all')
@@ -101,7 +101,7 @@ export function DiffPane({
     () => JSON.stringify([summary, compareVersion]),
     [summary, compareVersion]
   )
-  const { result, files, loading, error } = useGitDiff(api, view, req, refreshKey)
+  const { result, files, loading, error } = useGitDiff(api, view, req, refreshKey, !hidden)
 
   const entries = useMemo(
     () => (scope === 'commit' && !commit ? [] : toEntries(result?.files ?? [], files)),
@@ -146,10 +146,14 @@ export function DiffPane({
 
   // Bring the asked-for file into view (once per request, when its block exists).
   const listRef = useRef<HTMLDivElement>(null)
+  const savedScrollTop = useRef(0)
+  useLayoutEffect(() => {
+    if (!hidden && listRef.current) listRef.current.scrollTop = savedScrollTop.current
+  }, [hidden])
   const scrolled = useRef<string | null>(null)
   const hasFocus = !!focusPath && entries.some((e) => e.stat.path === focusPath)
   useEffect(() => {
-    if (!focusPath || !hasFocus) return
+    if (hidden || !focusPath || !hasFocus) return
     const token = `${focusSeq ?? 0}:${focusPath}`
     if (scrolled.current === token) return
     const el = [...(listRef.current?.querySelectorAll<HTMLElement>('[data-path]') ?? [])].find(
@@ -158,54 +162,7 @@ export function DiffPane({
     if (!el) return
     scrolled.current = token
     el.scrollIntoView?.({ block: 'start' })
-  }, [focusPath, focusSeq, hasFocus])
-
-  // Width: dragged locally, written to settings once when the drag ends.
-  const paneRef = useRef<HTMLElement>(null)
-  const [drag, setDrag] = useState<{ w: number; active: boolean } | null>(null)
-  const dragStart = useRef<{ x: number; w: number; max: number; last: number } | null>(null)
-  if (drag && !drag.active && settings.paneWidth === drag.w) setDrag(null)
-  const maxWidth = (): number => {
-    const parent = paneRef.current?.parentElement
-    if (!parent) return Infinity
-    let others = 0
-    for (const c of parent.children)
-      if (c !== paneRef.current && !c.classList.contains('main'))
-        others += (c as HTMLElement).offsetWidth
-    return parent.clientWidth - others - CHAT_MIN
-  }
-  // What the window leaves for the pane; re-measured when it resizes.
-  const [room, setRoom] = useState(Infinity)
-  useLayoutEffect(() => {
-    const measure = (): void => setRoom(maxWidth())
-    measure()
-    window.addEventListener('resize', measure)
-    return () => window.removeEventListener('resize', measure)
-  }, [])
-  const width = clampPaneWidth(drag?.w ?? settings.paneWidth, room)
-  // An unmount in the middle of a drag must not leave the cursor lock on the page.
-  useEffect(() => () => document.body.classList.remove('resizing'), [])
-  const save = (w: number): void => {
-    if (w !== settings.paneWidth) onSettings({ ...settings, paneWidth: w })
-  }
-  const onSeparatorKey = (e: React.KeyboardEvent): void => {
-    const step = e.shiftKey ? KEY_STEP * 3 : KEY_STEP
-    // The pane grows to the left.
-    if (e.key === 'ArrowLeft') save(clampPaneWidth(width + step, maxWidth()))
-    else if (e.key === 'ArrowRight') save(clampPaneWidth(width - step, maxWidth()))
-    else return
-    e.preventDefault()
-  }
-  const endDrag = (e: React.PointerEvent<HTMLDivElement>): void => {
-    const s = dragStart.current
-    if (!s) return
-    dragStart.current = null
-    e.currentTarget.releasePointerCapture?.(e.pointerId)
-    document.body.classList.remove('resizing')
-    const w = s.last
-    setDrag({ w, active: false })
-    save(w)
-  }
+  }, [hidden, focusPath, focusSeq, hasFocus])
 
   const base = result?.base ?? summary?.base
   const commits = result?.commits ?? NO_COMMITS
@@ -255,44 +212,18 @@ export function DiffPane({
   return (
     <section
       className="diff-pane"
-      ref={paneRef}
+      hidden={hidden}
       role="region"
       aria-label={t('diffPane')}
       aria-busy={loading}
-      style={{ width }}
       onKeyDown={(e) => {
         // Ctrl+Enter anywhere in the pane sends the pending comments now.
-        if (e.key !== 'Enter' || !(e.ctrlKey || e.metaKey) || e.defaultPrevented) return
+        if (hidden || e.key !== 'Enter' || !(e.ctrlKey || e.metaKey) || e.defaultPrevented) return
         if (e.nativeEvent.isComposing || comments.length === 0) return
         e.preventDefault()
         requestSubmitComments(sessionId)
       }}
     >
-      <div
-        className="diff-resize"
-        role="separator"
-        aria-label={t('resizeDiff')}
-        aria-orientation="vertical"
-        aria-valuenow={width}
-        aria-valuemin={PANE_MIN}
-        tabIndex={0}
-        onKeyDown={onSeparatorKey}
-        onPointerDown={(e) => {
-          dragStart.current = { x: e.clientX, w: width, max: maxWidth(), last: width }
-          e.currentTarget.setPointerCapture?.(e.pointerId)
-          document.body.classList.add('resizing')
-          setDrag({ w: width, active: true })
-        }}
-        onPointerMove={(e) => {
-          const s = dragStart.current
-          if (!s) return
-          s.last = clampPaneWidth(s.w + s.x - e.clientX, s.max)
-          setDrag({ w: s.last, active: true })
-        }}
-        onPointerUp={endDrag}
-        onPointerCancel={endDrag}
-        onLostPointerCapture={endDrag}
-      />
       <DiffToolbar
         api={api}
         cwd={view.cwd}
@@ -329,7 +260,13 @@ export function DiffPane({
           {t(notice)}
         </div>
       )}
-      <div className="diff-files" ref={listRef}>
+      <div
+        className="diff-files"
+        ref={listRef}
+        onScroll={(e) => {
+          savedScrollTop.current = e.currentTarget.scrollTop
+        }}
+      >
         {orphans.length > 0 && (
           <section className="dp-orphans" aria-label={t('orphanComments')}>
             <div className="dp-orphans-title">{t('orphanComments')}</div>

@@ -4581,8 +4581,14 @@ body.resizing .sidebar-resize {
 }
 
 /* Preview temporarily occupies the rail. Keep the chat, file list and diff mounted for return. */
-.workspace:has(> .file-preview) > :is(.rail, .diff-pane),
-.workspace:has(> .file-preview.full) > .main {
+.sidebar[hidden],
+.workspace-tools[hidden],
+.diff-pane[hidden],
+.file-preview[hidden] {
+  display: none;
+}
+.workspace:has(> .file-preview:not([hidden])) > :is(.rail, .diff-pane),
+.workspace:has(> .file-preview.full:not([hidden])) > .main {
   display: none;
 }
 .rail-files button.file-name {
@@ -4733,27 +4739,6 @@ body.resizing .sidebar-resize {
   background: var(--sidebar);
   backdrop-filter: blur(var(--blur));
   min-height: 0;
-}
-.diff-resize {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: -3px;
-  width: 6px;
-  cursor: col-resize;
-  z-index: 5;
-}
-.diff-resize:hover,
-.diff-resize:focus-visible,
-body.resizing .diff-resize {
-  background: linear-gradient(
-    to right,
-    transparent 2px,
-    var(--accent) 2px,
-    var(--accent) 4px,
-    transparent 4px
-  );
-  outline: none;
 }
 .diff-toolbar {
   flex: none;
