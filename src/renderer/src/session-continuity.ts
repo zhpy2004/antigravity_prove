@@ -1,0 +1,84 @@
+import { useCallback, useState, useSyncExternalStore } from 'react'
+
+export interface ScrollState {
+  scrollTop: number
+  stick: boolean
+}
+
+const scrollStates = new Map<string, ScrollState>()
+const expandedBySession = new Map<string, Set<string>>()
+const listeners = new Map<string, Set<() => void>>()
+
+const listenerKey = (sessionId: string, key: string): string => `${sessionId}\0${key}`
+
+function notify(sessionId: string, key: string): void {
+  const set = listeners.get(listenerKey(sessionId, key))
+  if (!set) return
+  for (const fn of set) fn()
+}
+
+export function getScrollState(sessionId: string): ScrollState | undefined {
+  return scrollStates.get(sessionId)
+}
+
+export function setScrollState(sessionId: string, state: ScrollState): void {
+  scrollStates.set(sessionId, state)
+}
+
+function isExpanded(sessionId: string, key: string): boolean {
+  return expandedBySession.get(sessionId)?.has(key) ?? false
+}
+
+function toggleExpanded(sessionId: string, key: string): void {
+  let set = expandedBySession.get(sessionId)
+  if (!set) {
+    set = new Set()
+    expandedBySession.set(sessionId, set)
+  }
+  if (set.has(key)) set.delete(key)
+  else set.add(key)
+  notify(sessionId, key)
+}
+
+const NOOP_UNSUB = (): void => {}
+
+/** Per-session disclosure toggle that survives session switches and remounts without waking siblings. */
+export function useDisclosureState(
+  sessionId: string | undefined,
+  key: string
+): [boolean, () => void] {
+  const [localOpen, setLocalOpen] = useState(false)
+  const subscribe = useCallback(
+    (onStoreChange: () => void) => {
+      if (!sessionId) return NOOP_UNSUB
+      const lk = listenerKey(sessionId, key)
+      let set = listeners.get(lk)
+      if (!set) {
+        set = new Set()
+        listeners.set(lk, set)
+      }
+      set.add(onStoreChange)
+      return () => {
+        set?.delete(onStoreChange)
+        if (set && set.size === 0) listeners.delete(lk)
+      }
+    },
+    [sessionId, key]
+  )
+  const getSnapshot = useCallback(
+    () => (sessionId ? isExpanded(sessionId, key) : false),
+    [sessionId, key]
+  )
+  const storedOpen = useSyncExternalStore(subscribe, getSnapshot, getSnapshot)
+  const toggle = useCallback(() => {
+    if (sessionId) toggleExpanded(sessionId, key)
+    else setLocalOpen((prev) => !prev)
+  }, [sessionId, key])
+  return [sessionId ? storedOpen : localOpen, toggle]
+}
+
+export function resetSessionContinuity(): void {
+  scrollStates.clear()
+  expandedBySession.clear()
+  listeners.clear()
+}

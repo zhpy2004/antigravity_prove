@@ -1,3 +1,4 @@
+import { memo } from 'react'
 import { ScheduleMessage } from './ScheduleActions'
 import { useI18n } from '../i18n'
 import { copyText, runPluginItem } from '../menu-actions'
@@ -5,7 +6,11 @@ import { SlotBoundary, usePlugins, useToast } from '../plugins/PluginProvider'
 import { Icon } from './Icon'
 
 /** Copy for one of the user's own messages: shown below the bubble when its row is hovered. */
-export function UserMessageActions({ text }: { text: string }): React.JSX.Element | null {
+export const UserMessageActions = memo(function UserMessageActions({
+  text
+}: {
+  text: string
+}): React.JSX.Element | null {
   const { t } = useI18n()
   const toast = useToast()
   if (!text.trim()) return null
@@ -24,13 +29,13 @@ export function UserMessageActions({ text }: { text: string }): React.JSX.Elemen
       <ScheduleMessage text={text} />
     </div>
   )
-}
+})
 
 /**
  * Completed replies keep Copy and plugin actions below the answer and its changes.
  * Other messages show them on hover or keyboard focus.
  */
-export function MessageActions({
+export const MessageActions = memo(function MessageActions({
   sessionId,
   children,
   text
@@ -78,4 +83,4 @@ export function MessageActions({
       {children}
     </div>
   )
-}
+})

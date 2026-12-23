@@ -40,3 +40,106 @@ test('events build views per session; queue events replace the queue; open sets 
   act(() => result.current.setActive('s1'))
   expect(result.current.activeId).toBe('s1')
 })
+
+test('streaming chunks coalesce per animation frame and flush immediately on terminal/interactive events', () => {
+  const api = fakeApi()
+  let push: (e: ManagerEvent) => void = () => {}
+  api.onEvent.mockImplementation((cb: (e: ManagerEvent) => void) => {
+    push = cb
+    return () => {}
+  })
+  const frames = new Map<number, FrameRequestCallback>()
+  let nextId = 1
+  const origRaf = window.requestAnimationFrame
+  const origCaf = window.cancelAnimationFrame
+  const cancel = vi.fn((id: number) => {
+    frames.delete(id)
+  })
+  const runNextFrame = (ts: number): void => {
+    const first = frames.entries().next()
+    if (first.done) throw new Error('no frame scheduled')
+    const [id, cb] = first.value
+    frames.delete(id)
+    cb(ts)
+  }
+  window.requestAnimationFrame = vi.fn((cb: FrameRequestCallback) => {
+    const id = nextId++
+    frames.set(id, cb)
+    return id
+  })
+  window.cancelAnimationFrame = cancel
+  try {
+    const { result, unmount } = renderHook(() => useSessions(api))
+    act(() => result.current.openSession({ sessionId: 's1', configOptions: [] }, 'C:\\w'))
+    act(() => result.current.openSession({ sessionId: 's2', configOptions: [] }, 'C:\\w2'))
+    const initialStatuses = result.current.sessionStatuses
+
+    act(() => {
+      push({
+        sessionId: 's1',
+        type: 'update',
+        update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Hel' } }
+      })
+      push({
+        sessionId: 's1',
+        type: 'update',
+        update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'lo' } }
+      })
+    })
+    // Buffered until the animation frame runs.
+    expect(result.current.views.s1.items).toHaveLength(0)
+    expect(frames.size).toBe(1)
+
+    act(() => runNextFrame(16))
+    expect(result.current.views.s1.items).toEqual([
+      expect.objectContaining({ type: 'agent', text: 'Hello' })
+    ])
+    // Streaming text in s2 leaves s1 view and sessionStatuses referentially unchanged.
+    const s1Before = result.current.views.s1
+    act(() => {
+      push({
+        sessionId: 's2',
+        type: 'update',
+        update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'bg' } }
+      })
+      runNextFrame(32)
+    })
+    expect(result.current.views.s1).toBe(s1Before)
+    expect(result.current.sessionStatuses).toBe(initialStatuses)
+
+    // Terminal event flushes buffered chunks immediately in exact order.
+    act(() => {
+      push({
+        sessionId: 's1',
+        type: 'update',
+        update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: '!' } }
+      })
+      push({
+        sessionId: 's1',
+        type: 'host',
+        event: { kind: 'turn_end', result: { stopReason: 'end_turn' } }
+      })
+    })
+    expect(result.current.views.s1.items).toEqual([
+      expect.objectContaining({ type: 'agent', text: 'Hello!' })
+    ])
+    expect(result.current.views.s1.running).toBe(false)
+    expect(frames.size).toBe(0)
+
+    // Unmount cancels any pending frame without throwing.
+    act(() => {
+      push({
+        sessionId: 's1',
+        type: 'update',
+        update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: '?' } }
+      })
+    })
+    expect(frames.size).toBe(1)
+    unmount()
+    expect(cancel).toHaveBeenCalled()
+    expect(frames.size).toBe(0)
+  } finally {
+    window.requestAnimationFrame = origRaf
+    window.cancelAnimationFrame = origCaf
+  }
+})

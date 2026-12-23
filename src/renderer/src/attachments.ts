@@ -1,6 +1,7 @@
-import { useCallback, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import type { AgyApi } from '../../shared/ipc-contract'
 import type { Attachment } from '../../shared/types'
+import { readDraftAttachments, writeDraftAttachments } from './drafts'
 
 /** Thumbnails of images added in this window (path → data URL); not kept across restarts. */
 const thumbs = new Map<string, string>()
@@ -32,7 +33,8 @@ function readDataUrl(file: File): Promise<string> {
  */
 export function useAttachments(
   api: AgyApi,
-  imagesAllowed: boolean
+  imagesAllowed: boolean,
+  sessionId?: string
 ): {
   items: Attachment[]
   addPasted(files: File[]): Promise<void>
@@ -43,8 +45,13 @@ export function useAttachments(
   remove(index: number): void
   clear(): void
 } {
-  const [items, setItems] = useState<Attachment[]>([])
-  const push = (a: Attachment): void => setItems((prev) => [...prev, a])
+  const [items, setItems] = useState<Attachment[]>(() =>
+    sessionId ? readDraftAttachments(sessionId) : []
+  )
+  useEffect(() => {
+    if (sessionId) writeDraftAttachments(sessionId, items)
+  }, [sessionId, items])
+  const push = useCallback((a: Attachment): void => setItems((prev) => [...prev, a]), [])
 
   const addPasted = useCallback(
     async (files: File[]) => {
@@ -56,7 +63,7 @@ export function useAttachments(
         push(a)
       }
     },
-    [api, imagesAllowed]
+    [api, imagesAllowed, push]
   )
 
   const addDropped = useCallback(
@@ -70,7 +77,7 @@ export function useAttachments(
         } else push({ kind: 'file', path, name: f.name })
       }
     },
-    [api, imagesAllowed]
+    [api, imagesAllowed, push]
   )
 
   const pick = useCallback(async () => {
@@ -83,7 +90,7 @@ export function useAttachments(
           : { kind: 'file', path, name }
       )
     }
-  }, [api, imagesAllowed])
+  }, [api, imagesAllowed, push])
 
   return {
     items,

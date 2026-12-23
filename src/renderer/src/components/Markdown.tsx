@@ -1,11 +1,16 @@
-import { createContext, useContext } from 'react'
-import ReactMarkdown, { defaultUrlTransform } from 'react-markdown'
+import { createContext, memo, useContext, useMemo } from 'react'
+import ReactMarkdown, {
+  defaultUrlTransform,
+  type Components,
+  type UrlTransform
+} from 'react-markdown'
 import remarkGfm from 'remark-gfm'
-import { FilePreviewContext, fileTarget } from '../file-links'
-import { SkillWidget } from './SkillWidget'
-import { CodeInk } from './CodeInk'
+import { splitMarkdownBlocks } from '../../../shared/markdown-blocks'
 import type { AgyApi } from '../../../shared/ipc-contract'
+import { FilePreviewContext, fileTarget } from '../file-links'
 import { remarkAgentEmbeds, remarkLocalLinks } from '../remark-local-links'
+import { CodeInk } from './CodeInk'
+import { SkillWidget } from './SkillWidget'
 
 const swarm = (href: string): boolean => /^sidecar:\/\/(?:swarm\/)?swarm_board\/?$/i.test(href)
 const widget = (href: string): string | undefined =>
@@ -57,46 +62,6 @@ function DesktopLink({
     </a>
   )
 }
-/** Keep local links inside the app and resolve document links relative to their Markdown file. */
-export function Markdown({
-  text,
-  api,
-  sessionId,
-  documentPath
-}: {
-  text: string
-  api?: AgyApi
-  sessionId?: string
-  documentPath?: string
-}): React.JSX.Element {
-  const interactive = api && sessionId && !documentPath
-  return (
-    <LinkContext.Provider value={{ api, sessionId, documentPath }}>
-      <div className="markdown">
-        <ReactMarkdown
-          remarkPlugins={
-            interactive
-              ? [remarkGfm, remarkLocalLinks, remarkAgentEmbeds]
-              : [remarkGfm, remarkLocalLinks]
-          }
-          urlTransform={(url, key) =>
-            key === 'href' && (fileTarget(url) || (interactive && (swarm(url) || widget(url))))
-              ? url
-              : defaultUrlTransform(url)
-          }
-          components={{
-            // A document preview must not fetch embedded URLs or read arbitrary local files.
-            ...(documentPath ? { img: ({ alt }: { alt?: string }) => <span>{alt}</span> } : {}),
-            a: DesktopLink,
-            code: MarkdownCode
-          }}
-        >
-          {text}
-        </ReactMarkdown>
-      </div>
-    </LinkContext.Provider>
-  )
-}
 
 function MarkdownCode({ className, children }: React.ComponentProps<'code'>): React.JSX.Element {
   const lang = className?.match(/(?:^|\s)language-([\w-]+)/i)?.[1]?.toLowerCase()
@@ -110,3 +75,92 @@ function MarkdownCode({ className, children }: React.ComponentProps<'code'>): Re
     </code>
   )
 }
+
+// A document preview must not fetch embedded URLs or read arbitrary local files.
+function DocImage({ alt }: { alt?: string }): React.JSX.Element {
+  return <span>{alt}</span>
+}
+
+const REMARK_PLUGINS_PLAIN = [remarkGfm, remarkLocalLinks]
+const REMARK_PLUGINS_INTERACTIVE = [remarkGfm, remarkLocalLinks, remarkAgentEmbeds]
+
+const urlTransformPlain: UrlTransform = (url, key) =>
+  key === 'href' && fileTarget(url) ? url : defaultUrlTransform(url)
+
+const urlTransformInteractive: UrlTransform = (url, key) =>
+  key === 'href' && (fileTarget(url) || swarm(url) || widget(url)) ? url : defaultUrlTransform(url)
+
+const COMPONENTS_BASE: Components = {
+  a: DesktopLink,
+  code: MarkdownCode
+}
+
+const COMPONENTS_DOC: Components = {
+  img: DocImage,
+  a: DesktopLink,
+  code: MarkdownCode
+}
+
+const MarkdownBlock = memo(function MarkdownBlock({
+  text,
+  interactive,
+  isDoc
+}: {
+  text: string
+  interactive: boolean
+  isDoc: boolean
+}): React.JSX.Element {
+  return (
+    <ReactMarkdown
+      remarkPlugins={interactive ? REMARK_PLUGINS_INTERACTIVE : REMARK_PLUGINS_PLAIN}
+      urlTransform={interactive ? urlTransformInteractive : urlTransformPlain}
+      components={isDoc ? COMPONENTS_DOC : COMPONENTS_BASE}
+    >
+      {text}
+    </ReactMarkdown>
+  )
+})
+
+/**
+ * Keep local links inside the app and resolve document links relative to their Markdown file.
+ * While `live`, completed top-level blocks parse and highlight once while only the tail updates.
+ */
+export const Markdown = memo(function Markdown({
+  text,
+  api,
+  sessionId,
+  documentPath,
+  live = false
+}: {
+  text: string
+  api?: AgyApi
+  sessionId?: string
+  documentPath?: string
+  live?: boolean
+}): React.JSX.Element {
+  const interactive = !!(api && sessionId && !documentPath)
+  const isDoc = !!documentPath
+  const linkValue = useMemo(
+    () => ({ api, sessionId, documentPath }),
+    [api, sessionId, documentPath]
+  )
+  const split = useMemo(() => (live ? splitMarkdownBlocks(text) : null), [live, text])
+  return (
+    <LinkContext.Provider value={linkValue}>
+      <div className="markdown">
+        {split ? (
+          <>
+            {split.completed.map((block, i) => (
+              <MarkdownBlock key={i} text={block} interactive={interactive} isDoc={isDoc} />
+            ))}
+            {split.tail && (
+              <MarkdownBlock key="tail" text={split.tail} interactive={interactive} isDoc={isDoc} />
+            )}
+          </>
+        ) : (
+          <MarkdownBlock key="full" text={text} interactive={interactive} isDoc={isDoc} />
+        )}
+      </div>
+    </LinkContext.Provider>
+  )
+})

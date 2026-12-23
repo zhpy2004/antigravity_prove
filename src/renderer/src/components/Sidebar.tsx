@@ -1,11 +1,12 @@
 import { ScheduleEntry } from './ScheduleActions'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { McpAppEntry } from '../../../shared/extensions'
 import type { ConversationLabels } from '../../../shared/types'
 import { ContextMenu } from './SelectionMenu'
 import type { AgyApi } from '../../../shared/ipc-contract'
 import { folderName, normalizeCwd } from '../../../shared/paths'
 import type { SessionInit, SessionSummary, SessionView } from '../../../shared/types'
+import type { SessionStatus } from '../store'
 import { relativeTime } from '../time'
 import { ConfirmDialog } from './ConfirmDialog'
 import { Icon } from './Icon'
@@ -114,7 +115,7 @@ function WorktreeLabel({ s }: { s: SessionSummary }): React.JSX.Element | null {
   )
 }
 
-export function Sidebar({
+export const Sidebar = memo(function Sidebar({
   api,
   apps,
   onApp,
@@ -126,12 +127,14 @@ export function Sidebar({
   onActivate,
   onSelect,
   onNew,
-  views = {},
+  views,
+  sessionStatuses,
   refreshKey = '',
   width,
   onResize,
   onSettings,
-  settingsOpen = false
+  settingsOpen = false,
+  hidden = false
 }: {
   api: AgyApi
   apps?: McpAppEntry[]
@@ -149,8 +152,10 @@ export function Sidebar({
   /** When given, "New session" hands off to the parent (welcome composer), with the folder
    *  when it came from a folder's own button. */
   onNew?: (folder?: string) => void
-  /** Live views of open sessions, for the running / loading indicators. */
+  /** Live views of open sessions (optional fallback when sessionStatuses is omitted). */
   views?: Record<string, SessionView>
+  /** Referentially stable status map so background text chunks never re-render the sidebar. */
+  sessionStatuses?: Record<string, SessionStatus>
   /** Bump to re-read the session list (e.g. after a session was created). */
   refreshKey?: number | string
   /** Current width in px; with onResize the right edge becomes a drag/keyboard separator. */
@@ -159,6 +164,7 @@ export function Sidebar({
   /** Opens the settings page (footer gear button). */
   onSettings?: () => void
   settingsOpen?: boolean
+  hidden?: boolean
 }): React.JSX.Element {
   const { t, lang } = useI18n()
   const [rawSessions, setSessions] = useState<SessionSummary[]>([])
@@ -294,6 +300,15 @@ export function Sidebar({
     }
   }
   const list = useRef<HTMLDivElement>(null)
+  const savedScrollTop = useRef(0)
+  useLayoutEffect(() => {
+    if (!hidden && list.current) list.current.scrollTop = savedScrollTop.current
+  }, [hidden])
+  const statusOf = (id: string): SessionStatus | undefined => {
+    if (sessionStatuses) return sessionStatuses[id]
+    const v = views?.[id]
+    return v?.running ? 'running' : v?.loading ? 'loading' : undefined
+  }
 
   // The list is re-read by the `sessions` broadcast, not here.
   const archive = async (
@@ -378,17 +393,6 @@ export function Sidebar({
     }
   }
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent): void => {
-      if (e.ctrlKey && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'n') {
-        e.preventDefault()
-        void createNew()
-      }
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [createNew])
-
   const toggle = (key: string): void =>
     setCollapsed((prev) => {
       const next = new Set(prev)
@@ -438,7 +442,7 @@ export function Sidebar({
   }
 
   return (
-    <nav className="sidebar" aria-label={t('sessions')}>
+    <nav className="sidebar" hidden={hidden} aria-label={t('sessions')}>
       <div className="sidebar-head">
         <button
           type="button"
@@ -501,7 +505,13 @@ export function Sidebar({
           }}
         />
       )}
-      <div className="sidebar-list" ref={list}>
+      <div
+        className="sidebar-list"
+        ref={list}
+        onScroll={(e) => {
+          savedScrollTop.current = e.currentTarget.scrollTop
+        }}
+      >
         {!loaded && <div className="sidebar-loading">{t('loadingSessions')}</div>}
         {loaded && needle && sections.length === 0 && (
           <div className="sidebar-loading">{t('noMatch', { query: query.trim() })}</div>
@@ -542,8 +552,7 @@ export function Sidebar({
               </div>
               {isOpen &&
                 list.map((s) => {
-                  const v = views[s.sessionId]
-                  const status = v?.running ? 'running' : v?.loading ? 'loading' : null
+                  const status = statusOf(s.sessionId) ?? null
                   if (editing === s.sessionId) {
                     return (
                       <input
@@ -729,8 +738,9 @@ export function Sidebar({
               id: 'archive',
               label: t('archive'),
               icon: <Icon name="archive" size={14} />,
-              disabled: !!views[menu.s.sessionId]?.running,
-              description: views[menu.s.sessionId]?.running ? t('archiveRunning') : undefined,
+              disabled: statusOf(menu.s.sessionId) === 'running',
+              description:
+                statusOf(menu.s.sessionId) === 'running' ? t('archiveRunning') : undefined,
               run: () => void archive(menu.s, menu.opener)
             }
           ]}
@@ -803,7 +813,7 @@ export function Sidebar({
       )}
     </nav>
   )
-}
+})
 
 function safeStarLabel(star: boolean | undefined, zh: boolean): string {
   return star ? (zh ? '取消收藏' : 'Unstar') : zh ? '收藏' : 'Star'

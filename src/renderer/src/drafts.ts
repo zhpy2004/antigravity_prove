@@ -1,6 +1,17 @@
-// Unsent composer text per session, kept in localStorage so it survives switching sessions.
+// Unsent composer text and attachment drafts per session, kept in localStorage so they survive switching sessions.
+import type { Attachment } from '../../shared/types'
 
 const draftKey = (sessionId: string): string => `draft.${sessionId}`
+const attachmentsKey = (sessionId: string): string => `draft.attachments.${sessionId}`
+
+function isAttachment(v: unknown): v is Attachment {
+  if (!v || typeof v !== 'object') return false
+  const item = v as Record<string, unknown>
+  if (typeof item.path !== 'string' || typeof item.name !== 'string') return false
+  if (item.kind === 'file') return true
+  return item.kind === 'image' && typeof item.mimeType === 'string'
+}
+
 export function readDraft(sessionId: string): string {
   try {
     return localStorage.getItem(draftKey(sessionId)) ?? ''
@@ -8,10 +19,32 @@ export function readDraft(sessionId: string): string {
     return ''
   }
 }
+
 export function writeDraft(sessionId: string, text: string): void {
   try {
     if (text) localStorage.setItem(draftKey(sessionId), text)
     else localStorage.removeItem(draftKey(sessionId))
+  } catch {
+    /* storage unavailable: the draft just isn't kept */
+  }
+}
+
+export function readDraftAttachments(sessionId: string): Attachment[] {
+  try {
+    const raw = localStorage.getItem(attachmentsKey(sessionId))
+    if (!raw) return []
+    const parsed: unknown = JSON.parse(raw)
+    return Array.isArray(parsed) ? parsed.filter(isAttachment) : []
+  } catch {
+    return []
+  }
+}
+
+export function writeDraftAttachments(sessionId: string, attachments: Attachment[]): void {
+  try {
+    if (attachments.length > 0)
+      localStorage.setItem(attachmentsKey(sessionId), JSON.stringify(attachments))
+    else localStorage.removeItem(attachmentsKey(sessionId))
   } catch {
     /* storage unavailable: the draft just isn't kept */
   }

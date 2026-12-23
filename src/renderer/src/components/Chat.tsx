@@ -1,9 +1,21 @@
 import { ForkActions, Origin } from './SessionForks'
 import { useReturnPoint } from './fork-context'
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import {
+  Component,
+  memo,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+  type RefObject
+} from 'react'
 import type { ActivityItem } from '../../../shared/activity'
 import type { AgyApi } from '../../../shared/ipc-contract'
 import type { Attachment, SessionView, ToolItem, TranscriptItem } from '../../../shared/types'
+import { getScrollState, setScrollState } from '../session-continuity'
 import { AskCard } from './AskCard'
 import { LiveSubagentRows } from './LiveSubagentRows'
 import { McpAppCards } from './SkillWidget'
@@ -48,7 +60,7 @@ function noticeText(text: string, t: Translate, resetAt?: number): string {
   return text
 }
 
-function UserMessage({
+const UserMessage = memo(function UserMessage({
   text,
   attachments
 }: {
@@ -140,7 +152,7 @@ function UserMessage({
       <UserMessageActions text={parsed.body.trim()} />
     </div>
   )
-}
+})
 
 type BlockRender = NonNullable<RendererPlugin['slots']['promptBlocks']>[number]['render']
 
@@ -148,9 +160,9 @@ const PR_TAG = /<pr-created>([\s\S]*?)<\/pr-created>/g
 
 /**
  * Agent text with each valid `<pr-created>URL</pr-created>` turned into a PR card. While `live`
- * (the reply still streaming) new text is eased in rather than pasted a batch at a time.
+ * (the reply still streaming) completed Markdown blocks stay memoized while only the tail updates.
  */
-function AgentText({
+const AgentText = memo(function AgentText({
   text: full,
   sessionId,
   api,
@@ -183,14 +195,20 @@ function AgentText({
         'pr' in p ? (
           <PrCard key={i} pr={p.pr} api={api} />
         ) : (
-          <Markdown key={i} text={p.md} api={api} sessionId={sessionId} />
+          <Markdown
+            key={i}
+            text={p.md}
+            api={api}
+            sessionId={sessionId}
+            live={live && i === parts.length - 1}
+          />
         )
       )}
     </>
   )
-}
+})
 
-function Item({
+const Item = memo(function Item({
   item,
   sessionId,
   api,
@@ -241,7 +259,7 @@ function Item({
     case 'notice':
       return <div className="notice">{noticeText(item.text, t, item.resetAt)}</div>
   }
-}
+})
 
 /** Within this many pixels of the end, the chat counts as "at the bottom" and follows new output. */
 const STICK_PX = 40
@@ -305,7 +323,8 @@ function ToolItemView({
 }): React.JSX.Element {
   const { enabled, hostFor } = usePlugins()
   const found = findToolCard(item, enabled)
-  if (!found) return <ToolRow item={item} live={live} onOpenActivity={onOpenActivity} />
+  if (!found)
+    return <ToolRow item={item} sessionId={sessionId} live={live} onOpenActivity={onOpenActivity} />
   const { plugin, Card } = found
   const raw = item.rawInput
   const args: Record<string, unknown> =
@@ -318,14 +337,61 @@ function ToolItemView({
   )
 }
 
-export function Chat({
+const EMPTY_IDS: ReadonlySet<string> = new Set()
+const NO_SUBAGENTS: ActivityItem[] = []
+
+/** Captures the final reply's viewport Y right before a live Turn Trail folds on turn completion. */
+class CollapseScrollAnchor extends Component<
+  {
+    sessionId: string
+    running: boolean
+    chatRef: RefObject<HTMLDivElement | null>
+    children: ReactNode
+  },
+  never
+> {
+  override getSnapshotBeforeUpdate(prevProps: {
+    sessionId: string
+    running: boolean
+  }): { el: HTMLElement; top: number } | null {
+    if (prevProps.sessionId !== this.props.sessionId || !prevProps.running || this.props.running) {
+      return null
+    }
+    const chat = this.props.chatRef.current
+    if (!chat) return null
+    const agents = chat.querySelectorAll<HTMLElement>('.column .msg.agent')
+    const el = agents[agents.length - 1]
+    return el ? { el, top: el.getBoundingClientRect().top } : null
+  }
+
+  override componentDidUpdate(
+    _prevProps: { sessionId: string; running: boolean },
+    _prevState: never,
+    snapshot: { el: HTMLElement; top: number } | null
+  ): void {
+    if (!snapshot) return
+    const chat = this.props.chatRef.current
+    if (!chat) return
+    const agents = chat.querySelectorAll<HTMLElement>('.column .msg.agent')
+    const target = snapshot.el.isConnected ? snapshot.el : agents[agents.length - 1]
+    if (!target) return
+    const delta = target.getBoundingClientRect().top - snapshot.top
+    if (delta !== 0) chat.scrollTop += delta
+  }
+
+  override render(): ReactNode {
+    return this.props.children
+  }
+}
+
+export const Chat = memo(function Chat({
   view,
   api,
   onRestart,
   restarting = false,
   worktreeCleaned = false,
   onOpenActivity,
-  runningSubagents = [],
+  runningSubagents = NO_SUBAGENTS,
   onOpenActivityItem
 }: {
   view: SessionView
@@ -352,33 +418,38 @@ export function Chat({
     [view.items, view.running, enabled]
   )
   const last = view.items.at(-1)
-  let showingProgress = runningSubagents.length > 0
-  const activeToolIds = new Set<string>()
-  if (view.running) {
-    for (let i = rows.length - 1; i >= 0; i--) {
-      const row = rows[i]
-      if (row.kind !== 'item') continue
-      if (row.item.type === 'user') break
-      const it = row.item
-      if (
-        it.type === 'tool' &&
-        !toolFailed(it) &&
-        (it.status === 'in_progress' || it.status === 'pending')
-      ) {
-        activeToolIds.add(it.id)
-        showingProgress = true
-      } else if (
-        (it.type === 'permission' && !it.resolution) ||
-        (it.type === 'ask' && !it.answers && !it.deferred)
-      ) {
-        showingProgress = true
+  const lastId = last?.id
+  const { activeToolIds, showingProgress } = useMemo(() => {
+    let progress = runningSubagents.length > 0
+    let active: Set<string> | null = null
+    if (view.running) {
+      for (let i = rows.length - 1; i >= 0; i--) {
+        const row = rows[i]
+        if (row.kind !== 'item') continue
+        if (row.item.type === 'user') break
+        const it = row.item
+        if (
+          it.type === 'tool' &&
+          !toolFailed(it) &&
+          (it.status === 'in_progress' || it.status === 'pending')
+        ) {
+          active ??= new Set()
+          active.add(it.id)
+          progress = true
+        } else if (
+          (it.type === 'permission' && !it.resolution) ||
+          (it.type === 'ask' && !it.answers && !it.deferred)
+        ) {
+          progress = true
+        }
       }
     }
-  }
+    return { activeToolIds: active ?? EMPTY_IDS, showingProgress: progress }
+  }, [rows, view.running, runningSubagents.length])
   const thinking = last?.type === 'thought' && !!last.text.trim()
   const tail = `${view.items.length}:${last && 'text' in last ? last.text.length : 0}`
   const users = view.items.reduce((n, i) => (i.type === 'user' ? n + 1 : n), 0)
-  const seenUsers = useRef(users)
+  const seenUsers = useRef({ sid: view.sessionId, count: users })
   // Where the reader is, per session: far enough up to offer "back to bottom", and the output
   // (tail) on screen when they last scrolled, so output arriving below marks the button.
   const [pos, setPos] = useState<{ sid: string; away: boolean; seen: string } | null>(null)
@@ -397,6 +468,16 @@ export function Chat({
   useEffect(() => {
     const el = chatRef.current
     if (!el) return
+    let touchY: number | null = null
+    const disengageUpward = (cancelJump: boolean): void => {
+      if (cancelJump && jumping.current) {
+        el.scrollTo?.({ top: el.scrollTop, behavior: 'instant' })
+      }
+      jumping.current = false
+      stick.current = false
+      releaseTurn()
+      setScrollState(current.current.sid, { scrollTop: el.scrollTop, stick: false })
+    }
     const onScroll = (): void => {
       const gap = el.scrollHeight - el.scrollTop - el.clientHeight
       if (jumping.current && gap > STICK_PX) return
@@ -406,6 +487,7 @@ export function Chat({
       }
       stick.current = reading.current === null && gap <= STICK_PX
       const { sid, tail: seen } = current.current
+      setScrollState(sid, { scrollTop: el.scrollTop, stick: stick.current })
       // The current question can be taller than the viewport. Don't cover its choices
       // with the jump button until the reader scrolls up past the card.
       const away =
@@ -416,6 +498,20 @@ export function Chat({
       setPos((prev) =>
         prev?.sid === sid && prev.away === away && prev.seen === seen ? prev : { sid, away, seen }
       )
+    }
+    const onWheel = (e: WheelEvent): void => {
+      if (e.deltaY < 0) disengageUpward(true)
+    }
+    const onTouchStart = (e: TouchEvent): void => {
+      touchY = e.touches[0]?.clientY ?? null
+    }
+    const onTouchMove = (e: TouchEvent): void => {
+      const y = e.touches[0]?.clientY
+      if (touchY !== null && y !== undefined && y > touchY) disengageUpward(true)
+      if (y !== undefined) touchY = y
+    }
+    const onTouchEnd = (): void => {
+      touchY = null
     }
     const onScrollEnd = (): void => {
       if (reading.current !== null && Math.abs(el.scrollTop - reading.current) > 1) {
@@ -429,11 +525,12 @@ export function Chat({
       if (
         e.target instanceof Element &&
         e.target.closest(
-          ':is(.turn-activity,.activity-step,.step-body,.turn-changes,.tool-row,.ask-card) button[aria-expanded="false"], button.raw-toggle[aria-expanded="false"]'
+          ':is(.turn-activity,.activity-step,.step-body,.turn-changes,.tool-row,.ask-card) button[aria-expanded="false"], button.raw-toggle[aria-expanded="false"], details:not([open]) > summary'
         )
       ) {
         stick.current = false
         jumping.current = false
+        setScrollState(current.current.sid, { scrollTop: el.scrollTop, stick: false })
       }
     }
     const col = columnRef.current
@@ -441,19 +538,25 @@ export function Chat({
       typeof ResizeObserver === 'undefined'
         ? null
         : new ResizeObserver(() => {
-            // Smooth text can grow without another agent event.
+            // Live text or expanded disclosures can grow without another agent event.
             if (stick.current) followLatest(endRef.current)
             else onScroll()
           })
-    if (col && observer) {
-      observer.observe(col)
-      el.addEventListener('click', onExpand, true)
-    }
+    if (col && observer) observer.observe(col)
+    el.addEventListener('click', onExpand, true)
+    el.addEventListener('wheel', onWheel, { passive: true })
+    el.addEventListener('touchstart', onTouchStart, { passive: true })
+    el.addEventListener('touchmove', onTouchMove, { passive: true })
+    el.addEventListener('touchend', onTouchEnd, { passive: true })
     el.addEventListener('scroll', onScroll)
     el.addEventListener('scrollend', onScrollEnd)
     return () => {
       observer?.disconnect()
       el.removeEventListener('click', onExpand, true)
+      el.removeEventListener('wheel', onWheel)
+      el.removeEventListener('touchstart', onTouchStart)
+      el.removeEventListener('touchmove', onTouchMove)
+      el.removeEventListener('touchend', onTouchEnd)
       el.removeEventListener('scroll', onScroll)
       el.removeEventListener('scrollend', onScrollEnd)
     }
@@ -463,19 +566,45 @@ export function Chat({
   useLayoutEffect(() => {
     releaseTurn()
     jumping.current = false
-    stick.current = true
+    const saved = getScrollState(view.sessionId)
+    stick.current = saved ? saved.stick : true
+    const el = chatRef.current
+    if (saved && el) el.scrollTop = saved.scrollTop
   }, [view.sessionId])
   useLayoutEffect(() => {
-    if (users > seenUsers.current) {
+    const prev = seenUsers.current
+    if (prev.sid === view.sessionId && users > prev.count) {
       releaseTurn()
       stick.current = true
+      if (chatRef.current) {
+        setScrollState(view.sessionId, { scrollTop: chatRef.current.scrollTop, stick: true })
+      }
     }
-    seenUsers.current = users
-  }, [users])
+    seenUsers.current = { sid: view.sessionId, count: users }
+  }, [users, view.sessionId])
   useReturnPoint(stick, users)
   useEffect(() => {
     if (stick.current) followLatest(endRef.current)
   }, [tail, view.sessionId])
+  const renderItem = useCallback(
+    (
+      item: TranscriptItem,
+      finalDiffs?: ToolItem['diffs'],
+      openActivity?: (item: ToolItem) => void
+    ) => (
+      <Item
+        key={item.id}
+        item={item}
+        finalDiffs={finalDiffs}
+        sessionId={view.sessionId}
+        api={api}
+        live={view.running && item.id === lastId && item.type === 'agent'}
+        activeTool={item.type === 'tool' && activeToolIds.has(item.id)}
+        onOpenActivity={openActivity}
+      />
+    ),
+    [view.sessionId, api, view.running, lastId, activeToolIds]
+  )
   const jumpToTurn = (anchor: HTMLElement): void => {
     const el = chatRef.current
     const col = columnRef.current
@@ -498,10 +627,11 @@ export function Chat({
     const el = chatRef.current
     if (!el) return
     releaseTurn()
-    jumping.current = true
+    const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+    jumping.current = !reduced
     stick.current = true
     setPos(null)
-    el.scrollTo?.({ top: el.scrollHeight, behavior: 'smooth' })
+    el.scrollTo?.({ top: el.scrollHeight, behavior: reduced ? 'instant' : 'smooth' })
   }
   return (
     <div className="chat-stage">
@@ -525,23 +655,14 @@ export function Chat({
               {view.worktreeGone ? t('worktreeCleanedNoLoad') : t('worktreeCleanedBanner')}
             </div>
           )}
-          <TurnActivity
-            key={view.sessionId}
-            rows={rows}
-            onOpenActivity={onOpenActivity}
-            render={(item, finalDiffs, openActivity) => (
-              <Item
-                key={item.id}
-                item={item}
-                finalDiffs={finalDiffs}
-                sessionId={view.sessionId}
-                api={api}
-                live={view.running && item === last && item.type === 'agent'}
-                activeTool={item.type === 'tool' && activeToolIds.has(item.id)}
-                onOpenActivity={openActivity}
-              />
-            )}
-          />
+          <CollapseScrollAnchor sessionId={view.sessionId} running={view.running} chatRef={chatRef}>
+            <TurnActivity
+              sessionId={view.sessionId}
+              rows={rows}
+              onOpenActivity={onOpenActivity}
+              render={renderItem}
+            />
+          </CollapseScrollAnchor>
           {view.items.some((item) => item.type === 'tool') && (
             <McpAppCards
               key={`apps:${view.sessionId}`}
@@ -605,7 +726,7 @@ export function Chat({
       )}
     </div>
   )
-}
+})
 
 /** "Working… 12s" or "Thinking… 4s": the counter starts when the indicator appears (one per turn). */
 function Working({

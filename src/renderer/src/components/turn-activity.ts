@@ -27,6 +27,8 @@ function visibleItems(items: TranscriptItem[]): TranscriptItem[] {
   })
 }
 
+const EMPTY_DIFFS: ToolItem['diffs'] = []
+
 export type TurnRow =
   | { kind: 'item'; item: TranscriptItem; finalDiffs?: ToolItem['diffs'] }
   | { kind: 'activity'; steps: TranscriptItem[]; live: boolean; durationMs?: number }
@@ -102,7 +104,7 @@ export function turnRows(
     // A turn with an approval or failure may have several groups. Show its time only once.
     if (lastGroup && !live) lastGroup.durationMs = prompt?.durationMs
     if (!live && replyRow) {
-      replyRow.finalDiffs = diffs
+      replyRow.finalDiffs = diffs.length ? diffs : EMPTY_DIFFS
     } else if (diffs.length) rows.push({ kind: 'changes', id: first.id, diffs })
     start = end
   }

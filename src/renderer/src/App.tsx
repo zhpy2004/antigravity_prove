@@ -3,6 +3,7 @@ import { ScheduleContext } from './components/schedule-context'
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { UxStudyContext } from './ux-study-context'
 import { CommandMenu } from './components/CommandMenu'
+import type { AppSettings } from '../../shared/app-settings'
 import type { AgyApi, CatalogSurface } from '../../shared/ipc-contract'
 import { FULL_ACCESS } from '../../shared/full-access'
 import { folderName } from '../../shared/paths'
@@ -58,14 +59,17 @@ function usePersistentFlag(key: string, initial: boolean): [boolean, (v: boolean
       return initial
     }
   })
-  const set = (v: boolean): void => {
-    setValue(v)
-    try {
-      localStorage.setItem(key, v ? '1' : '0')
-    } catch {
-      /* ignore */
-    }
-  }
+  const set = useCallback(
+    (v: boolean): void => {
+      setValue(v)
+      try {
+        localStorage.setItem(key, v ? '1' : '0')
+      } catch {
+        /* ignore */
+      }
+    },
+    [key]
+  )
   return [value, set]
 }
 
@@ -108,8 +112,10 @@ function Shell({ api, host }: { api: AgyApi; host: HostState }): React.JSX.Eleme
     setNarrowRailOpen(false)
   }
   const railShown = narrow ? narrowRailOpen : railOpen
-  const toggleRail = (): void =>
-    narrow ? setNarrowRailOpen(!narrowRailOpen) : setRailOpen(!railOpen)
+  const toggleRail = useCallback(
+    (): void => (narrow ? setNarrowRailOpen((prev) => !prev) : setRailOpen(!railOpen)),
+    [narrow, railOpen, setRailOpen]
+  )
   const [sidebarWidth, setSidebarWidth] = useState<number>(() => {
     try {
       const w = Number(localStorage.getItem('layout.sidebarWidth'))
@@ -118,14 +124,14 @@ function Shell({ api, host }: { api: AgyApi; host: HostState }): React.JSX.Eleme
       return 260
     }
   })
-  const resizeSidebar = (w: number): void => {
+  const resizeSidebar = useCallback((w: number): void => {
     setSidebarWidth(w)
     try {
       localStorage.setItem('layout.sidebarWidth', String(w))
     } catch {
       /* ignore */
     }
-  }
+  }, [])
   // "New session in <folder>": the welcome screen is re-mounted with that folder chosen.
   const [welcome, setWelcome] = useState<{ key: number; folder?: string }>({ key: 0 })
   const [listVersion, setListVersion] = useState(0)
@@ -134,7 +140,7 @@ function Shell({ api, host }: { api: AgyApi; host: HostState }): React.JSX.Eleme
   // Mode/model option lists come from the host-managed Runtime Catalog (never stale localStorage).
   const catalogOptions = asNewSessionDefaults(host.catalog?.configOptions) ?? []
   // The newest slash-command list any open session received, kept for the welcome screen.
-  const liveCommands = Object.values(s.views).find((v) => v.commands.length)?.commands
+  const liveCommands = s.liveCommands
   const { updateSettings: saveSettings, settings: hostSettings } = host
   useEffect(() => {
     if (!liveCommands) return
@@ -170,12 +176,24 @@ function Shell({ api, host }: { api: AgyApi; host: HostState }): React.JSX.Eleme
     !!view && (view.worktreeGone === true || activeRow?.worktree === 'removed')
   const dock = useDevDock(api, view && !inSettings && !worktreeCleaned ? view.sessionId : undefined)
   const { open: openTab, close: closeTab, active: tool } = dock
-  const preview = tool?.target
+  const fileTabs = useMemo(
+    () => dock.layout.tabs.filter((tab) => tab.kind === 'file' && tab.target),
+    [dock.layout.tabs]
+  )
+  const [keptFileKey, setKeptFileKey] = useState<string | null>(null)
+  const keptFileTab =
+    tool?.kind === 'file' && tool.target ? tool : fileTabs.find((tab) => tab.key === keptFileKey)
+  const [diffMounted, setDiffMounted] = useState<ReadonlySet<string>>(() => new Set())
+  const markDiffMounted = useCallback((sid: string) => {
+    setDiffMounted((prev) => (prev.has(sid) ? prev : new Set(prev).add(sid)))
+  }, [])
   const openPreview = useCallback(
     (target: FileTarget, trigger: HTMLElement) => {
+      const key = 'file:' + target.path.toLowerCase()
+      setKeptFileKey(key)
       openTab({
         kind: 'file',
-        key: 'file:' + target.path.toLowerCase(),
+        key,
         target,
         trigger,
         title: folderName(target.path)
@@ -183,27 +201,30 @@ function Shell({ api, host }: { api: AgyApi; host: HostState }): React.JSX.Eleme
     },
     [openTab]
   )
-  const closePreview = (): void => {
+  const closePreview = useCallback((): void => {
     if (!tool?.target || !closeDraft(dock.id, tool.target.path, lang === 'zh')) return
+    setKeptFileKey((prev) => (prev === tool.key ? null : prev))
     closeTab(tool.key)
     dock.patch({ hidden: true })
     requestAnimationFrame(() => tool.trigger?.focus({ preventScroll: true }))
-  }
-  const showFiles = (): void => {
+  }, [tool, dock, closeTab, lang])
+  const showFiles = useCallback((): void => {
     dock.patch({ hidden: true })
     if (!railShown) toggleRail()
-  }
+  }, [dock, railShown, toggleRail])
   const [diff, setDiff] = useState<{ focusPath?: string; seq: number }>({ seq: 0 })
   const { summary, refresh: refreshChanges } = useGitChanges(api, view, {
     paneOpen: tool?.kind === 'diff'
   })
   const pr = usePr(api, view)
+  const viewSessionId = view?.sessionId
   const openDiff = useCallback(
     (focusPath?: string): void => {
+      if (viewSessionId) markDiffMounted(viewSessionId)
       openTab({ key: 'diff', kind: 'diff' })
       setDiff((d) => ({ focusPath, seq: d.seq + 1 }))
     },
-    [openTab]
+    [viewSessionId, markDiffMounted, openTab]
   )
   const openActivity = useCallback(
     (itemId?: string): void => {
@@ -212,6 +233,19 @@ function Shell({ api, host }: { api: AgyApi; host: HostState }): React.JSX.Eleme
     [openTab]
   )
   const activitySnapshot = useActivitySnapshot(api, view?.sessionId ?? '', view?.running)
+  const activitySnapshotRef = useRef(activitySnapshot)
+  useEffect(() => {
+    activitySnapshotRef.current = activitySnapshot
+  })
+  const onChatOpenActivity = useCallback(
+    (tItem: Parameters<typeof resolveActivityItemId>[1]) =>
+      openActivity(resolveActivityItemId(activitySnapshotRef.current, tItem)),
+    [openActivity]
+  )
+  const onOpenActivityItem = useCallback(
+    (item: { id: string }) => openActivity(item.id),
+    [openActivity]
+  )
   const runningSubagents = useMemo(
     () =>
       activitySnapshot.running.filter(
@@ -228,13 +262,41 @@ function Shell({ api, host }: { api: AgyApi; host: HostState }): React.JSX.Eleme
     return () => window.removeEventListener('agy:open-diff', onOpen)
   }, [openDiff])
   const closeDiff = useCallback((): void => closeTab('diff'), [closeTab])
-  const runningIds = Object.values(s.views)
-    .filter((v) => v.running)
-    .map((v) => v.sessionId)
-    .sort()
-    .join(',')
+  const runningIds = s.runningIds
+  const diffKeepAlive =
+    !!view &&
+    (diffMounted.has(view.sessionId) || dock.layout.tabs.some((tab) => tab.kind === 'diff'))
+  const hasKeepAlive = diffKeepAlive || !!keptFileTab
 
-  const { open, activeId, setActive } = s
+  const { open, activeId, setActive, clearActive, selectSession, restart } = s
+  const onRestart = useCallback((): void => void restart(), [restart])
+  const onActivateSidebar = useCallback(
+    (id: string): void => {
+      setPage('chat')
+      setActive(id)
+    },
+    [setActive]
+  )
+  const onSelectSidebar = useCallback(
+    (x: SessionSummary): void => {
+      setPage('chat')
+      selectSession(x)
+    },
+    [selectSession]
+  )
+  const onNewSidebar = useCallback(
+    (folder?: string): void => {
+      setPage('chat')
+      clearActive()
+      if (folder) setWelcome((w) => ({ key: w.key + 1, folder }))
+    },
+    [clearActive]
+  )
+  const onOpenSettings = useCallback((): void => setPage('settings'), [])
+  const onDiffSettings = useCallback(
+    (d: AppSettings['diff']): void => void saveSettings({ diff: d }),
+    [saveSettings]
+  )
   const openPluginSettings = useCallback((): void => {
     setSection('plugins')
     setPage('settings')
@@ -273,6 +335,10 @@ function Shell({ api, host }: { api: AgyApi; host: HostState }): React.JSX.Eleme
         e.preventDefault()
         if (tool?.kind === 'diff') closeDiff()
         else openDiff()
+      } else if (!e.shiftKey && k === 'n') {
+        e.preventDefault()
+        setPage('chat')
+        clearActive()
       } else if (!e.shiftKey && k === 'b') {
         e.preventDefault()
         setSidebarOpen(!sidebarOpen)
@@ -289,6 +355,7 @@ function Shell({ api, host }: { api: AgyApi; host: HostState }): React.JSX.Eleme
     open,
     activeId,
     setActive,
+    clearActive,
     sidebarOpen,
     setSidebarOpen,
     inSettings,
@@ -410,39 +477,28 @@ function Shell({ api, host }: { api: AgyApi; host: HostState }): React.JSX.Eleme
               running={!inSettings && view?.running}
             />
             <div className="workspace">
-              {sidebarOpen && (
-                <Sidebar
-                  apps={dock.apps}
-                  onApp={dock.openApp}
-                  api={api}
-                  activeId={s.activeId}
-                  openIds={s.open}
-                  canLoadSession={host.agent.info?.canLoadSession}
-                  views={s.views}
-                  onOpen={s.openSession}
-                  onList={setRows}
-                  onActivate={(id) => {
-                    setPage('chat')
-                    s.setActive(id)
-                  }}
-                  onSelect={(x) => {
-                    setPage('chat')
-                    s.selectSession(x)
-                  }}
-                  onNew={(folder) => {
-                    setPage('chat')
-                    s.clearActive()
-                    if (folder) setWelcome((w) => ({ key: w.key + 1, folder }))
-                  }}
-                  width={sidebarWidth}
-                  onResize={resizeSidebar}
-                  onSettings={() => setPage('settings')}
-                  settingsOpen={inSettings}
-                  // also re-read when any turn starts/ends: agy lists a session only after its first message
-                  // and after a login: what agy said while logged out was an auth error
-                  refreshKey={`${listVersion}:${runningIds}:${host.agent.loggedOut}:${host.login}`}
-                />
-              )}
+              <Sidebar
+                hidden={!sidebarOpen}
+                apps={dock.apps}
+                onApp={dock.openApp}
+                api={api}
+                activeId={s.activeId}
+                openIds={s.open}
+                canLoadSession={host.agent.info?.canLoadSession}
+                sessionStatuses={s.sessionStatuses}
+                onOpen={s.openSession}
+                onList={setRows}
+                onActivate={onActivateSidebar}
+                onSelect={onSelectSidebar}
+                onNew={onNewSidebar}
+                width={sidebarWidth}
+                onResize={resizeSidebar}
+                onSettings={onOpenSettings}
+                settingsOpen={inSettings}
+                // also re-read when any turn starts/ends: agy lists a session only after its first message
+                // and after a login: what agy said while logged out was an auth error
+                refreshKey={`${listVersion}:${runningIds}:${host.agent.loggedOut}:${host.login}`}
+              />
               <main className="main" ref={mainRef} tabIndex={-1}>
                 {(host.agent.loggedOut || host.upgrade || host.versionNotice) && (
                   <div className="banner-stack">
@@ -556,14 +612,12 @@ function Shell({ api, host }: { api: AgyApi; host: HostState }): React.JSX.Eleme
                       <Chat
                         view={view}
                         api={api}
-                        onRestart={() => void s.restart()}
+                        onRestart={onRestart}
                         restarting={s.restarting}
                         worktreeCleaned={worktreeCleaned}
                         runningSubagents={runningSubagents}
-                        onOpenActivity={(tool) =>
-                          openActivity(resolveActivityItemId(activitySnapshot, tool))
-                        }
-                        onOpenActivityItem={(item) => openActivity(item.id)}
+                        onOpenActivity={onChatOpenActivity}
+                        onOpenActivityItem={onOpenActivityItem}
                       />
                     </FilePreviewContext.Provider>
                     <div className="dock">
@@ -618,18 +672,20 @@ function Shell({ api, host }: { api: AgyApi; host: HostState }): React.JSX.Eleme
                 )}
               </main>
               <FilePreviewContext.Provider value={openPreview}>
-                {view && tool && (
+                {view && (tool || hasKeepAlive) && (
                   <WorkspaceTools
                     key={view.sessionId}
+                    hidden={inSettings || !tool}
                     dock={dock}
                     view={view}
                     catalogOptions={catalogOptions}
                     onDiff={openDiff}
                     onActivate={s.setActive}
                   >
-                    {tool.kind === 'diff' && (
+                    {diffKeepAlive && (
                       <DiffPane
                         key={view.sessionId}
+                        hidden={inSettings || tool?.kind !== 'diff'}
                         api={api}
                         view={view}
                         summary={summary}
@@ -638,17 +694,18 @@ function Shell({ api, host }: { api: AgyApi; host: HostState }): React.JSX.Eleme
                         onClose={closeDiff}
                         onCompareChanged={refreshChanges}
                         settings={host.settings.diff}
-                        onSettings={(d) => void host.updateSettings({ diff: d })}
+                        onSettings={onDiffSettings}
                         pr={pr}
                         branchPrefix={host.settings.git.branchPrefix}
                       />
                     )}
-                    {preview && (
+                    {keptFileTab?.target && (
                       <FilePreviewPane
-                        key={tool.key}
+                        key={keptFileTab.key}
+                        hidden={inSettings || tool?.key !== keptFileTab.key}
                         api={api}
                         sessionId={dock.id}
-                        target={preview}
+                        target={keptFileTab.target}
                         narrow={narrow}
                         onClose={closePreview}
                         onFiles={showFiles}
@@ -676,7 +733,9 @@ function Shell({ api, host }: { api: AgyApi; host: HostState }): React.JSX.Eleme
                 version={changelogModal.version}
                 trigger={changelogModal.trigger}
                 fallbackFocus={() =>
-                  document.querySelector<HTMLElement>('.sidebar-settings') ?? mainRef.current
+                  document.querySelector<HTMLElement>(
+                    'nav.sidebar:not([hidden]) .sidebar-settings'
+                  ) ?? mainRef.current
                 }
                 onClose={() => setChangelogModal(null)}
               />

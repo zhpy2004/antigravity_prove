@@ -1,4 +1,9 @@
 import { useCallback, useEffect, useReducer, useRef } from 'react'
+import {
+  coalesceManagerEvents,
+  isImmediateManagerEvent,
+  type StampedManagerEvent
+} from '../../shared/event-batch'
 import type { AgyApi } from '../../shared/ipc-contract'
 import { applyHostEvent, applyUpdate, emptyView } from '../../shared/transcript'
 import type {
@@ -6,12 +11,18 @@ import type {
   QueuedPrompt,
   SessionInit,
   SessionSummary,
-  SessionView
+  SessionView,
+  SlashCommand
 } from '../../shared/types'
+
+export type SessionStatus = 'running' | 'loading'
 
 interface State {
   views: Record<string, SessionView>
   queues: Record<string, QueuedPrompt[]>
+  sessionStatuses: Record<string, SessionStatus>
+  runningIds: string
+  liveCommands: SlashCommand[] | undefined
   activeId: string | null
   open: string[] // opened sessions, in tab order
   restarting: boolean
@@ -19,6 +30,7 @@ interface State {
 
 type Action =
   | { type: 'event'; e: ManagerEvent; now?: number }
+  | { type: 'events'; batch: StampedManagerEvent[] }
   | { type: 'open'; init: SessionInit; cwd?: string; keepActive?: boolean }
   | { type: 'active'; id: string }
   | { type: 'deactivate' } // back to the welcome screen
@@ -27,31 +39,78 @@ type Action =
   | { type: 'loadFailed'; id: string; message: string; worktreeGone?: boolean }
   | { type: 'restarting'; value: boolean }
 
+function statusOf(v: SessionView | undefined): SessionStatus | undefined {
+  if (!v) return undefined
+  return v.running ? 'running' : v.loading ? 'loading' : undefined
+}
+
+function withViewMeta(
+  s: State,
+  views: Record<string, SessionView>,
+  id: string,
+  prev: SessionView | undefined,
+  next: SessionView
+): Pick<State, 'views' | 'sessionStatuses' | 'runningIds' | 'liveCommands'> {
+  let sessionStatuses = s.sessionStatuses
+  const prevStatus = statusOf(prev)
+  const nextStatus = statusOf(next)
+  if (prevStatus !== nextStatus) {
+    sessionStatuses = { ...s.sessionStatuses }
+    if (nextStatus) sessionStatuses[id] = nextStatus
+    else delete sessionStatuses[id]
+  }
+  let runningIds = s.runningIds
+  if (!!prev?.running !== !!next.running) {
+    runningIds = Object.values(views)
+      .filter((v) => v.running)
+      .map((v) => v.sessionId)
+      .sort()
+      .join(',')
+  }
+  let liveCommands = s.liveCommands
+  if (next.commands.length && next.commands !== prev?.commands) {
+    liveCommands = next.commands
+  }
+  return { views, sessionStatuses, runningIds, liveCommands }
+}
+
+function applyOneEvent(s: State, e: ManagerEvent, now?: number): State {
+  if (e.type === 'queue') return { ...s, queues: { ...s.queues, [e.sessionId]: e.items } }
+  const prev = s.views[e.sessionId]
+  const view = prev ?? emptyView(e.sessionId)
+  const next =
+    e.type === 'update' ? applyUpdate(view, e.update, now) : applyHostEvent(view, e.event)
+  if (next === view) return s
+  const views = { ...s.views, [e.sessionId]: next }
+  return { ...s, ...withViewMeta(s, views, e.sessionId, prev, next) }
+}
+
 function reducer(s: State, a: Action): State {
   switch (a.type) {
-    case 'event': {
-      const { e } = a
-      if (e.type === 'queue') return { ...s, queues: { ...s.queues, [e.sessionId]: e.items } }
-      const view = s.views[e.sessionId] ?? emptyView(e.sessionId)
-      const next =
-        e.type === 'update' ? applyUpdate(view, e.update, a.now) : applyHostEvent(view, e.event)
-      return next === view ? s : { ...s, views: { ...s.views, [e.sessionId]: next } }
+    case 'event':
+      return applyOneEvent(s, a.e, a.now)
+    case 'events': {
+      let next = s
+      for (const item of a.batch) next = applyOneEvent(next, item.e, item.now)
+      return next
     }
     case 'open': {
       const { init, cwd, keepActive } = a
-      const prev = s.views[init.sessionId] ?? emptyView(init.sessionId)
+      const prev = s.views[init.sessionId]
+      const base = prev ?? emptyView(init.sessionId)
       // Keep anything already replayed during session/load; the freshest config wins.
       const view: SessionView = {
-        ...prev,
-        configOptions: init.configOptions.length ? init.configOptions : prev.configOptions,
-        tierName: init.tierName ?? prev.tierName,
-        cwd: cwd ?? prev.cwd,
+        ...base,
+        configOptions: init.configOptions.length ? init.configOptions : base.configOptions,
+        tierName: init.tierName ?? base.tierName,
+        cwd: cwd ?? base.cwd,
         exited: false,
         loading: false
       }
       const open = s.open.includes(init.sessionId) ? s.open : [...s.open, init.sessionId]
       const activeId = keepActive && s.activeId ? s.activeId : init.sessionId
-      return { ...s, views: { ...s.views, [init.sessionId]: view }, open, activeId }
+      const views = { ...s.views, [init.sessionId]: view }
+      return { ...s, ...withViewMeta(s, views, init.sessionId, prev, view), open, activeId }
     }
     case 'active':
       return s.views[a.id] ? { ...s, activeId: a.id } : s
@@ -65,7 +124,8 @@ function reducer(s: State, a: Action): State {
         tierName: prev.tierName,
         configOptions: prev.configOptions
       })
-      return { ...s, views: { ...s.views, [a.id]: fresh } }
+      const views = { ...s.views, [a.id]: fresh }
+      return { ...s, ...withViewMeta(s, views, a.id, prev, fresh) }
     }
     case 'restarting':
       return { ...s, restarting: a.value }
@@ -76,22 +136,24 @@ function reducer(s: State, a: Action): State {
         ? { ...prev, loading: true }
         : emptyView(a.id, { cwd: a.cwd, title: a.title, loading: true, source: a.source })
       const open = s.open.includes(a.id) ? s.open : [...s.open, a.id]
-      return { ...s, views: { ...s.views, [a.id]: view }, open, activeId: a.id }
+      const views = { ...s.views, [a.id]: view }
+      return { ...s, ...withViewMeta(s, views, a.id, prev, view), open, activeId: a.id }
     }
     case 'loadFailed': {
       const prev = s.views[a.id]
       if (!prev) return s
       // A cleaned-up worktree is not an error: the chat shows a read-only empty state instead.
-      if (a.worktreeGone)
-        return {
-          ...s,
-          views: { ...s.views, [a.id]: { ...prev, loading: false, worktreeGone: true } }
-        }
+      if (a.worktreeGone) {
+        const gone = { ...prev, loading: false, worktreeGone: true }
+        const views = { ...s.views, [a.id]: gone }
+        return { ...s, ...withViewMeta(s, views, a.id, prev, gone) }
+      }
       const failed = applyHostEvent(
         { ...prev, loading: false },
         { kind: 'turn_error', message: a.message }
       )
-      return { ...s, views: { ...s.views, [a.id]: failed } }
+      const views = { ...s.views, [a.id]: failed }
+      return { ...s, ...withViewMeta(s, views, a.id, prev, failed) }
     }
   }
 }
@@ -99,6 +161,9 @@ function reducer(s: State, a: Action): State {
 export function useSessions(api: AgyApi): {
   views: Record<string, SessionView>
   queues: Record<string, QueuedPrompt[]>
+  sessionStatuses: Record<string, SessionStatus>
+  runningIds: string
+  liveCommands: SlashCommand[] | undefined
   activeId: string | null
   open: string[]
   restarting: boolean
@@ -111,6 +176,9 @@ export function useSessions(api: AgyApi): {
   const [state, dispatch] = useReducer(reducer, {
     views: {},
     queues: {},
+    sessionStatuses: {},
+    runningIds: '',
+    liveCommands: undefined,
     activeId: null,
     open: [],
     restarting: false
@@ -120,25 +188,94 @@ export function useSessions(api: AgyApi): {
     latest.current = state
   })
   const inFlight = useRef<Promise<void> | null>(null)
-  useEffect(() => api.onEvent((e) => dispatch({ type: 'event', e, now: Date.now() })), [api])
+  const pendingRef = useRef<StampedManagerEvent[]>([])
+  const rafRef = useRef<number | null>(null)
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const disposedRef = useRef(false)
+
+  const cancelFrame = useCallback((): void => {
+    if (rafRef.current !== null) {
+      window.cancelAnimationFrame(rafRef.current)
+      rafRef.current = null
+    }
+    if (timerRef.current !== null) {
+      clearTimeout(timerRef.current)
+      timerRef.current = null
+    }
+  }, [])
+
+  const flushPending = useCallback((): void => {
+    cancelFrame()
+    if (disposedRef.current || pendingRef.current.length === 0) return
+    const raw = pendingRef.current
+    pendingRef.current = []
+    const batch = coalesceManagerEvents(raw)
+    if (batch.length > 0) dispatch({ type: 'events', batch })
+  }, [cancelFrame])
+
+  const scheduleFlush = useCallback((): void => {
+    if (rafRef.current !== null || timerRef.current !== null) return
+    if (typeof window.requestAnimationFrame === 'function') {
+      rafRef.current = window.requestAnimationFrame(() => {
+        rafRef.current = null
+        flushPending()
+      })
+    } else {
+      timerRef.current = setTimeout(() => {
+        timerRef.current = null
+        flushPending()
+      }, 16)
+    }
+  }, [flushPending])
+
+  useEffect(() => {
+    disposedRef.current = false
+    const off = api.onEvent((e) => {
+      pendingRef.current.push({ e, now: Date.now() })
+      if (isImmediateManagerEvent(e)) flushPending()
+      else scheduleFlush()
+    })
+    return () => {
+      disposedRef.current = true
+      cancelFrame()
+      pendingRef.current = []
+      off()
+    }
+  }, [api, flushPending, scheduleFlush, cancelFrame])
+
   useEffect(
     () =>
       api.onHost((e) => {
-        if (e.type === 'work-open')
+        if (e.type === 'work-open') {
+          flushPending()
           dispatch({ type: 'open', cwd: e.cwd, init: e.init, keepActive: true })
+        }
       }),
-    [api]
+    [api, flushPending]
   )
-  const setActive = useCallback((id: string) => dispatch({ type: 'active', id }), [])
-  const clearActive = useCallback(() => dispatch({ type: 'deactivate' }), [])
+  const setActive = useCallback(
+    (id: string) => {
+      flushPending()
+      dispatch({ type: 'active', id })
+    },
+    [flushPending]
+  )
+  const clearActive = useCallback(() => {
+    flushPending()
+    dispatch({ type: 'deactivate' })
+  }, [flushPending])
   const openSession = useCallback(
-    (init: SessionInit, cwd?: string) => dispatch({ type: 'open', init, cwd }),
-    []
+    (init: SessionInit, cwd?: string) => {
+      flushPending()
+      dispatch({ type: 'open', init, cwd })
+    },
+    [flushPending]
   )
   /** Restart agy once, then re-load every open session (the new agent process knows none of them). */
   const restart = useCallback((): Promise<void> => {
     if (inFlight.current) return inFlight.current
     const run = async (): Promise<void> => {
+      flushPending()
       dispatch({ type: 'restarting', value: true })
       try {
         try {
@@ -155,11 +292,14 @@ export function useSessions(api: AgyApi): {
         const { open, views } = latest.current
         for (const id of open) {
           const cwd = views[id]?.cwd ?? ''
+          flushPending()
           dispatch({ type: 'reset', id })
           try {
             const init = await api.loadSession(id, cwd)
+            flushPending()
             dispatch({ type: 'open', init, cwd, keepActive: true })
           } catch (e) {
+            flushPending()
             const message = e instanceof Error ? e.message : String(e)
             dispatch({
               type: 'event',
@@ -174,11 +314,12 @@ export function useSessions(api: AgyApi): {
     }
     inFlight.current = run()
     return inFlight.current
-  }, [api])
+  }, [api, flushPending])
   /** Open a listed session: switch to it if already open, else show it at once and load it. */
   const selectSession = useCallback(
     (summary: SessionSummary): void => {
       const id = summary.sessionId
+      flushPending()
       if (latest.current.open.includes(id)) {
         dispatch({ type: 'active', id })
         return
@@ -186,17 +327,22 @@ export function useSessions(api: AgyApi): {
       const cwd = summary.cwd ?? ''
       dispatch({ type: 'loading', id, cwd, title: summary.title, source: summary.source })
       api.loadSession(id, cwd).then(
-        (init) => dispatch({ type: 'open', init, cwd }),
-        (e: unknown) =>
+        (init) => {
+          flushPending()
+          dispatch({ type: 'open', init, cwd })
+        },
+        (e: unknown) => {
+          flushPending()
           dispatch({
             type: 'loadFailed',
             id,
             message: e instanceof Error ? e.message : String(e),
             worktreeGone: summary.worktree === 'removed'
           })
+        }
       )
     },
-    [api]
+    [api, flushPending]
   )
   return { ...state, setActive, clearActive, openSession, restart, selectSession }
 }
