@@ -35,7 +35,7 @@ const TTL: Record<AgyCliCommand, number> = {
 }
 const CHANGELOG_TTL = 600_000
 /** agy prints this (then a login URL, then waits 60 s) when it has no credential. */
-const LOGIN_PROMPT = /Authentication required/i
+const LOGIN_PROMPT = /^[ \t]*Authentication required(?:\.|[ \t]+Please visit|:|$)/im
 
 interface RawRun {
   out: string
@@ -52,6 +52,7 @@ export class AgyCli {
   private readonly inflight = new Map<AgyCliCommand, Promise<AgyCliResult>>()
   private readonly pendingForce = new Map<AgyCliCommand, Promise<AgyCliResult>>()
   private changelogCache: { text: string; at: number } | null = null
+  private changelogInflight: Promise<string> | null = null
   private generation = 0
   private active = 0
   private readonly waiting: (() => void)[] = []
@@ -128,17 +129,26 @@ export class AgyCli {
     this.inflight.clear()
     this.pendingForce.clear()
     this.changelogCache = null
+    this.changelogInflight = null
   }
 
-  async changelog(): Promise<string> {
+  changelog(): Promise<string> {
     const c = this.changelogCache
-    if (c && this.now() - c.at < CHANGELOG_TTL) return c.text
+    if (c && this.now() - c.at < CHANGELOG_TTL) return Promise.resolve(c.text)
+    if (this.changelogInflight) return this.changelogInflight
     const gen = this.generation
-    const raw = await this.slot(() => this.exec(['changelog']))
-    if (gen === this.generation && raw.code === 0) {
-      this.changelogCache = { text: raw.out, at: this.now() }
-    }
-    return raw.out
+    const p = this.slot(() => this.exec(['changelog'], this.o.cwd, { detectLogin: false }))
+      .then((raw) => {
+        if (gen === this.generation && raw.code === 0) {
+          this.changelogCache = { text: raw.out, at: this.now() }
+        }
+        return raw.out
+      })
+      .finally(() => {
+        if (this.changelogInflight === p) this.changelogInflight = null
+      })
+    this.changelogInflight = p
+    return p
   }
 
   /** Starts fn now when a slot is free (synchronously), else when one frees up. */
@@ -164,7 +174,11 @@ export class AgyCli {
     return [...list.data.map((s) => s.name), ...(await workspaceConfigNames(cwd))]
   }
 
-  private exec(args: string[], cwd = this.o.cwd): Promise<RawRun> {
+  private exec(
+    args: string[],
+    cwd = this.o.cwd,
+    { detectLogin = true }: { detectLogin?: boolean } = {}
+  ): Promise<RawRun> {
     return new Promise((resolve) => {
       let out = ''
       let done = false
@@ -181,7 +195,7 @@ export class AgyCli {
       }, TIMEOUT_MS)
       child.stdout?.on('data', (d) => {
         out += d.toString()
-        if (LOGIN_PROMPT.test(out)) {
+        if (detectLogin && LOGIN_PROMPT.test(out)) {
           // Not logged in: agy would wait for a login. Never hand its URL on as data.
           finish({ out: '', code: null, loggedOut: true })
           child.kill()
@@ -191,7 +205,7 @@ export class AgyCli {
       let err = ''
       child.stderr?.on('data', (d) => {
         err += d.toString()
-        if (LOGIN_PROMPT.test(err)) {
+        if (detectLogin && LOGIN_PROMPT.test(err)) {
           finish({ out: '', code: null, loggedOut: true })
           child.kill()
         }
