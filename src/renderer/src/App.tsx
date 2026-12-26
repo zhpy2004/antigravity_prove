@@ -659,6 +659,8 @@ function Shell({ api, host }: { api: AgyApi; host: HostState }): React.JSX.Eleme
           rows={rows}
           select={s.selectSession}
           onOpen={s.openSession}
+          canForkNative={host.agent.info?.canForkSession === true}
+          inRepo={summary?.repo.kind === 'repo'}
           onCreated={(row) =>
             setRows((prev) => {
               const next = prev.some((r) => r.sessionId === row.sessionId) ? prev : [row, ...prev]

@@ -387,18 +387,27 @@ export async function createPrototype(base: AgyApi, options: ConfigOption[]): Pr
           const text = (e.update.content as { text?: string })?.text
           if (text) current.assistant += text
         }
-        if (turns.length >= turn) break
+        if (turn !== null && turns.length >= turn) break
       }
-      if (!turns[turn - 1]?.assistant) throw Error('FORK_TURN')
+      const targetTurn = turn ?? turns.length
+      if (!turns[targetTurn - 1]?.assistant) throw Error('FORK_TURN')
       const cwd = source.row.cwd ?? root
       const child = makeSession(title, cwd)
       const id = child.row.sessionId
-      child.row.fork = { parent, turn }
+      child.row.fork = { parent, turn: targetTurn }
       opened.add(id)
-      host(id, { kind: 'fork_history', fork: child.row.fork, title, turns: turns.slice(0, turn) })
+      host(id, {
+        kind: 'fork_history',
+        fork: child.row.fork,
+        title,
+        turns: turns.slice(0, targetTurn)
+      })
       basics(id)
       broadcast({ type: 'sessions' })
       return { init: initial(id), cwd }
+    },
+    async setAdditionalDirectories() {
+      return 'reloaded'
     },
     async loadSession(id, cwd) {
       opened.add(id)

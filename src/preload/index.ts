@@ -13,6 +13,7 @@ const api: AgyApi = {
   forkSession: call('forkSession'),
   loadSession: call('loadSession'),
   resumeSession: call('resumeSession'),
+  setAdditionalDirectories: call('setAdditionalDirectories'),
   sessionSnapshot: call('sessionSnapshot'),
   closeSession: call('closeSession'),
   loadedIds: call('loadedIds'),

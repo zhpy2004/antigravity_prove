@@ -80,11 +80,27 @@ export class WorktreeService {
 
   constructor(private readonly d: WorktreeServiceDeps) {}
 
-  /** Ordinary sessions share project files. An app-managed worktree gets its own checkout. */
-  async forkFolder(sessionId: string, cwd: string, title: string): Promise<string> {
+  /** Ordinary sessions share project files unless `createNew` requests a worktree. */
+  async forkFolder(
+    sessionId: string,
+    cwd: string,
+    title: string,
+    createNew = false
+  ): Promise<string> {
     this.assertNotRemoving(sessionId, cwd)
     const parent = this.d.store.byCwd(cwd, { includeRemoved: true })
-    if (!parent) return cwd
+    if (!parent) {
+      if (!createNew) return cwd
+      const repo = await repoState(cwd)
+      if (repo.kind !== 'repo' || !repo.branch) throw Error('FORK_WORKTREE')
+      this.assertNotRemoving(sessionId, cwd)
+      const child = await this.createWorktree({
+        folder: repo.root,
+        sourceBranch: repo.branch,
+        firstMessage: title
+      })
+      return child.cwd
+    }
     if (parent.status !== 'ready') throw Error('FORK_WORKTREE')
     const repo = await repoState(cwd)
     if (repo.kind !== 'repo' || !repo.branch) throw Error('FORK_WORKTREE')

@@ -85,6 +85,7 @@ export function SessionRail({
       />
       <SessionCard
         view={view}
+        api={api}
         summary={summary}
         row={row}
         open={cardStates.session}

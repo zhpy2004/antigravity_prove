@@ -28,6 +28,7 @@ import type { UsageEntry } from '../shared/usage-summary'
 import type { PluginToolDef } from '../shared/plugin-api'
 import type { PluginSessionPort } from './plugins/feature-service'
 import { restoreTurnDurations } from './brain-activity'
+import { normalizeAdditionalDirectories, validateWorkspaceDirectory } from './workspace-scope-store'
 import type {
   AcpSessionUpdate,
   AcpToolCall,
@@ -102,7 +103,12 @@ export interface SessionManagerDeps {
   /** Home directory containing `~/.gemini/{antigravity-cli,antigravity}/brain` for read-only duration restore. */
   home?: string
   forks?: SessionForks
-  forkFolder?: (parent: string, cwd: string, name: string) => Promise<string>
+  forkFolder?: (parent: string, cwd: string, name: string, worktree?: boolean) => Promise<string>
+  workspaceScope?: {
+    get(sessionId: string): string[]
+    set(sessionId: string, dirs: readonly string[]): string[]
+    removeSession(sessionId: string): boolean
+  }
   acp: AcpClient
   bridge: HostBridgeServer
   queue: PromptQueue
@@ -190,6 +196,7 @@ interface SessionState {
   history: ForkHistory
   sessionId: string
   cwd: string
+  additionalDirectories: string[]
   hostKey: string
   running: boolean
   allow: Set<string>
@@ -375,7 +382,12 @@ export class SessionManager extends EventEmitter {
     })
   }
 
-  async forkSession(parent: string, turn: number, name: string): Promise<ForkResult> {
+  async forkSession(
+    parent: string,
+    turn: number | null,
+    name: string,
+    opts: { mode?: 'auto' | 'excerpt'; worktree?: boolean } = {}
+  ): Promise<ForkResult> {
     const store = this.deps.forks
     const source = this.sessions.get(parent)
     if (
@@ -389,46 +401,144 @@ export class SessionManager extends EventEmitter {
     )
       throw Error('FORK_SESSION')
     const title = branchName(name)
-    const turns = source.history.snapshot(turn)
+    const useNative =
+      this.deps.acp.canForkSession === true &&
+      opts.mode !== 'excerpt' &&
+      (turn === null || source.history.isTipTurn(turn))
+    if (useNative) {
+      if (source.running || source.pendingPerms.size > 0 || source.pendingAsks.size > 0)
+        throw Error('FORK_TURN')
+      const displayTurns = source.history.completedSnapshot()
+      const forkTurn = turn ?? displayTurns.length
+      const cwd = this.deps.forkFolder
+        ? await this.deps.forkFolder(parent, source.cwd, title, opts.worktree)
+        : source.cwd
+      if (this.sessions.get(parent) !== source || this.agentGone || this.disposed)
+        throw Error('FORK_SESSION')
+      const inheritedDirs = normalizeAdditionalDirectories(cwd, source.additionalDirectories)
+      const { hostKey, spec, systemPrompt } = this.prepareHost(source.features)
+      try {
+        const ids = this.deps.mcp?.selected(parent) ?? []
+        const issues = new Map<string, string>()
+        const start = (extra: McpServerSpec[]): Promise<SessionInit> => {
+          const servers = [spec, ...extra.map((x) => this.deps.bindMcp?.(hostKey, cwd, x) ?? x)]
+          return inheritedDirs.length
+            ? this.deps.acp.forkSession(parent, cwd, servers, systemPrompt, inheritedDirs)
+            : this.deps.acp.forkSession(parent, cwd, servers, systemPrompt)
+        }
+        const init = await (this.deps.mcp?.mount(ids, start, {
+          cwd,
+          skip: (id, code) => issues.set(id, code)
+        }) ?? start([]))
+        if (this.disposed || this.agentGone) throw Error('Agent unavailable')
+        if (this.sessions.has(init.sessionId)) throw Error('FORK_EXISTS')
+        const row: ForkRecord = {
+          sessionId: init.sessionId,
+          title,
+          cwd,
+          updatedAt: new Date().toISOString(),
+          fork: { parent, turn: forkTurn, mode: 'native' },
+          turns: []
+        }
+        store.save(row)
+        if (inheritedDirs.length) {
+          this.deps.workspaceScope?.set(init.sessionId, inheritedDirs)
+        }
+        this.track(init.sessionId, cwd, hostKey, undefined, source.features, false, inheritedDirs)
+        this.state(init.sessionId).history = new ForkHistory(displayTurns, false)
+        this.emitHost(init.sessionId, {
+          kind: 'fork_history',
+          fork: row.fork,
+          title: row.title,
+          turns: displayTurns
+        })
+        if (inheritedDirs.length) {
+          this.emitHost(init.sessionId, {
+            kind: 'workspace_scope',
+            additionalDirectories: inheritedDirs
+          })
+        }
+        this.recordMount(init.sessionId, ids, issues)
+        this.rememberFeatures(init.sessionId, source.features)
+        const configOptions = withFullAccess(init.configOptions, false)
+        this.state(init.sessionId).config = configOptions
+        this.noteTier(init)
+        this.noteCatalog({ configOptions, ...(init.tier ? { tier: init.tier } : {}) })
+        try {
+          this.deps.catalog?.recordOwn(init.sessionId)
+        } catch {
+          /* only affects whether it is listed after a restart */
+        }
+        return {
+          init: {
+            ...init,
+            configOptions,
+            ...(inheritedDirs.length ? { additionalDirectories: inheritedDirs } : {})
+          },
+          cwd,
+          mode: 'native'
+        }
+      } catch (e) {
+        this.deps.bridge.unregisterSession(hostKey)
+        throw e
+      }
+    }
+    const targetTurn = turn === null ? source.history.latestCompletedTurn() : turn
+    const turns = source.history.snapshot(targetTurn)
     const cwd = this.deps.forkFolder
-      ? await this.deps.forkFolder(parent, source.cwd, title)
+      ? await this.deps.forkFolder(parent, source.cwd, title, opts.worktree)
       : source.cwd
     if (this.sessions.get(parent) !== source || this.agentGone) throw Error('FORK_SESSION')
-    const init = await this.createSession(cwd, undefined, undefined, {
-      title,
+    const inheritedDirs = normalizeAdditionalDirectories(cwd, source.additionalDirectories)
+    const init = await this.createSession(
       cwd,
-      turns,
-      fork: { parent, turn }
-    })
-    return { init, cwd }
+      undefined,
+      undefined,
+      {
+        title,
+        cwd,
+        turns,
+        fork: { parent, turn: targetTurn }
+      },
+      inheritedDirs
+    )
+    return { init, cwd, mode: 'excerpt' }
   }
 
   /** `initialFeatures`: the welcome page's plugin toggles, used where nothing is stored yet. */
   async newSession(
     cwd: string,
     initialFeatures?: Record<string, boolean>,
-    scheduledMcp?: string[]
+    scheduledMcp?: string[],
+    additionalDirectories?: string[]
   ): Promise<SessionInit> {
-    return this.createSession(cwd, initialFeatures, scheduledMcp)
+    const validatedDirs = additionalDirectories?.length
+      ? normalizeAdditionalDirectories(
+          cwd,
+          additionalDirectories.map((d) => validateWorkspaceDirectory(d))
+        )
+      : []
+    return this.createSession(cwd, initialFeatures, scheduledMcp, undefined, validatedDirs)
   }
 
   private async createSession(
     cwd: string,
     initialFeatures?: Record<string, boolean>,
     scheduledMcp?: string[],
-    fork?: Omit<ForkRecord, 'sessionId' | 'updatedAt'>
+    fork?: Omit<ForkRecord, 'sessionId' | 'updatedAt'>,
+    additionalDirectories: string[] = []
   ): Promise<SessionInit> {
     const features = this.deps.plugins?.resolve(null, initialFeatures) ?? {}
     const { hostKey, spec, systemPrompt } = this.prepareHost(features)
     try {
       const ids = scheduledMcp ?? this.deps.mcp?.selected(null) ?? []
       const issues = new Map<string, string>()
-      const start = (extra: McpServerSpec[]): Promise<SessionInit> =>
-        this.deps.acp.newSession(
-          cwd,
-          [spec, ...extra.map((x) => this.deps.bindMcp?.(hostKey, cwd, x) ?? x)],
-          systemPrompt
-        )
+      const start = (extra: McpServerSpec[]): Promise<SessionInit> => {
+        const servers = [spec, ...extra.map((x) => this.deps.bindMcp?.(hostKey, cwd, x) ?? x)]
+        return additionalDirectories.length
+          ? this.deps.acp.newSession(cwd, servers, systemPrompt, additionalDirectories)
+          : this.deps.acp.newSession(cwd, servers, systemPrompt)
+      }
       const init = await (this.deps.mcp?.mount(ids, start, {
         cwd,
         skip: (id, code) => issues.set(id, code)
@@ -441,8 +551,17 @@ export class SessionManager extends EventEmitter {
         updatedAt: new Date().toISOString()
       }
       if (row) this.deps.forks!.save(row)
-      this.track(init.sessionId, cwd, hostKey, undefined, features)
+      if (additionalDirectories.length) {
+        this.deps.workspaceScope?.set(init.sessionId, additionalDirectories)
+      }
+      this.track(init.sessionId, cwd, hostKey, undefined, features, false, additionalDirectories)
       if (row) this.seedBranch(row)
+      if (additionalDirectories.length) {
+        this.emitHost(init.sessionId, {
+          kind: 'workspace_scope',
+          additionalDirectories
+        })
+      }
       this.recordMount(init.sessionId, ids, issues)
       this.rememberFeatures(init.sessionId, features)
       const configOptions = withFullAccess(init.configOptions, false)
@@ -454,7 +573,11 @@ export class SessionManager extends EventEmitter {
       } catch {
         /* only affects whether it is listed after a restart */
       }
-      return { ...init, configOptions }
+      return {
+        ...init,
+        configOptions,
+        ...(additionalDirectories.length ? { additionalDirectories } : {})
+      }
     } catch (e) {
       this.deps.bridge.unregisterSession(hostKey)
       throw e
@@ -515,11 +638,15 @@ export class SessionManager extends EventEmitter {
     const features = this.deps.plugins?.resolve(sessionId) ?? {}
     const { hostKey, spec, systemPrompt } = this.prepareHost(features)
     const preserveTranscript = mode === 'resume' && isReload && !!prev
+    const additionalDirectories = normalizeAdditionalDirectories(
+      cwd,
+      prev ? prev.additionalDirectories : this.deps.workspaceScope?.get(sessionId)
+    )
     // Track before the call: agy replays history as session/update while load is in flight.
-    this.track(sessionId, cwd, hostKey, prev, features, preserveTranscript)
+    this.track(sessionId, cwd, hostKey, prev, features, preserveTranscript, additionalDirectories)
     let activeMode = mode
     try {
-      if (branch && !preserveTranscript) this.seedBranch(branch)
+      if (branch && !preserveTranscript && branch.fork.mode !== 'native') this.seedBranch(branch)
       const ids = prev?.nextMcp ?? this.deps.mcp?.selected(sessionId) ?? []
       const start = async (extra: McpServerSpec[]): Promise<SessionInit> => {
         const servers = [spec, ...extra.map((x) => this.deps.bindMcp?.(hostKey, cwd, x) ?? x)]
@@ -533,7 +660,8 @@ export class SessionManager extends EventEmitter {
             prev.mounted.length ||
             extra.length ||
             prev.nextMcp ||
-            JSON.stringify(prev.features) !== JSON.stringify(features))
+            JSON.stringify(prev.features) !== JSON.stringify(features) ||
+            JSON.stringify(prev.additionalDirectories) !== JSON.stringify(additionalDirectories))
         ) {
           try {
             await this.deps.acp.closeSession(sessionId)
@@ -555,22 +683,42 @@ export class SessionManager extends EventEmitter {
           const tracked = this.sessions.get(sessionId)
           if (tracked) tracked.history = new ForkHistory()
         }
+        const callResume = (): Promise<SessionInit> =>
+          additionalDirectories.length
+            ? this.deps.acp.resumeSession(
+                sessionId,
+                cwd,
+                servers,
+                systemPrompt,
+                additionalDirectories
+              )
+            : this.deps.acp.resumeSession(sessionId, cwd, servers, systemPrompt)
+        const callLoad = (): Promise<SessionInit> =>
+          additionalDirectories.length
+            ? this.deps.acp.loadSession(
+                sessionId,
+                cwd,
+                servers,
+                systemPrompt,
+                additionalDirectories
+              )
+            : this.deps.acp.loadSession(sessionId, cwd, servers, systemPrompt)
         const reload = (): Promise<SessionInit> => {
           if (activeMode === 'resume' && this.deps.acp.canLoadSession === false) {
-            return this.deps.acp.resumeSession(sessionId, cwd, servers, systemPrompt)
+            return callResume()
           }
           if (activeMode === 'resume') resetForLoad()
           else {
             const tracked = this.sessions.get(sessionId)
             if (tracked) tracked.history = new ForkHistory()
           }
-          if (branch) this.seedBranch(branch)
-          return this.deps.acp.loadSession(sessionId, cwd, servers, systemPrompt)
+          if (branch && branch.fork.mode !== 'native') this.seedBranch(branch)
+          return callLoad()
         }
         let init: SessionInit
         if (activeMode === 'resume') {
           try {
-            init = await this.deps.acp.resumeSession(sessionId, cwd, servers, systemPrompt)
+            init = await callResume()
           } catch (err) {
             if (
               !isReload ||
@@ -582,11 +730,11 @@ export class SessionManager extends EventEmitter {
             }
             resetForLoad()
             this.emitHost(sessionId, { kind: 'reload', phase: 'start' })
-            if (branch) this.seedBranch(branch)
-            init = await this.deps.acp.loadSession(sessionId, cwd, servers, systemPrompt)
+            if (branch && branch.fork.mode !== 'native') this.seedBranch(branch)
+            init = await callLoad()
           }
         } else {
-          init = await this.deps.acp.loadSession(sessionId, cwd, servers, systemPrompt)
+          init = await callLoad()
         }
         const reloadMode =
           activeMode === 'resume' && this.deps.acp.canLoadSession === false ? 'resume' : 'load'
@@ -630,12 +778,63 @@ export class SessionManager extends EventEmitter {
         this.deps.bridge.unregisterSession(prev.hostKey)
       }
       this.emitQueue(sessionId)
-      return { ...init, configOptions }
+      return {
+        ...init,
+        configOptions,
+        ...(additionalDirectories.length ? { additionalDirectories } : {})
+      }
     } catch (e) {
       this.deps.bridge.unregisterSession(hostKey)
       this.byHostKey.delete(hostKey)
       if (prev) this.sessions.set(sessionId, prev)
       else this.sessions.delete(sessionId)
+      throw e
+    }
+  }
+
+  /**
+   * Update a session's Workspace Scope additional directories. Newly added entries are validated
+   * on disk (rejecting missing/file/symlink/junction paths); removing already-stored entries
+   * succeeds even if they were deleted externally. Reloads live sessions via `session/resume`.
+   */
+  async setAdditionalDirectories(
+    sessionId: string,
+    dirs: readonly string[]
+  ): Promise<'reloaded' | 'deferred'> {
+    const s = this.state(sessionId)
+    if (this.loads.has(sessionId) || this.reloading.has(sessionId)) throw new Error('MCP_BUSY')
+    const prev = s.additionalDirectories
+    const keyOf = (p: string): string =>
+      process.platform === 'win32' || /^[A-Za-z]:\\/.test(p) ? p.toLowerCase() : p
+    const prevKeys = new Set(prev.map((d) => keyOf(d)))
+    const validated: string[] = []
+    for (const raw of dirs) {
+      if (typeof raw !== 'string') throw new Error('WORKSPACE_DIR_INVALID')
+      const trimmed = raw.trim()
+      if (!trimmed || /[\0\r\n]/.test(trimmed)) throw new Error('WORKSPACE_DIR_INVALID')
+      const candidate = normalizeAdditionalDirectories(s.cwd, [trimmed])[0]
+      if (!candidate) {
+        // Primary cwd is ignored; anything else invalid is rejected.
+        if (keyOf(normalizeCwd(s.cwd)) === keyOf(normalizeCwd(trimmed))) continue
+        throw new Error('WORKSPACE_DIR_INVALID')
+      }
+      if (prevKeys.has(keyOf(candidate))) validated.push(candidate)
+      else validated.push(validateWorkspaceDirectory(trimmed))
+    }
+    const next = normalizeAdditionalDirectories(s.cwd, validated)
+    this.deps.workspaceScope?.set(sessionId, next)
+    s.additionalDirectories = next
+    this.emitHost(sessionId, { kind: 'workspace_scope', additionalDirectories: next })
+    try {
+      return await this.reloadSession(sessionId)
+    } catch (e) {
+      s.additionalDirectories = prev
+      try {
+        this.deps.workspaceScope?.set(sessionId, prev)
+      } catch {
+        /* rollback is best-effort */
+      }
+      this.emitHost(sessionId, { kind: 'workspace_scope', additionalDirectories: prev })
       throw e
     }
   }
@@ -1321,12 +1520,14 @@ export class SessionManager extends EventEmitter {
     hostKey: string,
     prev?: SessionState,
     features: Record<string, boolean> = prev?.features ?? {},
-    preserveHistory = false
+    preserveHistory = false,
+    additionalDirectories: string[] = prev?.additionalDirectories ?? []
   ): void {
     this.sessions.set(sessionId, {
       history: preserveHistory && prev ? prev.history : new ForkHistory(),
       sessionId,
       cwd,
+      additionalDirectories: normalizeAdditionalDirectories(cwd, additionalDirectories),
       hostKey,
       running: false,
       allow: prev?.allow ?? new Set(),

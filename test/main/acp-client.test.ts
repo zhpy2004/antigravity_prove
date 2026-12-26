@@ -59,6 +59,8 @@ test('initialize returns agent info: login methods, prompt capabilities, logout 
     expect(info.canLogout).toBe(true)
     expect(info.canLoadSession).toBe(true)
     expect(info.canResumeSession).toBe(true)
+    expect(info.canAdditionalDirectories).toBe(true)
+    expect(info.canForkSession).toBe(false)
   } finally {
     c.dispose()
   }
@@ -205,6 +207,84 @@ test.each([undefined, null, false, [], 'true'])(
     expect(request).toHaveBeenCalledTimes(1)
   }
 )
+
+test('forwards normalized additionalDirectories on new, load, resume, and fork when advertised', async () => {
+  const prev = process.env.FAKE_AGY_CAP_FORK
+  process.env.FAKE_AGY_CAP_FORK = '1'
+  const forkLog = join(mkdtempSync(join(tmpdir(), 'fake-agy-fork-')), 'log.jsonl')
+  process.env.FAKE_AGY_LOG = forkLog
+  const c = AcpClient.spawn(process.execPath, [FAKE])
+  try {
+    const info = await c.initialize()
+    expect(info.canAdditionalDirectories).toBe(true)
+    expect(info.canForkSession).toBe(true)
+    expect(c.canAdditionalDirectories).toBe(true)
+    expect(c.canForkSession).toBe(true)
+
+    const dirs = ['C:/w/', 'C:/Shared/Lib/', 'c:\\shared\\lib', 'relative/skip', 'D:\\Docs']
+    const expected = ['C:\\Shared\\Lib', 'D:\\Docs']
+
+    const created = await c.newSession('C:\\w', [MCP], 'X', dirs)
+    await c.loadSession('s-old', 'C:\\w', [MCP], 'X', dirs)
+    await c.resumeSession('s-old', 'C:\\w', [MCP], 'X', dirs)
+    const forked = await c.forkSession(created.sessionId, 'C:\\w', [MCP], 'X', dirs)
+    expect(forked.sessionId).not.toBe(created.sessionId)
+    expect(forked.configOptions.some((o) => o.id === 'model')).toBe(true)
+
+    const entries = readFileSync(forkLog, 'utf8')
+      .trim()
+      .split('\n')
+      .map((l) => JSON.parse(l))
+    for (const method of ['session/new', 'session/load', 'session/resume', 'session/fork']) {
+      const req = entries.find((m) => m.method === method)
+      expect(req.params.additionalDirectories, method).toEqual(expected)
+    }
+    expect(entries.find((m) => m.method === 'session/fork').params).toMatchObject({
+      sessionId: created.sessionId,
+      cwd: 'C:\\w',
+      _meta: { antigravity: { systemPrompt: { append: 'X' } } }
+    })
+
+    // Empty or primary-only list omits additionalDirectories.
+    await c.newSession('C:\\w', [MCP], 'X', ['c:/w'])
+    const lastNew = readFileSync(forkLog, 'utf8')
+      .trim()
+      .split('\n')
+      .map((l) => JSON.parse(l))
+      .filter((m) => m.method === 'session/new')
+      .at(-1)
+    expect(lastNew.params).not.toHaveProperty('additionalDirectories')
+  } finally {
+    c.dispose()
+    if (prev === undefined) delete process.env.FAKE_AGY_CAP_FORK
+    else process.env.FAKE_AGY_CAP_FORK = prev
+    process.env.FAKE_AGY_LOG = logFile
+  }
+})
+
+test('omits additionalDirectories and rejects forkSession when capabilities are absent', async () => {
+  const request = vi.fn(async (method: string) =>
+    method === 'initialize'
+      ? { agentCapabilities: { sessionCapabilities: { additionalDirectories: false, fork: [] } } }
+      : { sessionId: 's1', configOptions: [] }
+  )
+  const c = new AcpClient({ onRequest: vi.fn(), onNotification: vi.fn(), request } as never)
+  const info = await c.initialize()
+  expect(info.canAdditionalDirectories).toBe(false)
+  expect(info.canForkSession).toBe(false)
+  expect(c.canAdditionalDirectories).toBe(false)
+  expect(c.canForkSession).toBe(false)
+
+  await c.newSession('C:\\w', [], 'X', ['D:\\Lib'])
+  expect(request).toHaveBeenLastCalledWith('session/new', {
+    cwd: 'C:\\w',
+    mcpServers: [],
+    _meta: { antigravity: { systemPrompt: { append: 'X' } } }
+  })
+  await expect(c.forkSession('s1', 'C:\\w', [], 'X', ['D:\\Lib'])).rejects.toThrow(
+    'SESSION_NO_FORK'
+  )
+})
 
 describe('isWorkerSessionNotFound', () => {
   const id = 'b7920afa-ff52-4788-a05b-496e28586645'

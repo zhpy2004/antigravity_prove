@@ -125,6 +125,7 @@ export type AgyMethod =
   | 'forkSession'
   | 'loadSession'
   | 'resumeSession'
+  | 'setAdditionalDirectories'
   | 'sessionSnapshot'
   | 'closeSession'
   | 'loadedIds'
@@ -204,6 +205,7 @@ const METHODS: ReadonlySet<string> = new Set<AgyMethod>([
   'forkSession',
   'loadSession',
   'resumeSession',
+  'setAdditionalDirectories',
   'sessionSnapshot',
   'closeSession',
   'loadedIds',
@@ -286,10 +288,20 @@ export function isAgyMethod(x: unknown): x is AgyMethod {
 
 export interface AgyApi {
   /** `features`: the welcome page's plugin toggles for the new session (feature key → on). */
-  newSession(cwd: string, features?: Record<string, boolean>): Promise<SessionInit>
-  forkSession(parent: string, turn: number, name: string): Promise<ForkResult>
+  newSession(
+    cwd: string,
+    features?: Record<string, boolean>,
+    additionalDirectories?: string[]
+  ): Promise<SessionInit>
+  forkSession(
+    parent: string,
+    turn: number | null,
+    name: string,
+    opts?: { mode?: 'auto' | 'excerpt'; worktree?: boolean }
+  ): Promise<ForkResult>
   loadSession(id: string, cwd: string): Promise<SessionInit>
   resumeSession(id: string, cwd: string): Promise<SessionInit>
+  setAdditionalDirectories(id: string, dirs: string[]): Promise<'reloaded' | 'deferred'>
   sessionSnapshot(id: string): Promise<TranscriptSnapshot | null>
   /** Closes an idle loaded session worker without deleting or archiving the conversation. */
   closeSession(sessionId: string): Promise<void>

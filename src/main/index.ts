@@ -49,6 +49,7 @@ import {
 } from './session-catalog'
 import { SessionArchive, isArchiveMethod } from './session-archive'
 import { SessionConfigStore } from './session-config'
+import { MAX_ADDITIONAL_DIRS, WorkspaceScopeStore } from './workspace-scope-store'
 import { AgyCli } from './agy/agy-cli'
 import { AppSettingsStore } from './app-settings'
 import type { AppSettings, Look } from '../shared/app-settings'
@@ -218,6 +219,7 @@ let queue: PromptQueue | null = null
 let ownSessions: OwnSessions | null = null
 let sessionForks: SessionForks | null = null
 let sessionConfig: SessionConfigStore | null = null
+let workspaceScope: WorkspaceScopeStore | null = null
 /** Preferences, agy's read-only commands, agent info (see host-services.ts). */
 let host: HostServices | null = null
 let appSettings: AppSettingsStore | null = null
@@ -352,9 +354,10 @@ async function startAgent(): Promise<void> {
   const m = new SessionManager({
     home: app.getPath('home'),
     forks: sessionForks ?? undefined,
-    forkFolder: async (parent, cwd, title) => {
+    workspaceScope: workspaceScope ?? undefined,
+    forkFolder: async (parent, cwd, title, createNew) => {
       if (!worktrees || archived?.get(parent)) throw Error('FORK_SESSION')
-      return worktrees.forkFolder(parent, cwd, title)
+      return worktrees.forkFolder(parent, cwd, title, createNew)
     },
     acp: client,
     bridge,
@@ -485,9 +488,15 @@ async function boot(settings: AppSettingsStore): Promise<void> {
   ownSessions = new OwnSessions(join(app.getPath('userData'), 'own-sessions.json'))
   sessionForks = new SessionForks(join(app.getPath('userData'), 'session-forks'))
   sessionConfig = new SessionConfigStore(join(app.getPath('userData'), 'session-config.json'))
+  workspaceScope = new WorkspaceScopeStore(join(app.getPath('userData'), 'workspace-scope.json'))
   usageLog = new UsageLog(join(app.getPath('userData'), 'usage-log.jsonl'))
   try {
-    ownSessions.adopt([...usageLog.sessionIds(), ...sessionConfig.ids(), ...sessionForks.ids()])
+    ownSessions.adopt([
+      ...usageLog.sessionIds(),
+      ...sessionConfig.ids(),
+      ...sessionForks.ids(),
+      ...workspaceScope.ids()
+    ])
   } catch {
     /* only affects which older sessions the sidebar lists */
   }
@@ -718,6 +727,7 @@ async function boot(settings: AppSettingsStore): Promise<void> {
           !!archived?.get(id) && !!ownSessions?.ids().has(id) && !devWorkspace.running(id),
         deleted: (id) => {
           sessionForks?.remove(id)
+          workspaceScope?.removeSession(id)
           archived?.delete(id)
           titles.delete(id)
           activityService?.forgetSession(id)
@@ -1116,6 +1126,17 @@ async function dispatch(method: string, args: unknown[]): Promise<unknown> {
     const sessions = await manager.listSessions()
     return sessions.map((s) => ({ ...s, labels: work?.labels.get(s.sessionId) }))
   }
+  if (method === 'setAdditionalDirectories') {
+    const sid = await authorizeNonArchivedSession(args[0], 'WORKSPACE_SCOPE_SESSION')
+    const dirs = args[1]
+    if (
+      !Array.isArray(dirs) ||
+      dirs.length > MAX_ADDITIONAL_DIRS ||
+      !dirs.every((d): d is string => typeof d === 'string')
+    )
+      throw Error('WORKSPACE_DIR_INVALID')
+    return manager.setAdditionalDirectories(sid, dirs)
+  }
   if (method === 'loadedIds') return manager.loadedIds()
   if (method === 'closeSession') {
     const sid = args[0]
@@ -1136,10 +1157,29 @@ async function dispatch(method: string, args: unknown[]): Promise<unknown> {
     return
   }
   if (method === 'forkSession') {
-    const [parent, turn, name] = args
-    if (typeof parent !== 'string' || typeof turn !== 'number' || typeof name !== 'string')
+    const parent = await authorizeNonArchivedSession(args[0], 'FORK_SESSION')
+    const turn = args[1]
+    const name = args[2]
+    const rawOpts = args[3]
+    if (
+      (turn !== null && (typeof turn !== 'number' || !Number.isSafeInteger(turn) || turn < 1)) ||
+      typeof name !== 'string'
+    )
       throw Error('FORK_INPUT')
-    const branch = await manager.forkSession(parent, turn, name)
+    let opts: { mode?: 'auto' | 'excerpt'; worktree?: boolean } | undefined
+    if (rawOpts !== undefined) {
+      if (typeof rawOpts !== 'object' || rawOpts === null || Array.isArray(rawOpts))
+        throw Error('FORK_INPUT')
+      const o = rawOpts as Record<string, unknown>
+      if (o.mode !== undefined && o.mode !== 'auto' && o.mode !== 'excerpt')
+        throw Error('FORK_INPUT')
+      if (o.worktree !== undefined && typeof o.worktree !== 'boolean') throw Error('FORK_INPUT')
+      opts = {
+        ...(o.mode !== undefined ? { mode: o.mode } : {}),
+        ...(o.worktree !== undefined ? { worktree: o.worktree } : {})
+      }
+    }
+    const branch = await manager.forkSession(parent, turn, name, opts)
     const id = branch.init.sessionId
     git?.noteSession(id, branch.cwd)
     titles.set(id, name.trim())
@@ -1157,7 +1197,15 @@ async function dispatch(method: string, args: unknown[]): Promise<unknown> {
     await upgradeWatcher?.check().catch(() => {})
     await agentReady
     if (!manager) throw new Error('Agent is not running')
-    args = [args[0], sanitizeFeatures(args[1])]
+    const rawDirs = args[2]
+    if (
+      rawDirs !== undefined &&
+      (!Array.isArray(rawDirs) ||
+        rawDirs.length > MAX_ADDITIONAL_DIRS ||
+        !rawDirs.every((d): d is string => typeof d === 'string'))
+    )
+      throw Error('WORKSPACE_DIR_INVALID')
+    args = [args[0], sanitizeFeatures(args[1]), undefined, rawDirs]
   }
   const m = manager as unknown as Record<string, (...a: unknown[]) => unknown>
   if (method === 'resumeSession') {

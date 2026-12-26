@@ -26,6 +26,8 @@ import type { AgyCliResult } from '../../../shared/agy-cli-data'
 import { useI18n, type MessageKey } from '../i18n'
 import { writeDraft } from '../drafts'
 import { WorktreeControls, WorktreeProgress } from './WorktreeControls'
+import { WorkspaceScopeMenu } from './WorkspaceScopeMenu'
+import { appendUniqueDir, dirKey } from './workspace-scope'
 
 const LAST_FOLDER = 'welcome.lastFolder'
 
@@ -169,6 +171,7 @@ export function Welcome({
   const [folder, setFolder] = useState<string | null>(
     () => initialFolder ?? readStorage(LAST_FOLDER)
   )
+  const [extraDirs, setExtraDirs] = useState<string[]>([])
   const [localChoice, setLocalChoice] = useState<Record<string, string>>(() => defaults ?? {})
   const choice = onDefaultsChange ? (defaults ?? {}) : localChoice
   const [menu, setMenu] = useState<null | 'mode' | 'model' | 'more'>(null)
@@ -282,8 +285,16 @@ export function Welcome({
 
   const applyFolder = (path: string): void => {
     setFolder(path)
+    setExtraDirs((prev) => prev.filter((d) => dirKey(d) !== dirKey(path)))
     writeStorage(LAST_FOLDER, path)
     inputRef.current?.focus()
+  }
+
+  const addExtraDir = async (): Promise<void> => {
+    if (!folder) return
+    const picked = await api.pickFolder()
+    if (!picked) return
+    setExtraDirs((prev) => appendUniqueDir(folder, prev, picked) ?? prev)
   }
 
   const { t, optionName, lang } = useI18n()
@@ -392,9 +403,16 @@ export function Welcome({
         setLaunch((l) => l && { ...l, step: 'session' })
       }
       const features = Object.fromEntries(skills.features.map((f) => [f.key, skillOn(f.key, f.on)]))
-      const created = skills.features.length
-        ? await api.newSession(sessionCwd, features)
-        : await api.newSession(sessionCwd)
+      const created =
+        extraDirs.length > 0
+          ? await api.newSession(
+              sessionCwd,
+              skills.features.length ? features : undefined,
+              extraDirs
+            )
+          : skills.features.length
+            ? await api.newSession(sessionCwd, features)
+            : await api.newSession(sessionCwd)
       lap('session/new')
       setLaunch((l) => l && { ...l, step: 'config' })
       if (worktreeId) {
@@ -598,19 +616,28 @@ export function Welcome({
             />
           )}
           <div className="composer-bar">
-            <button
-              type="button"
-              className="pill"
-              aria-label={
-                folder ? t('folderLabel', { name: folderName(folder) }) : t('chooseFolder')
-              }
-              title={folder ?? t('chooseFolderTip')}
-              onClick={() => void choose()}
-            >
-              <Icon name="folder" size={14} />
-              <span className="label">{folder ? folderName(folder) : t('chooseFolder')}</span>
-              <Icon name="chevronDown" size={12} />
-            </button>
+            {folder ? (
+              <WorkspaceScopeMenu
+                primary={folder}
+                extraDirs={extraDirs}
+                disabled={busy}
+                onPickPrimary={() => void choose()}
+                onAdd={addExtraDir}
+                onRemove={(dir) => setExtraDirs((prev) => prev.filter((d) => d !== dir))}
+              />
+            ) : (
+              <button
+                type="button"
+                className="pill"
+                aria-label={t('chooseFolder')}
+                title={t('chooseFolderTip')}
+                onClick={() => void choose()}
+              >
+                <Icon name="folder" size={14} />
+                <span className="label">{t('chooseFolder')}</span>
+                <Icon name="chevronDown" size={12} />
+              </button>
+            )}
             {(mode || skills.features.length > 0) && (
               <PillMenu
                 control="mode"

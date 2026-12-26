@@ -13,7 +13,7 @@ import { Icon } from './Icon'
 import { useI18n } from '../i18n'
 import { useToast } from '../plugins/PluginProvider'
 
-import { ForkContext, type Page, type Point, type Picker } from './fork-context'
+import { ForkContext, type Page, type PendingResend, type Point, type Picker } from './fork-context'
 import './forks.css'
 
 export function ForkProvider({
@@ -23,6 +23,8 @@ export function ForkProvider({
   select,
   onOpen,
   onCreated,
+  canForkNative = false,
+  inRepo = false,
   children
 }: {
   api: AgyApi
@@ -31,12 +33,16 @@ export function ForkProvider({
   select(row: SessionSummary): void
   onOpen(init: SessionInit, cwd: string): void
   onCreated(row: SessionSummary): void
+  canForkNative?: boolean
+  inRepo?: boolean
   children: ReactNode
 }): React.JSX.Element {
   const [picker, open] = useState<Picker | null>(null)
+  const [pendingResend, setPendingResend] = useState<PendingResend | null>(null)
   const [pending, mark] = useState(false)
   const [error, fail] = useState('')
   const id = view?.sessionId ?? ''
+  if (pendingResend && pendingResend.sessionId !== id) setPendingResend(null)
   const byId = useMemo(() => new Map(rows.map((r) => [r.sessionId, r])), [rows])
   const childrenByParent = useMemo(() => {
     const map = new Map<string, SessionSummary[]>()
@@ -56,18 +62,24 @@ export function ForkProvider({
   const zh = useI18n().lang === 'zh'
   const toast = useToast()
   const [destination, aim] = useState<{ id: string; turn?: number } | null>(null)
-  const points = useMemo(() => {
+  const { points, userTurns, latestCompletedTurn } = useMemo(() => {
     const answers = new Map<string, Point>()
+    const users = new Map<string, number>()
     let turn = 0,
+      latest = 0,
       prompt = ''
     for (const item of view?.items ?? []) {
       if (item.type === 'user') {
         turn++
         prompt = item.text
+        users.set(item.id, turn)
       }
-      if (item.type === 'agent' && turn) answers.set(item.id, { turn, prompt })
+      if (item.type === 'agent' && turn) {
+        answers.set(item.id, { turn, prompt })
+        if (turn > latest) latest = turn
+      }
     }
-    return answers
+    return { points: answers, userTurns: users, latestCompletedTurn: latest }
   }, [view?.items])
 
   const title = (key: string): string =>
@@ -106,9 +118,24 @@ export function ForkProvider({
     return () => cancelAnimationFrame(frame)
   }, [id, view?.loading, destination])
 
+  const nextBranchName = (): string => {
+    const source = title(id)
+    const siblings = childrenOf(id)
+    let n = siblings.length + 1
+    const prefix = Array.from(source).slice(0, 30).join('') + (zh ? ' · 分支 ' : ' · Fork ')
+    while (siblings.some((k) => title(k) === prefix + n)) n++
+    return prefix + n
+  }
+
   const info: Page = {
     id,
     points,
+    userTurns,
+    latestCompletedTurn,
+    canForkNative,
+    inRepo,
+    running: !!view?.running,
+    pendingResend: pendingResend?.sessionId === id ? pendingResend : null,
     title,
     jump,
     childrenOf,
@@ -120,21 +147,64 @@ export function ForkProvider({
     open(next) {
       fail('')
       open(next)
+    },
+    startEditForkResend(turn, text) {
+      if (!id) return
+      setPendingResend({ sessionId: id, turn, baseTurn: Math.max(0, turn - 1) })
+      window.dispatchEvent(
+        new CustomEvent('agy:prefill-composer', { detail: { sessionId: id, text } })
+      )
+    },
+    cancelEditForkResend() {
+      setPendingResend(null)
+    },
+    async executeEditForkResend(text, files) {
+      const req = pendingResend
+      if (!req || req.sessionId !== id) return
+      if (req.baseTurn >= 1) {
+        const name = nextBranchName()
+        const { init, cwd } = await api.forkSession(id, req.baseTurn, name, { mode: 'excerpt' })
+        onCreated({
+          sessionId: init.sessionId,
+          title: name,
+          cwd,
+          worktree: view?.cwd && cwd !== view.cwd ? 'ready' : undefined,
+          fork: { parent: id, turn: req.baseTurn },
+          source: 'app'
+        })
+        setPendingResend(null)
+        onOpen(init, cwd)
+        await (files.length
+          ? api.send(init.sessionId, text, files)
+          : api.send(init.sessionId, text))
+        return
+      }
+      if (!view?.cwd) throw Error('FORK_SESSION')
+      const extra = view.additionalDirectories
+      const init = extra?.length
+        ? await api.newSession(view.cwd, undefined, extra)
+        : await api.newSession(view.cwd)
+      setPendingResend(null)
+      onOpen(init, view.cwd)
+      await (files.length ? api.send(init.sessionId, text, files) : api.send(init.sessionId, text))
     }
   }
-  async function create(name: string): Promise<void> {
+  async function create(name: string, worktree = false): Promise<void> {
     if (!picker || pending) return
     const turn = picker.point.turn
     mark(true)
     fail('')
     try {
-      const { init, cwd } = await api.forkSession(id, turn, name)
+      const result = worktree
+        ? await api.forkSession(id, turn, name, { worktree: true })
+        : await api.forkSession(id, turn, name)
+      const { init, cwd, mode } = result
       onCreated({
         sessionId: init.sessionId,
         title: name,
         cwd,
         worktree: view?.cwd && cwd !== view.cwd ? 'ready' : undefined,
-        fork: { parent: id, turn },
+        fork: { parent: id, turn, ...(mode === 'native' ? { mode: 'native' } : {}) },
         source: 'app'
       })
       open(null)
@@ -181,7 +251,7 @@ export function ForkProvider({
           close={() => {
             if (!pending) open(null)
           }}
-          create={(name) => void create(name)}
+          create={(name, wt) => void create(name, wt)}
         />
       )}
     </ForkContext.Provider>
@@ -267,12 +337,16 @@ function ForkDialog({
   pending: boolean
   error: string
   close(): void
-  create(name: string): void
+  create(name: string, worktree?: boolean): void
 }): React.JSX.Element {
   const { id, title, childrenOf } = page
   const { turn, prompt } = picker.point
-  const zh = useI18n().lang === 'zh'
+  const { t, lang } = useI18n()
+  const zh = lang === 'zh'
   const createMode = picker.kind === 'create'
+  const isNative =
+    createMode && page.canForkNative && !page.running && turn === page.latestCompletedTurn
+  const [createWorktree, setCreateWorktree] = useState(false)
   const node = useRef<HTMLDialogElement>(null)
   const source = title(id)
   const after = Math.max(turn, ...Array.from(page.points.values(), (p) => p.turn)) - turn
@@ -365,9 +439,12 @@ function ForkDialog({
         <form
           onSubmit={(e) => {
             e.preventDefault()
-            if (name.trim() && !duplicate) create(name.trim())
+            if (name.trim() && !duplicate) create(name.trim(), isNative && createWorktree)
           }}
         >
+          <p className="fork-mode-note">
+            {isNative ? t('forkNativeDesc') : t('forkExcerptDesc', { turn })}
+          </p>
           <label>
             {zh ? '分支名称' : 'Branch name'}
             <input
@@ -382,6 +459,17 @@ function ForkDialog({
               aria-describedby={duplicate ? 'fork-error' : undefined}
             />
           </label>
+          {isNative && page.inRepo && !page.worktree && (
+            <label className="fork-worktree-check">
+              <input
+                type="checkbox"
+                checked={createWorktree}
+                disabled={pending}
+                onChange={(e) => setCreateWorktree(e.target.checked)}
+              />
+              <span>{t('forkCreateWorktree')}</span>
+            </label>
+          )}
           {duplicate && (
             <div id="fork-error" role="alert">
               {zh ? '请换一个名称，方便区分会话。' : 'Choose a different name.'}

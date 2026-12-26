@@ -1,4 +1,5 @@
-import { memo } from 'react'
+import { memo, useContext } from 'react'
+import { ForkContext } from './fork-context'
 import { ScheduleMessage } from './ScheduleActions'
 import { useI18n } from '../i18n'
 import { copyText, runPluginItem } from '../menu-actions'
@@ -7,12 +8,16 @@ import { Icon } from './Icon'
 
 /** Copy for one of the user's own messages: shown below the bubble when its row is hovered. */
 export const UserMessageActions = memo(function UserMessageActions({
+  itemId,
   text
 }: {
+  itemId?: string
   text: string
 }): React.JSX.Element | null {
   const { t } = useI18n()
   const toast = useToast()
+  const fork = useContext(ForkContext)
+  const turn = itemId ? fork?.userTurns.get(itemId) : undefined
   if (!text.trim()) return null
   return (
     <div className="msg-actions user-actions" role="group" aria-label={t('userMessageActions')}>
@@ -26,6 +31,17 @@ export const UserMessageActions = memo(function UserMessageActions({
         <Icon name="copy" size={14} />
         <span>{t('copy')}</span>
       </button>
+      {fork && turn !== undefined && (
+        <button
+          type="button"
+          className="msg-action"
+          data-fork-resend={turn}
+          onClick={() => fork.startEditForkResend(turn, text)}
+        >
+          <Icon name="reply" size={14} />
+          <span>{t('editForkResend')}</span>
+        </button>
+      )}
       <ScheduleMessage text={text} />
     </div>
   )
