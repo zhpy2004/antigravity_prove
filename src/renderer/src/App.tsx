@@ -1,8 +1,7 @@
 import { ForkProvider } from './components/SessionForks'
 import { ScheduleContext } from './components/schedule-context'
-import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
-import { UxStudyContext } from './ux-study-context'
-import { CommandMenu } from './components/CommandMenu'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { CommandMenu, type Command } from './components/CommandMenu'
 import type { AppSettings } from '../../shared/app-settings'
 import type { AgyApi, CatalogSurface } from '../../shared/ipc-contract'
 import { FULL_ACCESS } from '../../shared/full-access'
@@ -85,8 +84,7 @@ export default function App({ api = window.agy }: { api?: AgyApi }): React.JSX.E
 }
 
 function Shell({ api, host }: { api: AgyApi; host: HostState }): React.JSX.Element {
-  const { t, lang } = useI18n()
-  const uxStudy = useContext(UxStudyContext)
+  const { t, lang, optionName } = useI18n()
   const s = useSessions(api)
   const [page, setPage] = useState<'chat' | 'settings'>('chat')
   const [section, setSection] = useState<SettingsSection>('general')
@@ -138,10 +136,15 @@ function Shell({ api, host }: { api: AgyApi; host: HostState }): React.JSX.Eleme
   // The sidebar's session list: the rail reads the active session's worktree annotation from it.
   const [rows, setRows] = useState<SessionSummary[]>([])
   // Mode/model option lists come from the host-managed Runtime Catalog (never stale localStorage).
-  const catalogOptions = asNewSessionDefaults(host.catalog?.configOptions) ?? []
+  const catalogOptions = useMemo(
+    () => asNewSessionDefaults(host.catalog?.configOptions) ?? [],
+    [host.catalog?.configOptions]
+  )
   // The newest slash-command list any open session received, kept for the welcome screen.
   const liveCommands = s.liveCommands
   const { updateSettings: saveSettings, settings: hostSettings } = host
+  const newSessionDefaults = hostSettings.newSession
+  const hostVersionNotice = host.versionNotice
   useEffect(() => {
     if (!liveCommands) return
     if (JSON.stringify(liveCommands) === JSON.stringify(hostSettings.lastCommands ?? [])) return
@@ -303,10 +306,287 @@ function Shell({ api, host }: { api: AgyApi; host: HostState }): React.JSX.Eleme
   }, [])
   const activeSession = (): { sessionId: string; cwd?: string } | null =>
     view ? { sessionId: view.sessionId, cwd: view.cwd } : null
-  const onOpenUsage = (): void => {
+  const onOpenUsage = useCallback((): void => {
     setSection('usage')
     setPage('settings')
-  }
+  }, [])
+  const { closeSession: closeSessionWorker, loadedIds: loadedSessionIds } = s
+  const pickPreviewFile = useCallback((): void => {
+    void api.pickFiles().then((paths) => {
+      const first = paths[0]
+      if (first)
+        openPreview(
+          { path: first },
+          document.querySelector<HTMLElement>('main.main') ?? document.body
+        )
+    })
+  }, [api, openPreview])
+  const activeConfigOptions = useMemo(
+    () => (view?.configOptions.length ? view.configOptions : catalogOptions),
+    [view?.configOptions, catalogOptions]
+  )
+  const paletteActions = useMemo<Command[]>(() => {
+    const actions: Command[] = []
+    const sessionGroup = t('paletteGroupSessions')
+    for (const row of rows) {
+      if (row.archivedAt !== undefined) continue
+      const label = row.title || row.sessionId.slice(0, 8)
+      const subtitle =
+        row.originFolder || row.cwd ? folderName(row.originFolder ?? row.cwd!) : undefined
+      actions.push({
+        id: `session:${row.sessionId}`,
+        group: sessionGroup,
+        label,
+        subtitle,
+        terms: [
+          row.cwd ?? '',
+          row.originFolder ?? '',
+          row.branch ?? '',
+          ...(row.labels?.tags ?? [])
+        ].join(' '),
+        run: () => {
+          setPage('chat')
+          if (open.includes(row.sessionId)) setActive(row.sessionId)
+          else selectSession(row)
+        }
+      })
+    }
+
+    const actionGroup = t('paletteGroupActions')
+    actions.push({
+      id: 'action:new',
+      group: actionGroup,
+      label: t('newSession'),
+      shortcut: 'Ctrl+N',
+      terms: 'new session create fresh 新建 会话',
+      run: () => {
+        setPage('chat')
+        clearActive()
+      }
+    })
+    actions.push({
+      id: 'action:sidebar',
+      group: actionGroup,
+      label: sidebarOpen ? t('hideSidebar') : t('showSidebar'),
+      shortcut: 'Ctrl+B',
+      terms: 'sidebar toggle 侧栏 隐藏 显示',
+      run: () => setSidebarOpen(!sidebarOpen)
+    })
+    if (view && !inSettings) {
+      actions.push({
+        id: 'action:rail',
+        group: actionGroup,
+        label: t('paletteToggleRail'),
+        terms: 'rail panel 右栏 折叠 展开',
+        run: () => (tool ? showFiles() : toggleRail())
+      })
+      if (loadedSessionIds.includes(view.sessionId) && !view.running) {
+        actions.push({
+          id: 'action:close-session',
+          group: actionGroup,
+          label: t('closeSession'),
+          terms: 'close unload memory worker 关闭 卸载 内存',
+          run: () => void closeSessionWorker(view.sessionId).catch(() => {})
+        })
+      }
+    }
+    if (inSettings) {
+      actions.push({
+        id: 'action:back',
+        group: actionGroup,
+        label: t('back'),
+        shortcut: 'Esc',
+        terms: 'chat home 返回 会话 首页',
+        run: () => setPage('chat')
+      })
+    }
+    if (hostVersionNotice) {
+      const version = hostVersionNotice.version
+      actions.push({
+        id: 'action:changelog',
+        group: actionGroup,
+        label: t('viewChangelog'),
+        terms: 'changelog release notes version 日志 更新 版本',
+        run: () => setChangelogModal({ version, trigger: null })
+      })
+    }
+
+    if (dock.id) {
+      const toolGroup = t('paletteGroupTools')
+      actions.push(
+        {
+          id: 'tool:diff',
+          group: toolGroup,
+          label: t('paletteOpenDiff'),
+          shortcut: 'Ctrl+Shift+D',
+          terms: 'diff changes git 文件 改动 差异',
+          run: () => openDiff()
+        },
+        {
+          id: 'tool:terminal',
+          group: toolGroup,
+          label: t('paletteOpenTerminal'),
+          terms: 'terminal shell powershell 终端',
+          run: () => dock.show('terminal')
+        },
+        {
+          id: 'tool:activity',
+          group: toolGroup,
+          label: t('paletteOpenActivity'),
+          terms: 'activity tasks subagents 活动 任务 子代理',
+          run: () => openActivity()
+        },
+        {
+          id: 'tool:file',
+          group: toolGroup,
+          label: t('paletteOpenFile'),
+          terms: 'file preview open 文件 预览',
+          run: pickPreviewFile
+        },
+        {
+          id: 'tool:schedule',
+          group: toolGroup,
+          label: t('paletteOpenSchedule'),
+          terms: 'schedule cron timer 定时任务',
+          run: () => dock.open({ key: 'schedule', kind: 'schedule' })
+        }
+      )
+    }
+
+    const pickOption = (configId: string, value: string): void => {
+      if (view && !inSettings) {
+        void api.setConfig(view.sessionId, configId, value)
+      } else {
+        void saveSettings({ newSession: { ...newSessionDefaults, [configId]: value } })
+      }
+    }
+    const modeOpt = activeConfigOptions.find((o) => o.id === 'mode')
+    if (modeOpt) {
+      const group = t('paletteGroupModes')
+      for (const opt of modeOpt.options) {
+        // Never allow silent Full Access escalation through Ctrl+K.
+        if (opt.value === FULL_ACCESS) continue
+        const name = optionName('mode', opt.value, opt.name)
+        const currentValue = view && !inSettings ? modeOpt.currentValue : newSessionDefaults.mode
+        actions.push({
+          id: `mode:${opt.value}`,
+          group,
+          label: t('paletteSwitchMode', { name }),
+          subtitle: currentValue === opt.value ? t('current') : undefined,
+          terms: `mode ${opt.value} ${opt.name} 模式`,
+          run: () => pickOption('mode', opt.value)
+        })
+      }
+    }
+    const modelOpt = activeConfigOptions.find((o) => o.id === 'model')
+    if (modelOpt) {
+      const group = t('paletteGroupModels')
+      for (const opt of modelOpt.options) {
+        const name = optionName('model', opt.value, opt.name)
+        const currentValue = view && !inSettings ? modelOpt.currentValue : newSessionDefaults.model
+        actions.push({
+          id: `model:${opt.value}`,
+          group,
+          label: t('paletteSwitchModel', { name }),
+          subtitle: currentValue === opt.value ? t('current') : undefined,
+          terms: `model ${opt.value} ${opt.name} 模型`,
+          run: () => pickOption('model', opt.value)
+        })
+      }
+    }
+    const thoughtOpt = activeConfigOptions.find((o) => o.id === 'thought_level')
+    if (thoughtOpt) {
+      const group = t('paletteGroupThinking')
+      for (const opt of thoughtOpt.options) {
+        const name = optionName('thought_level', opt.value, opt.name)
+        const currentValue =
+          view && !inSettings ? thoughtOpt.currentValue : newSessionDefaults.thought_level
+        actions.push({
+          id: `thought:${opt.value}`,
+          group,
+          label: t('paletteSwitchThinking', { name }),
+          subtitle: currentValue === opt.value ? t('current') : undefined,
+          terms: `thinking thought ${opt.value} ${opt.name} 思考`,
+          run: () => pickOption('thought_level', opt.value)
+        })
+      }
+    }
+
+    const settingsGroup = t('paletteGroupSettings')
+    const sections: { id: SettingsSection; label: string; terms: string; shortcut?: string }[] = [
+      {
+        id: 'general',
+        label: t('settings') + ' · ' + t('secGeneral'),
+        shortcut: 'Ctrl+,',
+        terms: 'settings general theme appearance 设置 通用 主题'
+      },
+      {
+        id: 'account',
+        label: t('settings') + ' · ' + t('secAccount'),
+        terms: 'settings account login tier 设置 账户 登录'
+      },
+      {
+        id: 'usage',
+        label: t('settings') + ' · ' + t('secUsage'),
+        terms: 'settings usage quota 设置 用量 配额'
+      },
+      {
+        id: 'agy',
+        label: t('settings') + ' · ' + t('secAgy'),
+        terms: 'settings agy config 设置 配置'
+      },
+      {
+        id: 'skills',
+        label: t('settings') + ' · ' + t('secExtensions'),
+        terms: 'settings extensions plugins skills mcp 设置 扩展 插件 技能'
+      },
+      {
+        id: 'about',
+        label: t('settings') + ' · ' + t('secAbout'),
+        terms: 'settings about version changelog 设置 关于 版本'
+      }
+    ]
+    for (const sec of sections) {
+      actions.push({
+        id: `settings:${sec.id}`,
+        group: settingsGroup,
+        label: sec.label,
+        shortcut: sec.shortcut,
+        terms: sec.terms,
+        run: () => {
+          setSection(sec.id)
+          setPage('settings')
+        }
+      })
+    }
+    return actions
+  }, [
+    activeConfigOptions,
+    api,
+    clearActive,
+    closeSessionWorker,
+    dock,
+    hostVersionNotice,
+    inSettings,
+    loadedSessionIds,
+    newSessionDefaults,
+    open,
+    openActivity,
+    openDiff,
+    optionName,
+    pickPreviewFile,
+    rows,
+    saveSettings,
+    selectSession,
+    setActive,
+    setSidebarOpen,
+    showFiles,
+    sidebarOpen,
+    t,
+    toggleRail,
+    tool,
+    view
+  ])
   // A clicked system notification (main process) brings its session to front.
   useEffect(
     () =>
@@ -395,68 +675,7 @@ function Shell({ api, host }: { api: AgyApi; host: HostState }): React.JSX.Eleme
             <TitleBar
               dev={
                 <>
-                  {uxStudy && (
-                    <CommandMenu
-                      actions={[
-                        {
-                          id: 'general',
-                          label: t('settings') + ' · ' + t('secGeneral'),
-                          terms: 'settings general theme 设置 主题',
-                          run: () => {
-                            setSection('general')
-                            setPage('settings')
-                          }
-                        },
-                        {
-                          id: 'usage',
-                          label: t('settings') + ' · ' + t('secUsage'),
-                          terms: 'usage quota 用量 配额',
-                          run: onOpenUsage
-                        },
-                        {
-                          id: 'extensions',
-                          label: t('settings') + ' · ' + t('secExtensions'),
-                          terms: 'extensions plugins skills mcp 扩展 插件 技能',
-                          run: () => {
-                            setSection('skills')
-                            setPage('settings')
-                          }
-                        },
-                        ...(inSettings
-                          ? [
-                              {
-                                id: 'back',
-                                label: t('back'),
-                                terms: 'chat home 返回 会话 首页',
-                                run: () => setPage('chat')
-                              }
-                            ]
-                          : []),
-                        ...(dock.id
-                          ? [
-                              {
-                                id: 'terminal',
-                                label: lang === 'zh' ? '打开终端' : 'Open terminal',
-                                terms: 'terminal powershell 终端',
-                                run: () => dock.show('terminal')
-                              },
-                              {
-                                id: 'diff',
-                                label: lang === 'zh' ? '查看文件差异' : 'View file changes',
-                                terms: 'diff changes 文件 改动 差异',
-                                run: () => openDiff()
-                              },
-                              {
-                                id: 'activity',
-                                label: lang === 'zh' ? '查看活动' : 'View activity',
-                                terms: 'activity tasks subagents 活动 任务 子代理',
-                                run: () => openActivity()
-                              }
-                            ]
-                          : [])
-                      ]}
-                    />
-                  )}
+                  <CommandMenu actions={paletteActions} />
                   {dock.id ? (
                     <DevButtons dock={dock} runningCount={activitySnapshot.running.length} />
                   ) : null}
@@ -484,6 +703,8 @@ function Shell({ api, host }: { api: AgyApi; host: HostState }): React.JSX.Eleme
                 api={api}
                 activeId={s.activeId}
                 openIds={s.open}
+                loadedIds={s.loadedIds}
+                onCloseSession={s.closeSession}
                 canLoadSession={host.agent.info?.canLoadSession}
                 sessionStatuses={s.sessionStatuses}
                 onOpen={s.openSession}

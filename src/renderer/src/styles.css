@@ -26,9 +26,27 @@
   --plan: #7aa7e0;
   --diff-add: rgba(62, 207, 142, 0.14);
   --diff-del: rgba(255, 107, 107, 0.14);
-  --sidebar-grad: linear-gradient(180deg, rgba(124, 96, 255, 0.12) 0%, rgba(8, 6, 20, 0.74) 34%, rgba(7, 5, 18, 0.78) 66%, rgba(96, 60, 210, 0.14) 100%);
-  --rail-grad: linear-gradient(180deg, rgba(90, 130, 255, 0.1) 0%, rgba(8, 6, 20, 0.74) 34%, rgba(7, 5, 18, 0.78) 66%, rgba(124, 96, 255, 0.13) 100%);
-  --edge-glow: linear-gradient(180deg, transparent 0%, rgba(154, 134, 255, 0.38) 30%, rgba(154, 134, 255, 0.15) 70%, transparent 100%);
+  --sidebar-grad: linear-gradient(
+    180deg,
+    rgba(124, 96, 255, 0.12) 0%,
+    rgba(8, 6, 20, 0.74) 34%,
+    rgba(7, 5, 18, 0.78) 66%,
+    rgba(96, 60, 210, 0.14) 100%
+  );
+  --rail-grad: linear-gradient(
+    180deg,
+    rgba(90, 130, 255, 0.1) 0%,
+    rgba(8, 6, 20, 0.74) 34%,
+    rgba(7, 5, 18, 0.78) 66%,
+    rgba(124, 96, 255, 0.13) 100%
+  );
+  --edge-glow: linear-gradient(
+    180deg,
+    transparent 0%,
+    rgba(154, 134, 255, 0.38) 30%,
+    rgba(154, 134, 255, 0.15) 70%,
+    transparent 100%
+  );
   --glow: rgba(115, 87, 255, 0.26);
   --blur: 14px;
   --radius: 12px;
@@ -63,9 +81,27 @@
     --plan: #3b6fb6;
     --diff-add: rgba(31, 138, 92, 0.14);
     --diff-del: rgba(201, 58, 58, 0.14);
-    --sidebar-grad: linear-gradient(180deg, rgba(106, 85, 255, 0.14) 0%, rgba(255, 255, 255, 0.42) 35%, rgba(255, 255, 255, 0.48) 65%, rgba(140, 110, 255, 0.16) 100%);
-    --rail-grad: linear-gradient(180deg, rgba(90, 130, 255, 0.12) 0%, rgba(255, 255, 255, 0.42) 35%, rgba(255, 255, 255, 0.48) 65%, rgba(106, 85, 255, 0.14) 100%);
-    --edge-glow: linear-gradient(180deg, transparent 0%, rgba(90, 68, 240, 0.4) 30%, rgba(90, 68, 240, 0.1) 70%, transparent 100%);
+    --sidebar-grad: linear-gradient(
+      180deg,
+      rgba(106, 85, 255, 0.14) 0%,
+      rgba(255, 255, 255, 0.42) 35%,
+      rgba(255, 255, 255, 0.48) 65%,
+      rgba(140, 110, 255, 0.16) 100%
+    );
+    --rail-grad: linear-gradient(
+      180deg,
+      rgba(90, 130, 255, 0.12) 0%,
+      rgba(255, 255, 255, 0.42) 35%,
+      rgba(255, 255, 255, 0.48) 65%,
+      rgba(106, 85, 255, 0.14) 100%
+    );
+    --edge-glow: linear-gradient(
+      180deg,
+      transparent 0%,
+      rgba(90, 68, 240, 0.4) 30%,
+      rgba(90, 68, 240, 0.1) 70%,
+      transparent 100%
+    );
     --glow: rgba(90, 68, 240, 0.25);
     --shadow: 0 8px 28px rgba(60, 40, 140, 0.14);
     color-scheme: light;
@@ -420,7 +456,14 @@ body.resizing {
   flex-direction: column;
   gap: 6px;
 }
+.sb-search-row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
 .sidebar-search {
+  flex: 1;
+  min-width: 0;
   display: flex;
   align-items: center;
   gap: 7px;
@@ -431,6 +474,17 @@ body.resizing {
   background: var(--hover);
   color: var(--faint);
   cursor: text;
+}
+.sb-view-toggle {
+  flex: none;
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  color: var(--faint);
+}
+.sb-view-toggle.on {
+  background: var(--accent-soft);
+  color: var(--accent);
 }
 .sidebar-search:focus-within {
   border-color: var(--border-strong);
@@ -556,17 +610,28 @@ body.resizing .sidebar-resize {
 .sidebar-row {
   position: relative;
 }
-.item-more {
+.item-row-actions {
   position: absolute;
-  top: 4px;
+  top: 50%;
   right: 4px;
+  transform: translateY(-50%);
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  opacity: 0;
+}
+.item-more,
+.item-unload {
   width: 24px;
   height: 24px;
-  opacity: 0;
   background: var(--hover);
 }
-.sidebar-row:hover .item-more,
-.item-more:focus-visible {
+.item-unload:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.sidebar-row:hover .item-row-actions,
+.sidebar-row:focus-within .item-row-actions {
   opacity: 1;
 }
 .sidebar-row:hover .item-time,
@@ -620,11 +685,14 @@ body.resizing .sidebar-resize {
   align-items: center;
   gap: 8px;
   width: 100%;
-  height: 32px;
-  padding: 0 8px 0 10px;
+  min-height: 32px;
+  padding: 4px 8px 4px 10px;
   border-radius: 7px;
   text-align: left;
   color: var(--text);
+}
+.sidebar-item.has-subtitle {
+  min-height: 40px;
 }
 .sidebar-item:hover {
   background: var(--hover);
@@ -639,6 +707,11 @@ body.resizing .sidebar-resize {
   height: 8px;
   border-radius: 50%;
 }
+.item-status.idle-loaded {
+  width: 6px;
+  height: 6px;
+  border: 1.5px solid color-mix(in srgb, var(--accent) 70%, transparent);
+}
 .item-status.running {
   border: 1.5px solid var(--accent);
   border-right-color: transparent;
@@ -647,15 +720,61 @@ body.resizing .sidebar-resize {
   height: 10px;
 }
 .item-status.attention {
-  background: var(--accent-strong);
-  box-shadow: 0 0 6px var(--glow);
+  background: var(--warn);
+  animation: attn-pulse 1.8s ease-in-out infinite;
+}
+.item-status.unread {
+  background: var(--ok);
+  box-shadow: 0 0 6px color-mix(in srgb, var(--ok) 45%, transparent);
+}
+.item-status.exited {
+  background: var(--danger);
+  opacity: 0.78;
+}
+.item-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
 }
 .item-title {
-  flex: 1;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.item-subtitle {
+  font-size: 10.5px;
+  color: var(--faint);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sb-draft-word {
+  flex: none;
+  font-size: 10.5px;
+  color: var(--starlight, var(--accent));
+}
+@keyframes attn-pulse {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.45;
+    transform: scale(0.85);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .item-status.attention,
+  .item-status.running {
+    animation: none;
+  }
+}
+html[data-motion='off'] .item-status.attention,
+html[data-motion='off'] .item-status.running {
+  animation: none;
 }
 .item-time {
   flex: none;
@@ -720,7 +839,9 @@ body.resizing .sidebar-resize {
   height: 3px;
   background: var(--faint);
   opacity: 0.65;
-  transition: width 115ms ease-out, background-color 100ms ease-out;
+  transition:
+    width 115ms ease-out,
+    background-color 100ms ease-out;
 }
 .turn-ticks:not(:has([data-peek])) [aria-current] span {
   background: var(--muted);
@@ -1437,8 +1558,8 @@ body.resizing .sidebar-resize {
 /* a running tool's line has a slow sheen passing over it */
 .status-in_progress .tool-summary,
 .status-pending .tool-summary {
-  background: linear-gradient(90deg, var(--muted) 0%, var(--text) 50%, var(--muted) 100%) 0 0 /
-    200% 100%;
+  background: linear-gradient(90deg, var(--muted) 0%, var(--text) 50%, var(--muted) 100%) 0 0 / 200%
+    100%;
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
@@ -3694,7 +3815,11 @@ body.resizing .sidebar-resize {
 }
 .banner-upgrade {
   border-color: color-mix(in srgb, var(--starlight, var(--accent)) 48%, transparent);
-  background: color-mix(in srgb, var(--starlight, var(--accent)) 11%, var(--night-panel, var(--bg-2)));
+  background: color-mix(
+    in srgb,
+    var(--starlight, var(--accent)) 11%,
+    var(--night-panel, var(--bg-2))
+  );
 }
 .banner-upgrade .banner-icon {
   color: var(--starlight, var(--accent));
@@ -5650,10 +5775,19 @@ body.resizing .sidebar-resize {
   align-items: center;
   min-width: 0;
 }
-.ext-copy .extension-actions, .ext-details .extension-actions { margin-top: 10px; }
-.extension-actions p { flex-basis: 100%; overflow-wrap: anywhere; }
-.extension-dialog { width: min(610px, 92vw); }
-.extension-dialog pre, .mcp-inspection pre {
+.ext-copy .extension-actions,
+.ext-details .extension-actions {
+  margin-top: 10px;
+}
+.extension-actions p {
+  flex-basis: 100%;
+  overflow-wrap: anywhere;
+}
+.extension-dialog {
+  width: min(610px, 92vw);
+}
+.extension-dialog pre,
+.mcp-inspection pre {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   max-height: 44vh;
@@ -5675,8 +5809,13 @@ body.resizing .sidebar-resize {
   padding: 8px;
   margin-top: 4px;
 }
-.mcp-form select option { background: var(--bg-2); }
-.extension-actions .btn:focus-visible, .mcp-form select:focus-visible { outline: 2px solid var(--accent); }
+.mcp-form select option {
+  background: var(--bg-2);
+}
+.extension-actions .btn:focus-visible,
+.mcp-form select:focus-visible {
+  outline: 2px solid var(--accent);
+}
 
 .mcp-inspection {
   margin: 14px 0;
@@ -5686,5 +5825,13 @@ body.resizing .sidebar-resize {
   overflow-wrap: anywhere;
   font-size: 13px;
 }
-.mcp-inspection summary { display:block; cursor:pointer; padding:8px 0; }
-.mcp-inspection small { display:block; margin-left:20px; color:var(--muted); }
+.mcp-inspection summary {
+  display: block;
+  cursor: pointer;
+  padding: 8px 0;
+}
+.mcp-inspection small {
+  display: block;
+  margin-left: 20px;
+  color: var(--muted);
+}

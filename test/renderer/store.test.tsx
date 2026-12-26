@@ -1,6 +1,13 @@
-import { act, renderHook } from '@testing-library/react'
+import { act, renderHook, waitFor } from '@testing-library/react'
+import {
+  DRAFT_CHANGE_EVENT,
+  hasDraft,
+  writeDraft,
+  writeDraftAttachments
+} from '../../src/renderer/src/drafts'
 import { useSessions } from '../../src/renderer/src/store'
-import type { ManagerEvent } from '../../src/shared/types'
+import type { HostBroadcast } from '../../src/shared/ipc-contract'
+import type { ManagerEvent, PermissionView } from '../../src/shared/types'
 import { fakeApi } from './helpers'
 
 test('events build views per session; queue events replace the queue; open sets active', () => {
@@ -141,5 +148,171 @@ test('streaming chunks coalesce per animation frame and flush immediately on ter
   } finally {
     window.requestAnimationFrame = origRaf
     window.cancelAnimationFrame = origCaf
+  }
+})
+
+test('sessionStatuses tracks running, needs-attention, unread-done, exited and clears unread on open', () => {
+  const api = fakeApi()
+  let push: (e: ManagerEvent) => void = () => {}
+  api.onEvent.mockImplementation((cb: (e: ManagerEvent) => void) => {
+    push = cb
+    return () => {}
+  })
+  const perm: PermissionView = {
+    sessionId: 's2',
+    toolCall: { toolCallId: 't1', name: 'bash' },
+    options: [{ optionId: 'allow', name: 'Allow', kind: 'allow_once' }]
+  }
+  const { result } = renderHook(() => useSessions(api))
+  act(() => result.current.openSession({ sessionId: 's1', configOptions: [] }, 'C:\\a'))
+  act(() => result.current.openSession({ sessionId: 's2', configOptions: [] }, 'C:\\b'))
+  act(() => result.current.setActive('s1'))
+
+  // Background turn starts -> running
+  act(() => push({ sessionId: 's2', type: 'host', event: { kind: 'turn_start', text: 'go' } }))
+  expect(result.current.sessionStatuses.s2).toBe('running')
+
+  // Permission while running -> needs-attention takes priority
+  act(() =>
+    push({
+      sessionId: 's2',
+      type: 'host',
+      event: { kind: 'permission', requestKey: 'p1', params: perm }
+    })
+  )
+  expect(result.current.sessionStatuses.s2).toBe('needs-attention')
+
+  // Resolving permission drops back to running
+  act(() =>
+    push({
+      sessionId: 's2',
+      type: 'host',
+      event: { kind: 'permission_resolved', requestKey: 'p1', resolution: 'allowed' }
+    })
+  )
+  expect(result.current.sessionStatuses.s2).toBe('running')
+
+  // Unanswered ask -> needs-attention; deferring clears back to running
+  act(() =>
+    push({
+      sessionId: 's2',
+      type: 'host',
+      event: { kind: 'ask', askId: 'a1', questions: [{ question: 'q', options: [] }] }
+    })
+  )
+  expect(result.current.sessionStatuses.s2).toBe('needs-attention')
+  act(() => push({ sessionId: 's2', type: 'host', event: { kind: 'ask_deferred', askId: 'a1' } }))
+  expect(result.current.sessionStatuses.s2).toBe('running')
+
+  // Non-active normal completion -> unread-done, cleared on setActive
+  act(() =>
+    push({
+      sessionId: 's2',
+      type: 'host',
+      event: { kind: 'turn_end', result: { stopReason: 'end_turn' } }
+    })
+  )
+  expect(result.current.sessionStatuses.s2).toBe('unread-done')
+  act(() => result.current.setActive('s2'))
+  expect(result.current.sessionStatuses.s2).toBeUndefined()
+
+  // Active normal completion -> no unread-done; cancelled completion -> no unread-done
+  act(() => push({ sessionId: 's2', type: 'host', event: { kind: 'turn_start', text: 'x' } }))
+  act(() =>
+    push({
+      sessionId: 's2',
+      type: 'host',
+      event: { kind: 'turn_end', result: { stopReason: 'end_turn' } }
+    })
+  )
+  expect(result.current.sessionStatuses.s2).toBeUndefined()
+
+  act(() => result.current.setActive('s1'))
+  act(() => push({ sessionId: 's2', type: 'host', event: { kind: 'turn_start', text: 'y' } }))
+  act(() =>
+    push({
+      sessionId: 's2',
+      type: 'host',
+      event: { kind: 'turn_end', result: { stopReason: 'cancelled' } }
+    })
+  )
+  expect(result.current.sessionStatuses.s2).toBeUndefined()
+
+  // turn_error -> exited; new turn clears error state
+  act(() =>
+    push({
+      sessionId: 's2',
+      type: 'host',
+      event: { kind: 'turn_error', message: 'boom' }
+    })
+  )
+  expect(result.current.sessionStatuses.s2).toBe('exited')
+  act(() => push({ sessionId: 's2', type: 'host', event: { kind: 'turn_start', text: 'retry' } }))
+  expect(result.current.sessionStatuses.s2).toBe('running')
+
+  // agent_exit -> exited
+  act(() => push({ sessionId: 's2', type: 'host', event: { kind: 'agent_exit', code: 1 } }))
+  expect(result.current.sessionStatuses.s2).toBe('exited')
+})
+
+test('loadedIds tracks main-process loaded sessions and closeSession releases local state on success only', async () => {
+  const api = fakeApi()
+  api.loadedIds.mockResolvedValue(['s1'])
+  let hostPush: (e: HostBroadcast) => void = () => {}
+  api.onHost.mockImplementation((cb: (e: HostBroadcast) => void) => {
+    hostPush = cb
+    return () => {}
+  })
+  const { result } = renderHook(() => useSessions(api))
+  await waitFor(() => expect(result.current.loadedIds).toEqual(['s1']))
+
+  act(() => result.current.openSession({ sessionId: 's1', configOptions: [] }, 'C:\\a'))
+  act(() => hostPush({ type: 'loaded', ids: ['s1', 's2'] }))
+  expect(result.current.loadedIds).toEqual(['s1', 's2'])
+
+  // Failure leaves local state intact.
+  api.closeSession.mockRejectedValueOnce(new Error('SESSION_RUNNING'))
+  await expect(result.current.closeSession('s1')).rejects.toThrow('SESSION_RUNNING')
+  expect(result.current.open).toEqual(['s1'])
+  expect(result.current.activeId).toBe('s1')
+
+  // Success removes from open/views/loadedIds and clears activeId.
+  api.closeSession.mockResolvedValueOnce(undefined)
+  await act(async () => {
+    await result.current.closeSession('s1')
+  })
+  expect(api.closeSession).toHaveBeenLastCalledWith('s1')
+  expect(result.current.open).toEqual([])
+  expect(result.current.views.s1).toBeUndefined()
+  expect(result.current.activeId).toBeNull()
+  expect(result.current.loadedIds).toEqual(['s2'])
+})
+
+test('hasDraft detects text or attachment drafts and notifies only on empty/non-empty transitions', () => {
+  const events: string[] = []
+  const onChange = (e: Event) =>
+    events.push((e as CustomEvent<{ sessionId: string }>).detail.sessionId)
+  window.addEventListener(DRAFT_CHANGE_EVENT, onChange)
+  try {
+    expect(hasDraft('s1')).toBe(false)
+    writeDraft('s1', '   ')
+    expect(hasDraft('s1')).toBe(false)
+    expect(events).toEqual([])
+    writeDraft('s1', 'hello')
+    expect(hasDraft('s1')).toBe(true)
+    expect(events).toEqual(['s1'])
+    writeDraft('s1', 'hello world')
+    expect(events).toEqual(['s1'])
+    writeDraft('s1', '')
+    expect(hasDraft('s1')).toBe(false)
+    expect(events).toEqual(['s1', 's1'])
+    writeDraftAttachments('s1', [{ kind: 'file', path: 'C:\\a.txt', name: 'a.txt' }])
+    expect(hasDraft('s1')).toBe(true)
+    expect(events).toEqual(['s1', 's1', 's1'])
+    writeDraftAttachments('s1', [])
+    expect(hasDraft('s1')).toBe(false)
+    expect(events).toEqual(['s1', 's1', 's1', 's1'])
+  } finally {
+    window.removeEventListener(DRAFT_CHANGE_EVENT, onChange)
   }
 })

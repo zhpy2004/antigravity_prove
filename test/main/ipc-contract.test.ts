@@ -4,6 +4,8 @@ test('whitelisted methods pass', () => {
   for (const m of [
     'newSession',
     'loadSession',
+    'closeSession',
+    'loadedIds',
     'listSessions',
     'send',
     'cancel',

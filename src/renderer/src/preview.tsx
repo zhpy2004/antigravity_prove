@@ -185,6 +185,10 @@ let previewSettings: AppSettings = {
 }
 
 const api: AgyApi = {
+  closeSession: () => Promise.resolve(),
+  async loadedIds() {
+    return [SID]
+  },
   async changeConversation(_id, labels) {
     return labels
   },
