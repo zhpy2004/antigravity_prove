@@ -20,6 +20,10 @@ export function DiffFileBlock({
   actions,
   expanded,
   big,
+  active = false,
+  activeHunkIndex,
+  viewed,
+  onToggleViewed,
   onToggle,
   onFail
 }: {
@@ -38,6 +42,10 @@ export function DiffFileBlock({
   expanded: boolean
   /** Too large to open by default. */
   big: boolean
+  active?: boolean
+  activeHunkIndex?: number
+  viewed: boolean
+  onToggleViewed(): void
   onToggle(): void
   onFail(message: MessageKey): void
 }): React.JSX.Element {
@@ -56,6 +64,7 @@ export function DiffFileBlock({
           file={file}
           layout={layout}
           wordHighlight={wordHighlight}
+          activeHunkIndex={activeHunkIndex}
           comments={comments}
           actions={actions}
         />
@@ -78,8 +87,11 @@ export function DiffFileBlock({
       </button>
     )
   }
+  const classes = ['diff-file']
+  if (viewed) classes.push('viewed')
+  if (active) classes.push('active-file')
   return (
-    <section className="diff-file" data-path={stat.path}>
+    <section className={classes.join(' ')} data-path={stat.path}>
       <div className="diff-file-bar">
         <button
           type="button"
@@ -105,6 +117,15 @@ export function DiffFileBlock({
             </span>
           )}
         </button>
+        <label className="viewed-label">
+          <input
+            type="checkbox"
+            checked={viewed}
+            aria-label={t('markFileViewed', { path: stat.path })}
+            onChange={onToggleViewed}
+          />
+          <span>{t('diffViewed')}</span>
+        </label>
         <DiffFileMenu
           api={api}
           sessionId={sessionId}

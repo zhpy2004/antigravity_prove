@@ -10,7 +10,7 @@ import type { ConfigOption, SessionSummary } from '../../shared/types'
 import { Chat } from './components/Chat'
 import { DiffPane } from './components/diff/DiffPane'
 import { FilePreviewPane } from './components/FilePreviewPane'
-import { FilePreviewContext, type FileTarget } from './file-links'
+import { FilePreviewContext, OpenDiffContext, type FileTarget } from './file-links'
 import { Composer } from './components/Composer'
 import { PlanBox } from './components/PlanBox'
 import { SessionRail } from './components/SessionRail'
@@ -830,16 +830,18 @@ function Shell({ api, host }: { api: AgyApi; host: HostState }): React.JSX.Eleme
                 ) : view ? (
                   <>
                     <FilePreviewContext.Provider value={openPreview}>
-                      <Chat
-                        view={view}
-                        api={api}
-                        onRestart={onRestart}
-                        restarting={s.restarting}
-                        worktreeCleaned={worktreeCleaned}
-                        runningSubagents={runningSubagents}
-                        onOpenActivity={onChatOpenActivity}
-                        onOpenActivityItem={onOpenActivityItem}
-                      />
+                      <OpenDiffContext.Provider value={openDiff}>
+                        <Chat
+                          view={view}
+                          api={api}
+                          onRestart={onRestart}
+                          restarting={s.restarting}
+                          worktreeCleaned={worktreeCleaned}
+                          runningSubagents={runningSubagents}
+                          onOpenActivity={onChatOpenActivity}
+                          onOpenActivityItem={onOpenActivityItem}
+                        />
+                      </OpenDiffContext.Provider>
                     </FilePreviewContext.Provider>
                     <div className="dock">
                       <div className="column">
