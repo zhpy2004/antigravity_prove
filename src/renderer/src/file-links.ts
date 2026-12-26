@@ -12,6 +12,8 @@ export const FilePreviewContext = createContext<(file: FileTarget, trigger: HTML
   () => {}
 )
 
+export const OpenDiffContext = createContext<((path?: string) => void) | undefined>(undefined)
+
 /** Markdown may contain file URLs, drive paths or paths relative to the current document. */
 export function fileTarget(href: string, documentPath?: string): FileTarget | null {
   if (!href || href.startsWith('#') || href.startsWith('//')) return null

@@ -1,5 +1,6 @@
-import { memo, useMemo, useState } from 'react'
+import { memo, useContext, useMemo, useState } from 'react'
 import type { ToolItem } from '../../../shared/types'
+import { OpenDiffContext } from '../file-links'
 import { useI18n } from '../i18n'
 import { CollapsiblePanel } from './CollapsiblePanel'
 import { Diff } from './Diff'
@@ -10,8 +11,17 @@ export const TurnChanges = memo(
   function TurnChanges({ diffs }: { diffs: ToolItem['diffs'] }): React.JSX.Element | null {
     const [open, setOpen] = useState(false)
     const { t } = useI18n()
+    const onOpenDiff = useContext(OpenDiffContext)
     const { files, totals, edits } = useMemo(() => summarizeChanges(diffs), [diffs])
     if (!files) return null
+    const pathHeader = (path: string): React.JSX.Element =>
+      onOpenDiff ? (
+        <button type="button" className="diff-path diff-path-btn" onClick={() => onOpenDiff(path)}>
+          {path}
+        </button>
+      ) : (
+        <div className="diff-path">{path}</div>
+      )
     return (
       <div className="turn-changes">
         <button
@@ -38,7 +48,7 @@ export const TurnChanges = memo(
           {edits.map(({ edit, changes }, i) =>
             changes?.length ? (
               <div className="diff" key={i}>
-                <div className="diff-path">{edit.path}</div>
+                {pathHeader(edit.path)}
                 <pre className="diff-body">
                   {changes.map((line, n) => (
                     <span key={n} className={`diff-line ${line.kind}`}>
@@ -46,6 +56,11 @@ export const TurnChanges = memo(
                     </span>
                   ))}
                 </pre>
+              </div>
+            ) : onOpenDiff ? (
+              <div className="diff" key={i}>
+                {pathHeader(edit.path)}
+                <Diff {...edit} showPath={false} />
               </div>
             ) : (
               <Diff key={i} {...edit} />

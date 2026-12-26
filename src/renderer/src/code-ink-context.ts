@@ -1,7 +1,7 @@
 import { createContext, useContext, useMemo } from 'react'
 
 /** Paint a slice of a tokenized block so line anchors can wrap the original source. */
-type Painter = (start?: number, end?: number) => React.ReactNode
+export type Painter = (start?: number, end?: number) => React.ReactNode
 export const plainPainter =
   (text: string): Painter =>
   (start, end) =>
