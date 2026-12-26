@@ -406,6 +406,14 @@ export async function createPrototype(base: AgyApi, options: ConfigOption[]): Pr
       for (const e of sessions[id].history) listeners.forEach((fn) => fn(e))
       return initial(id)
     },
+    async resumeSession(id, cwd) {
+      opened.add(id)
+      if (!sessions[id]) makeSession('工作区任务', cwd, id)
+      return initial(id)
+    },
+    async sessionSnapshot() {
+      return null
+    },
     async send(id, text, attachments) {
       if (running.has(id)) {
         sessions[id].queue.push({

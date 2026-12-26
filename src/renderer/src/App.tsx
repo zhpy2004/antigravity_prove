@@ -87,7 +87,7 @@ export default function App({ api = window.agy }: { api?: AgyApi }): React.JSX.E
 function Shell({ api, host }: { api: AgyApi; host: HostState }): React.JSX.Element {
   const { t, lang } = useI18n()
   const uxStudy = useContext(UxStudyContext)
-  const s = useSessions(api)
+  const s = useSessions(api, host.agent.info?.canResumeSession)
   const [page, setPage] = useState<'chat' | 'settings'>('chat')
   const [section, setSection] = useState<SettingsSection>('general')
   // The banner's "Log in" asks the account page for the login step, once per click.

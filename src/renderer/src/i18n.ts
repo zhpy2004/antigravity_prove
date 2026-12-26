@@ -97,6 +97,7 @@ const en = {
   desktopNote:
     "This conversation was created in the Antigravity desktop app. agy only replays its title, so its earlier history can't be shown here.",
   loadingSession: 'Loading session…',
+  connectingSession: 'Connecting session…',
   working: 'Working',
   workingDots: 'Working…',
   thinkingDots: 'Thinking…',
@@ -808,6 +809,7 @@ const zh: Record<MessageKey, string> = {
   desktopNote:
     '这个对话是在 Antigravity 桌面版里创建的。agy 只回放它的标题，所以这里看不到之前的历史。',
   loadingSession: '正在加载会话…',
+  connectingSession: '正在连接会话…',
   working: '运行中',
   workingDots: '运行中…',
   thinkingDots: '思考中…',

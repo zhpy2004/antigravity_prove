@@ -281,6 +281,7 @@ export function Composer({
     for (const id of ids) on ? sending.current.add(id) : sending.current.delete(id)
     setInflight(new Set(sending.current))
   }
+  const connecting = view.connecting === true
   const submit = (): void => {
     const sent = text
     const files = att.items
@@ -295,7 +296,8 @@ export function Composer({
         blocks.length === 0 &&
         rs.length === 0) ||
       blockedReason ||
-      worktreeCleaned
+      worktreeCleaned ||
+      connecting
     )
       return
     const out = withComments(
@@ -364,7 +366,12 @@ export function Composer({
   const petMoodNow = usePetMood(view, usage, modelName)
 
   return (
-    <div className="composer" data-testid="composer" ref={boxRef}>
+    <div
+      className="composer"
+      data-testid="composer"
+      ref={boxRef}
+      aria-busy={connecting || undefined}
+    >
       <DropVeil zone={dropZone} />
       <QuotaBanner
         usage={usage}
@@ -730,8 +737,12 @@ export function Composer({
             type="button"
             className="send-button"
             aria-label={t('send')}
-            title={blockedReason ?? (running ? t('queueTip') : t('sendTip'))}
-            disabled={empty || !!blockedReason || worktreeCleaned}
+            title={
+              connecting
+                ? t('connectingSession')
+                : (blockedReason ?? (running ? t('queueTip') : t('sendTip')))
+            }
+            disabled={empty || !!blockedReason || worktreeCleaned || connecting}
             onClick={submit}
           >
             <Icon name="arrowUp" size={16} />

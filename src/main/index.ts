@@ -5,6 +5,7 @@ import { WidgetPreview } from './widget-preview'
 import { ActivityService } from './activity-service'
 import { isValidActivityItemId } from './activity-clear-store'
 import { UUID_RE } from './brain-activity'
+import { readTranscriptSnapshot } from './transcript-snapshot'
 import { WorkService, WORK_TOOLS } from './work-service'
 import type { ScheduleInput, WorkAction } from '../shared/work'
 import { describeSchedule, nextTime, scheduleTime } from '../shared/schedule-rules'
@@ -872,7 +873,28 @@ async function authorizeActivitySession(sid: unknown): Promise<string> {
   throw Error('ACTIVITY_SESSION')
 }
 
+async function authorizeNonArchivedSession(sid: unknown, errorCode: string): Promise<string> {
+  if (typeof sid !== 'string' || !UUID_RE.test(sid)) throw Error(errorCode)
+  if (!archived || restarting) await agentReady.catch(() => {})
+  if (archived?.get(sid)) throw Error(errorCode)
+  if (ownSessions?.ids().has(sid) || manager?.isLoaded(sid)) return sid
+  if (!manager) await agentReady.catch(() => {})
+  if (archived?.get(sid)) throw Error(errorCode)
+  if (
+    manager?.isLoaded(sid) ||
+    ownSessions?.ids().has(sid) ||
+    (manager && (await manager.listSessions().catch(() => [])).some((s) => s.sessionId === sid))
+  ) {
+    return sid
+  }
+  throw Error(errorCode)
+}
+
 async function dispatch(method: string, args: unknown[]): Promise<unknown> {
+  if (method === 'sessionSnapshot') {
+    const sid = await authorizeNonArchivedSession(args[0], 'SNAPSHOT_SESSION')
+    return readTranscriptSnapshot(app.getPath('home'), sid)
+  }
   if (method === 'work') {
     if (!work) await agentReady
     if (!work || typeof args[0] !== 'string') throw Error('WORK_OFFLINE')
@@ -1106,6 +1128,20 @@ async function dispatch(method: string, args: unknown[]): Promise<unknown> {
     args = [args[0], sanitizeFeatures(args[1])]
   }
   const m = manager as unknown as Record<string, (...a: unknown[]) => unknown>
+  if (method === 'resumeSession') {
+    const sid = await authorizeNonArchivedSession(args[0], 'RESUME_SESSION')
+    const cwd = args[1]
+    if (typeof cwd !== 'string') throw Error('RESUME_INPUT')
+    worktrees?.assertNotRemoving(sid, cwd)
+    const init = await manager.resumeSession(sid, cwd)
+    git?.noteSession(sid, cwd)
+    try {
+      worktrees?.touch(cwd, undefined, sid)
+    } catch {
+      /* a failed lastOpenedAt write must not fail the session */
+    }
+    return init
+  }
   if (method === 'loadSession' && typeof args[0] === 'string')
     worktrees?.assertNotRemoving(args[0], typeof args[1] === 'string' ? args[1] : undefined)
   const loadingId = method === 'loadSession' && typeof args[0] === 'string' ? args[0] : null

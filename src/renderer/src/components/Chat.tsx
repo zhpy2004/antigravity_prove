@@ -633,9 +633,16 @@ export const Chat = memo(function Chat({
     setPos(null)
     el.scrollTo?.({ top: el.scrollHeight, behavior: reduced ? 'instant' : 'smooth' })
   }
+  const showSkeleton = view.loading === true && view.items.length === 0
+  const showResumeBar = view.connecting === true || showSkeleton
   return (
     <div className="chat-stage">
       {paths.popup}
+      {showResumeBar && (
+        <div className="resume-bar connecting" role="status" aria-live="polite">
+          <span>{t(view.connecting ? 'connectingSession' : 'loadingSession')}</span>
+        </div>
+      )}
       <div
         className="chat"
         role="log"
@@ -671,9 +678,13 @@ export const Chat = memo(function Chat({
               revision={view.items.length * 2 + Number(view.running)}
             />
           )}
-          {view.loading && view.items.length === 0 && (
-            <div className="notice" role="status">
-              {t('loadingSession')}
+          {showSkeleton && (
+            <div className="skeleton-wrap" aria-hidden="true">
+              <div className="skel w-40" />
+              <div className="skel w-75" />
+              <div className="skel w-90" />
+              <div className="skel w-58" />
+              <div className="skel w-80" />
             </div>
           )}
           <LiveSubagentRows items={runningSubagents} onOpen={onOpenActivityItem} />

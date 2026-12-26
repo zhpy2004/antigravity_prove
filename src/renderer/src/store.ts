@@ -12,7 +12,8 @@ import type {
   SessionInit,
   SessionSummary,
   SessionView,
-  SlashCommand
+  SlashCommand,
+  TranscriptItem
 } from '../../shared/types'
 
 export type SessionStatus = 'running' | 'loading'
@@ -36,6 +37,8 @@ type Action =
   | { type: 'deactivate' } // back to the welcome screen
   | { type: 'reset'; id: string } // about to re-load: agy will replay the whole history
   | { type: 'loading'; id: string; cwd: string; title?: string; source?: 'desktop' | 'app' }
+  | { type: 'snapshot'; id: string; items: TranscriptItem[] }
+  | { type: 'fallbackLoad'; id: string }
   | { type: 'loadFailed'; id: string; message: string; worktreeGone?: boolean }
   | { type: 'restarting'; value: boolean }
 
@@ -105,7 +108,8 @@ function reducer(s: State, a: Action): State {
         tierName: init.tierName ?? base.tierName,
         cwd: cwd ?? base.cwd,
         exited: false,
-        loading: false
+        loading: false,
+        connecting: false
       }
       const open = s.open.includes(init.sessionId) ? s.open : [...s.open, init.sessionId]
       const activeId = keepActive && s.activeId ? s.activeId : init.sessionId
@@ -139,17 +143,44 @@ function reducer(s: State, a: Action): State {
       const views = { ...s.views, [a.id]: view }
       return { ...s, ...withViewMeta(s, views, a.id, prev, view), open, activeId: a.id }
     }
+    case 'snapshot': {
+      const prev = s.views[a.id]
+      if (!prev || !prev.loading) return s
+      const view: SessionView = {
+        ...prev,
+        items: a.items,
+        loading: false,
+        connecting: true
+      }
+      const views = { ...s.views, [a.id]: view }
+      return { ...s, ...withViewMeta(s, views, a.id, prev, view) }
+    }
+    case 'fallbackLoad': {
+      const prev = s.views[a.id]
+      if (!prev) return s
+      const view: SessionView = {
+        ...emptyView(a.id, {
+          cwd: prev.cwd,
+          title: prev.title,
+          source: prev.source
+        }),
+        loading: true,
+        connecting: false
+      }
+      const views = { ...s.views, [a.id]: view }
+      return { ...s, ...withViewMeta(s, views, a.id, prev, view) }
+    }
     case 'loadFailed': {
       const prev = s.views[a.id]
       if (!prev) return s
       // A cleaned-up worktree is not an error: the chat shows a read-only empty state instead.
       if (a.worktreeGone) {
-        const gone = { ...prev, loading: false, worktreeGone: true }
+        const gone = { ...prev, loading: false, connecting: false, worktreeGone: true }
         const views = { ...s.views, [a.id]: gone }
         return { ...s, ...withViewMeta(s, views, a.id, prev, gone) }
       }
       const failed = applyHostEvent(
-        { ...prev, loading: false },
+        { ...prev, loading: false, connecting: false },
         { kind: 'turn_error', message: a.message }
       )
       const views = { ...s.views, [a.id]: failed }
@@ -158,7 +189,10 @@ function reducer(s: State, a: Action): State {
   }
 }
 
-export function useSessions(api: AgyApi): {
+export function useSessions(
+  api: AgyApi,
+  canResumeSession?: boolean
+): {
   views: Record<string, SessionView>
   queues: Record<string, QueuedPrompt[]>
   sessionStatuses: Record<string, SessionStatus>
@@ -184,8 +218,10 @@ export function useSessions(api: AgyApi): {
     restarting: false
   })
   const latest = useRef(state)
+  const canResumeRef = useRef(canResumeSession)
   useEffect(() => {
     latest.current = state
+    canResumeRef.current = canResumeSession
   })
   const inFlight = useRef<Promise<void> | null>(null)
   const pendingRef = useRef<StampedManagerEvent[]>([])
@@ -315,21 +351,12 @@ export function useSessions(api: AgyApi): {
     inFlight.current = run()
     return inFlight.current
   }, [api, flushPending])
-  /** Open a listed session: switch to it if already open, else show it at once and load it. */
-  const selectSession = useCallback(
-    (summary: SessionSummary): void => {
-      const id = summary.sessionId
-      flushPending()
-      if (latest.current.open.includes(id)) {
-        dispatch({ type: 'active', id })
-        return
-      }
-      const cwd = summary.cwd ?? ''
-      dispatch({ type: 'loading', id, cwd, title: summary.title, source: summary.source })
+  const runLoad = useCallback(
+    (summary: SessionSummary, id: string, cwd: string): void => {
       api.loadSession(id, cwd).then(
         (init) => {
           flushPending()
-          dispatch({ type: 'open', init, cwd })
+          dispatch({ type: 'open', init, cwd, keepActive: latest.current.activeId !== id })
         },
         (e: unknown) => {
           flushPending()
@@ -343,6 +370,55 @@ export function useSessions(api: AgyApi): {
       )
     },
     [api, flushPending]
+  )
+  /** Open a listed session: paint local snapshot + attach via session/resume when supported, else fall back to session/load. */
+  const selectSession = useCallback(
+    (summary: SessionSummary): void => {
+      const id = summary.sessionId
+      flushPending()
+      if (latest.current.open.includes(id)) {
+        dispatch({ type: 'active', id })
+        return
+      }
+      const cwd = summary.cwd ?? ''
+      dispatch({ type: 'loading', id, cwd, title: summary.title, source: summary.source })
+      if (canResumeRef.current !== true) {
+        runLoad(summary, id, cwd)
+        return
+      }
+      void api
+        .sessionSnapshot(id)
+        .catch(() => null)
+        .then((snap) => {
+          if (!snap || snap.items.length === 0) {
+            runLoad(summary, id, cwd)
+            return
+          }
+          flushPending()
+          dispatch({ type: 'snapshot', id, items: snap.items })
+          api.resumeSession(id, cwd).then(
+            (init) => {
+              flushPending()
+              dispatch({ type: 'open', init, cwd, keepActive: latest.current.activeId !== id })
+            },
+            (e: unknown) => {
+              flushPending()
+              if (summary.worktree === 'removed') {
+                dispatch({
+                  type: 'loadFailed',
+                  id,
+                  message: e instanceof Error ? e.message : String(e),
+                  worktreeGone: true
+                })
+                return
+              }
+              dispatch({ type: 'fallbackLoad', id })
+              runLoad(summary, id, cwd)
+            }
+          )
+        })
+    },
+    [api, flushPending, runLoad]
   )
   return { ...state, setActive, clearActive, openSession, restart, selectSession }
 }
