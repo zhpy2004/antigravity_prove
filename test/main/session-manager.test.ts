@@ -609,3 +609,21 @@ test('first turn on a forked branch sending /usage includes fork preamble so it 
   expect(turnEnds()[1]).not.toHaveProperty('skipQuotaRefresh')
   expect(turnEnds()[1]).not.toHaveProperty('usageCommandText')
 })
+
+test('resumeSession attaches via session/resume without calling session/load and deduplicates concurrent calls', async () => {
+  const [a, b] = await Promise.all([
+    manager.resumeSession('s-old', 'C:\\w'),
+    manager.resumeSession('s-old', 'C:\\w')
+  ])
+  expect(a.sessionId).toBe('s-old')
+  expect(b.sessionId).toBe('s-old')
+  expect(logged().filter((m) => m.method === 'session/resume')).toHaveLength(1)
+  expect(logged().filter((m) => m.method === 'session/load')).toHaveLength(0)
+  expect(manager.isLoaded('s-old')).toBe(true)
+})
+
+test('resumeSession rejects when session/resume fails without falling back to session/load', async () => {
+  await expect(manager.resumeSession('missing-session', 'C:\\w')).rejects.toThrow(/not found/i)
+  expect(logged().filter((m) => m.method === 'session/load')).toHaveLength(0)
+  expect(manager.isLoaded('missing-session')).toBe(false)
+})

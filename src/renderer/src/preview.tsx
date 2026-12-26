@@ -243,6 +243,16 @@ const api: AgyApi = {
       tierName: 'Antigravity Starter Quota'
     } as SessionInit
   },
+  async resumeSession(id) {
+    return {
+      sessionId: id,
+      configOptions: previewOptions,
+      tierName: 'Antigravity Starter Quota'
+    } as SessionInit
+  },
+  async sessionSnapshot() {
+    return null
+  },
   async newSession() {
     return {
       sessionId: 'new-1',

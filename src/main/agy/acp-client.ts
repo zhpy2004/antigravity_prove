@@ -98,8 +98,7 @@ export class AcpClient extends EventEmitter {
     this.loadSupported = info.canLoadSession === true
     const close = r?.agentCapabilities?.sessionCapabilities?.close
     this.closeSupported = !!close && typeof close === 'object' && !Array.isArray(close)
-    const resume = r?.agentCapabilities?.sessionCapabilities?.resume
-    this.resumeSupported = !!resume && typeof resume === 'object' && !Array.isArray(resume)
+    this.resumeSupported = info.canResumeSession === true
     return info
   }
 
@@ -260,6 +259,7 @@ interface WireInitialize {
 /** Missing fields get safe defaults: no images, no logout, no login methods. */
 function toAgentInfo(r: WireInitialize | null): AgentInfo {
   const caps = r?.agentCapabilities
+  const resume = caps?.sessionCapabilities?.resume
   const methods = Array.isArray(r?.authMethods) ? r.authMethods : []
   return {
     ...(typeof r?.agentInfo?.name === 'string' ? { name: r.agentInfo.name } : {}),
@@ -279,6 +279,7 @@ function toAgentInfo(r: WireInitialize | null): AgentInfo {
       embeddedContext: caps?.promptCapabilities?.embeddedContext === true
     },
     canLoadSession: caps?.loadSession === true,
+    canResumeSession: !!resume && typeof resume === 'object' && !Array.isArray(resume),
     canLogout: !!caps?.auth?.logout
   }
 }

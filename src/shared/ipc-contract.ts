@@ -39,7 +39,8 @@ import type {
   RuntimeCatalog,
   SessionInit,
   ForkResult,
-  SessionSummary
+  SessionSummary,
+  TranscriptSnapshot
 } from './types'
 
 export type CatalogSurface = 'welcome' | 'settings' | 'session'
@@ -121,6 +122,8 @@ export type AgyMethod =
   | 'newSession'
   | 'forkSession'
   | 'loadSession'
+  | 'resumeSession'
+  | 'sessionSnapshot'
   | 'changeConversation'
   | 'listSessions'
   | 'send'
@@ -196,6 +199,8 @@ const METHODS: ReadonlySet<string> = new Set<AgyMethod>([
   'newSession',
   'forkSession',
   'loadSession',
+  'resumeSession',
+  'sessionSnapshot',
   'changeConversation',
   'listSessions',
   'send',
@@ -278,6 +283,8 @@ export interface AgyApi {
   newSession(cwd: string, features?: Record<string, boolean>): Promise<SessionInit>
   forkSession(parent: string, turn: number, name: string): Promise<ForkResult>
   loadSession(id: string, cwd: string): Promise<SessionInit>
+  resumeSession(id: string, cwd: string): Promise<SessionInit>
+  sessionSnapshot(id: string): Promise<TranscriptSnapshot | null>
   changeConversation(sessionId: string, labels: ConversationLabels): Promise<ConversationLabels>
   listSessions(): Promise<SessionSummary[]>
   send(id: string, text: string, attachments?: Attachment[]): Promise<'sent' | 'queued'>

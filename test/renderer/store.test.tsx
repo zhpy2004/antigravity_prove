@@ -143,3 +143,123 @@ test('streaming chunks coalesce per animation frame and flush immediately on ter
     window.cancelAnimationFrame = origCaf
   }
 })
+
+test('cold-open with local snapshot paints immediately in connecting state and attaches via resumeSession', async () => {
+  const api = fakeApi()
+  let finishResume: (init: { sessionId: string; configOptions: [] }) => void = () => {}
+  api.sessionSnapshot.mockResolvedValue({
+    sessionId: 's-hist',
+    items: [
+      { type: 'user', id: 'snap-u', text: 'Earlier question' },
+      { type: 'agent', id: 'snap-a', text: 'Earlier answer' }
+    ],
+    truncated: false
+  })
+  api.resumeSession.mockImplementation(
+    () =>
+      new Promise((resolve) => {
+        finishResume = resolve
+      })
+  )
+
+  const { result } = renderHook(() => useSessions(api, true))
+  await act(async () => {
+    result.current.selectSession({ sessionId: 's-hist', cwd: 'C:\\repo', title: 'Hist' })
+    await Promise.resolve()
+  })
+
+  expect(result.current.activeId).toBe('s-hist')
+  expect(result.current.views['s-hist'].items).toHaveLength(2)
+  expect(result.current.views['s-hist'].connecting).toBe(true)
+  expect(result.current.views['s-hist'].loading).toBe(false)
+  expect(api.resumeSession).toHaveBeenCalledWith('s-hist', 'C:\\repo')
+  expect(api.loadSession).not.toHaveBeenCalled()
+
+  // Switching away before resume resolves keeps focus on the newer session.
+  act(() => result.current.openSession({ sessionId: 's-other', configOptions: [] }, 'C:\\other'))
+  expect(result.current.activeId).toBe('s-other')
+
+  await act(async () => {
+    finishResume({ sessionId: 's-hist', configOptions: [] })
+    await Promise.resolve()
+  })
+  expect(result.current.activeId).toBe('s-other')
+  expect(result.current.views['s-hist'].connecting).toBe(false)
+  expect(result.current.views['s-hist'].items).toHaveLength(2)
+})
+
+test('cold-open falls back to loadSession when snapshot is missing or resumeSession rejects', async () => {
+  const api = fakeApi()
+  // Case 1: missing snapshot -> never calls resumeSession
+  api.sessionSnapshot.mockResolvedValueOnce(null)
+  const { result } = renderHook(() => useSessions(api, true))
+  await act(async () => {
+    result.current.selectSession({ sessionId: 's-nosnap', cwd: 'C:\\repo', title: 'NoSnap' })
+    await Promise.resolve()
+  })
+  expect(api.resumeSession).not.toHaveBeenCalled()
+  expect(api.loadSession).toHaveBeenCalledWith('s-nosnap', 'C:\\repo')
+
+  // Case 2: snapshot present, resumeSession rejects -> clears snapshot, sets loading, calls loadSession
+  api.sessionSnapshot.mockResolvedValueOnce({
+    sessionId: 's-reject',
+    items: [{ type: 'agent', id: 'snap-a', text: 'Stale snapshot' }],
+    truncated: false
+  })
+  api.resumeSession.mockRejectedValueOnce(new Error('session not found'))
+  let finishLoad: (init: { sessionId: string; configOptions: [] }) => void = () => {}
+  api.loadSession.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        finishLoad = resolve
+      })
+  )
+  await act(async () => {
+    result.current.selectSession({ sessionId: 's-reject', cwd: 'C:\\repo', title: 'Reject' })
+    await Promise.resolve()
+    await Promise.resolve()
+    await Promise.resolve()
+  })
+  expect(api.resumeSession).toHaveBeenCalledWith('s-reject', 'C:\\repo')
+  expect(api.loadSession).toHaveBeenCalledWith('s-reject', 'C:\\repo')
+  expect(result.current.views['s-reject'].items).toEqual([])
+  expect(result.current.views['s-reject'].connecting).toBe(false)
+  expect(result.current.views['s-reject'].loading).toBe(true)
+
+  await act(async () => {
+    finishLoad({ sessionId: 's-reject', configOptions: [] })
+    await Promise.resolve()
+  })
+  expect(result.current.views['s-reject'].loading).toBe(false)
+})
+
+test('resume-mode reload events preserve visible transcript while applying', () => {
+  const api = fakeApi()
+  let push: (e: ManagerEvent) => void = () => {}
+  api.onEvent.mockImplementation((cb: (e: ManagerEvent) => void) => {
+    push = cb
+    return () => {}
+  })
+  const { result } = renderHook(() => useSessions(api, true))
+  act(() => result.current.openSession({ sessionId: 's1', configOptions: [] }, 'C:\\w'))
+  act(() => {
+    push({ sessionId: 's1', type: 'host', event: { kind: 'turn_start', text: 'hello' } })
+    push({
+      sessionId: 's1',
+      type: 'host',
+      event: { kind: 'reload', phase: 'start', mode: 'resume' }
+    })
+  })
+  expect(result.current.views.s1.items).toHaveLength(1)
+  expect(result.current.views.s1.applying).toBe(true)
+  expect(result.current.views.s1.loading).toBe(false)
+  act(() => {
+    push({
+      sessionId: 's1',
+      type: 'host',
+      event: { kind: 'reload', phase: 'done', configOptions: [] }
+    })
+  })
+  expect(result.current.views.s1.items).toHaveLength(1)
+  expect(result.current.views.s1.applying).toBe(false)
+})

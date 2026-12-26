@@ -314,6 +314,14 @@ export function applyHostEvent(v: SessionView, e: HostEvent): SessionView {
     }
     case 'reload': {
       if (e.phase === 'start') {
+        if (e.mode === 'resume') {
+          return {
+            ...v,
+            loading: false,
+            applying: true,
+            beforeReload: v.beforeReload ?? v
+          }
+        }
         // agy replays the whole history on session/load: start from an empty transcript.
         const { cwd, title, tierName, configOptions, source } = v
         return {
