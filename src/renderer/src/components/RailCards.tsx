@@ -4,6 +4,7 @@ import { fileUrlToPath, folderName } from '../../../shared/paths'
 import type { ChangesSummary } from '../../../shared/git-types'
 import type { SessionSummary, SessionView, ToolKind } from '../../../shared/types'
 import type { AgyApi } from '../../../shared/ipc-contract'
+import { CollapsiblePanel } from './CollapsiblePanel'
 import { Icon } from './Icon'
 import { useI18n, type MessageKey } from '../i18n'
 import { usePathMenu } from './use-path-menu'
@@ -29,7 +30,7 @@ export function RailCard({
   const head = (
     <button type="button" className="rail-card-head" aria-expanded={open} onClick={toggle}>
       <h4>{title}</h4>
-      <Icon name={open ? 'chevronDown' : 'chevronRight'} size={14} />
+      <Icon name="chevronRight" size={14} className="disc-chev" />
     </button>
   )
   return (
@@ -42,7 +43,9 @@ export function RailCard({
       ) : (
         head
       )}
-      {open && <div className="rail-card-body">{children}</div>}
+      <CollapsiblePanel open={open}>
+        <div className="rail-card-body">{children}</div>
+      </CollapsiblePanel>
     </section>
   )
 }

@@ -5,6 +5,7 @@ import { FilePreviewContext } from '../file-links'
 import { useI18n } from '../i18n'
 import { useDisclosureState } from '../session-continuity'
 import { RawParamsToggle } from './ActivityStepBody'
+import { CollapsiblePanel } from './CollapsiblePanel'
 import { Diff } from './Diff'
 import { Icon } from './Icon'
 import { KIND_ICON, toolLineLabel } from './tool-label'
@@ -49,7 +50,7 @@ export const ToolRow = memo(function ToolRow({
     >
       <Icon name={KIND_ICON[item.kind] ?? 'tool'} />
       {failure && <span className="tool-failure">{failure}</span>}
-      <span className="tool-summary" title={path ?? item.title}>
+      <span className={`tool-summary${isLive ? ' shimmer-text' : ''}`} title={path ?? item.title}>
         {line}
       </span>
       {!!item.images?.length && (
@@ -58,11 +59,9 @@ export const ToolRow = memo(function ToolRow({
       {item.startedAt !== undefined && (
         <span className="tool-meta">{formatElapsed(seconds, t)}</span>
       )}
-      {!failed && item.status === 'completed' ? (
-        <Icon name="check" size={14} className="tool-state" />
-      ) : failed ? (
+      {failed ? (
         <Icon name="x" size={14} className="tool-state" />
-      ) : (
+      ) : item.status === 'completed' ? null : (
         <span className="tool-state" aria-label={item.status} />
       )}
     </button>
@@ -88,7 +87,7 @@ export const ToolRow = memo(function ToolRow({
           {t(seconds >= 120 ? 'toolSlow' : 'toolWaiting')}
         </div>
       )}
-      {open && (
+      <CollapsiblePanel open={open}>
         <div className="tool-detail">
           <div className="tool-name">{item.name}</div>
           {item.paths.length > 0 && (
@@ -117,7 +116,7 @@ export const ToolRow = memo(function ToolRow({
           ))}
           <ToolResults item={item} />
         </div>
-      )}
+      </CollapsiblePanel>
     </div>
   )
 })

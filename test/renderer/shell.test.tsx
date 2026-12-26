@@ -79,11 +79,11 @@ test('title bar: session title, and the rail toggle shows/hides the Context card
   await openOne()
   const bar = screen.getByRole('banner')
   expect(bar).toHaveTextContent('Probe')
-  expect(screen.getByText(/^Context/)).toBeInTheDocument()
-  await userEvent.click(within(bar).getByRole('button', { name: 'Hide session rail' }))
   expect(screen.queryByText(/^Context/)).toBeNull()
   await userEvent.click(within(bar).getByRole('button', { name: 'Show session rail' }))
   expect(screen.getByText(/^Context/)).toBeInTheDocument()
+  await userEvent.click(within(bar).getByRole('button', { name: 'Hide session rail' }))
+  expect(screen.queryByText(/^Context/)).toBeNull()
 })
 
 test('title bar: sidebar toggle, also on Ctrl+B', async () => {

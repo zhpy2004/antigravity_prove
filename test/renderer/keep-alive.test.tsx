@@ -97,6 +97,7 @@ test('switching WorkspaceTools tabs keeps DiffPane scope, expanded files, scroll
   render(<App api={api} />)
 
   await user.click(await screen.findByRole('button', { name: 'Main' }))
+  await user.click(screen.getByRole('button', { name: 'Show session rail' }))
   await user.click(await screen.findByRole('button', { name: /Open diff/ }))
   await screen.findByText('a.ts')
 

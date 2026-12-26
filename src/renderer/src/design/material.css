@@ -1,8 +1,3 @@
-.glass-filters {
-  position: fixed;
-  pointer-events: none;
-}
-
 /* Resting, focused and elevated surfaces share a light source and the app's violet palette. */
 html[data-material='study'] {
   --study-card: color-mix(in srgb, var(--bg-2) 83%, var(--accent) 7%);
@@ -308,42 +303,23 @@ html[data-material='study'] {
 }
 /* All custom floating menus, including portalled and workspace menus, use one material. */
 html[data-material='study']
-  :is(.menu, .quota-pop, .tools-menu, .task-actions, .dev-popup, .reply-box, .reply-bubble) {
-  background: linear-gradient(145deg, var(--surface-2), transparent 45%), var(--study-popup);
-  border-color: var(--border-strong);
-  backdrop-filter: blur(14px) saturate(108%);
-  box-shadow:
-    inset 0 1px 0 var(--study-hairline),
-    0 2px 5px var(--study-shadow),
-    0 15px 30px -8px var(--study-shadow);
-}
-/* Keep the glass refraction and the two fine colour fringes off menu labels. */
-html[data-material='study']
   :is(
     .menu,
+    .ctx-ring-pop,
     .quota-pop,
     .tools-menu,
     .task-actions,
     .dev-popup,
     .reply-box,
     .reply-bubble
-  )::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  pointer-events: none;
-  backdrop-filter: url(#glass-rim);
-  mask-image: linear-gradient(
-    to bottom,
-    black,
-    transparent 4px,
-    transparent calc(100% - 4px),
-    black
-  );
+  ) {
+  background: var(--study-popup);
+  border-color: var(--border-strong);
+  backdrop-filter: blur(14px);
   box-shadow:
-    inset 1px 1px 0 var(--study-cool),
-    inset -1px -1px 0 var(--study-warm);
+    inset 0 1px 0 var(--study-hairline),
+    0 2px 5px var(--study-shadow),
+    0 14px 28px -10px var(--study-shadow);
 }
 [data-material='study'] .slash-item.on {
   background-color: var(--accent-soft);
@@ -352,17 +328,7 @@ html[data-material='study']
   [data-material='study'] .composer:focus-within {
     border-color: Highlight;
   }
-  [data-material='study'] .composer:focus-within::before,
-  html[data-material='study']
-    :is(
-      .menu,
-      .quota-pop,
-      .tools-menu,
-      .task-actions,
-      .dev-popup,
-      .reply-box,
-      .reply-bubble
-    )::before {
+  [data-material='study'] .composer:focus-within::before {
     display: none;
   }
 }

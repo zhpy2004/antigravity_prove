@@ -30,7 +30,12 @@ function visibleItems(items: TranscriptItem[]): TranscriptItem[] {
 const EMPTY_DIFFS: ToolItem['diffs'] = []
 
 export type TurnRow =
-  | { kind: 'item'; item: TranscriptItem; finalDiffs?: ToolItem['diffs'] }
+  | {
+      kind: 'item'
+      item: TranscriptItem
+      finalDiffs?: ToolItem['diffs']
+      turnDurationMs?: number
+    }
   | { kind: 'activity'; steps: TranscriptItem[]; live: boolean; durationMs?: number }
   | { kind: 'changes'; id: string; diffs: ToolItem['diffs'] }
 
@@ -105,6 +110,7 @@ export function turnRows(
     if (lastGroup && !live) lastGroup.durationMs = prompt?.durationMs
     if (!live && replyRow) {
       replyRow.finalDiffs = diffs.length ? diffs : EMPTY_DIFFS
+      if (prompt?.durationMs !== undefined) replyRow.turnDurationMs = prompt.durationMs
     } else if (diffs.length) rows.push({ kind: 'changes', id: first.id, diffs })
     start = end
   }
