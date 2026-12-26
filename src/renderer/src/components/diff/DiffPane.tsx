@@ -13,6 +13,7 @@ import type { SessionView } from '../../../../shared/types'
 import { requestSubmitComments, useComments } from '../../comments-store'
 import { useGitDiff, type PrState } from '../../git-store'
 import { useI18n, type MessageKey } from '../../i18n'
+import { useViewedFiles } from '../../session-continuity'
 import { CommentCard } from './CommentBox'
 import { DiffFileBlock } from './DiffFileBlock'
 import { DiffToolbar } from './DiffToolbar'
@@ -28,6 +29,42 @@ interface Entry {
   stat: FileStat
   file?: DiffFile
   big: boolean
+}
+
+interface StepTarget {
+  path: string
+  hunkIndex: number | null
+}
+
+function isEditableOrModal(target: EventTarget | null): boolean {
+  if (document.querySelector('[role="dialog"][aria-modal="true"]')) return true
+  if (!(target instanceof Element)) return false
+  if (target.closest('input, textarea, select, [role="dialog"], [role="menu"], [role="listbox"]'))
+    return true
+  if (target.closest('[contenteditable]:not([contenteditable="false"])')) return true
+  return target instanceof HTMLElement && target.isContentEditable
+}
+
+function resolveFocusPath(
+  focusPath: string | undefined,
+  entries: Entry[],
+  root: string | undefined
+): string | undefined {
+  if (!focusPath) return undefined
+  if (entries.some((e) => e.stat.path === focusPath)) return focusPath
+  const slash = focusPath.replace(/\\/g, '/')
+  if (entries.some((e) => e.stat.path === slash)) return slash
+  if (root) {
+    const base = root.replace(/\\/g, '/').replace(/\/+$/, '')
+    const win = /^[a-z]:\//i.test(base)
+    const prefix = (win ? base.toLowerCase() : base) + '/'
+    const candidate = win ? slash.toLowerCase() : slash
+    if (candidate.startsWith(prefix)) {
+      const rel = slash.slice(prefix.length)
+      if (entries.some((e) => e.stat.path === rel)) return rel
+    }
+  }
+  return undefined
 }
 
 function toEntries(stats: FileStat[], files: DiffFile[]): Entry[] {
@@ -111,6 +148,11 @@ export function DiffPane({
 
   // Pending comments, matched to the diff after every refresh.
   const sessionId = view.sessionId
+  const [viewedFiles, toggleViewed] = useViewedFiles(sessionId)
+  const viewedCount = useMemo(
+    () => entries.reduce((n, e) => n + (viewedFiles.has(e.stat.path) ? 1 : 0), 0),
+    [entries, viewedFiles]
+  )
   const { comments, byPath, add, update, remove, reanchorAll } = useComments(sessionId)
   const lineActions = useMemo(
     () => ({ sessionId, add, update, remove }),
@@ -137,12 +179,70 @@ export function DiffPane({
   }, [notice])
   const fail = (m: MessageKey): void => setNotice(m)
 
+  const repoRoot = result?.repo.kind === 'repo' ? result.repo.root : undefined
+  const resolvedFocusPath = useMemo(
+    () => resolveFocusPath(focusPath, entries, repoRoot),
+    [focusPath, entries, repoRoot]
+  )
   // Per-file choices; a file with none follows the defaults (large ones start closed).
   const [overrides, setOverrides] = useState<Record<string, boolean>>({})
   const isOpen = (e: Entry): boolean =>
-    overrides[e.stat.path] ?? (e.stat.path === focusPath || !(many || e.big))
+    overrides[e.stat.path] ?? (e.stat.path === resolvedFocusPath || !(many || e.big))
   const setAll = (open: boolean): void =>
     setOverrides(Object.fromEntries(entries.map((e) => [e.stat.path, open])))
+
+  const stepTargets = useMemo<StepTarget[]>(
+    () =>
+      entries.flatMap((e): StepTarget[] =>
+        e.file && e.file.hunks.length > 0
+          ? e.file.hunks.map((_, hunkIndex) => ({ path: e.stat.path, hunkIndex }))
+          : [{ path: e.stat.path, hunkIndex: null }]
+      ),
+    [entries]
+  )
+  const [activeStep, setActiveStep] = useState<{
+    sessionId: string
+    path: string
+    hunkIndex: number | null
+    seq: number
+  } | null>(null)
+  const currentStep = activeStep?.sessionId === sessionId ? activeStep : null
+  const currentStepRef = useRef(currentStep)
+  useEffect(() => {
+    currentStepRef.current = currentStep
+  }, [currentStep])
+  useEffect(() => {
+    if (hidden || stepTargets.length === 0) return
+    const onKeyDown = (e: KeyboardEvent): void => {
+      if (e.defaultPrevented || e.isComposing || e.ctrlKey || e.metaKey || e.altKey) return
+      if (e.key !== 'j' && e.key !== 'k') return
+      if (isEditableOrModal(e.target)) return
+      e.preventDefault()
+      const delta = e.key === 'j' ? 1 : -1
+      const prev = currentStepRef.current
+      const cur = prev
+        ? stepTargets.findIndex((t) => t.path === prev.path && t.hunkIndex === prev.hunkIndex)
+        : -1
+      const nextIndex =
+        cur === -1
+          ? delta > 0
+            ? 0
+            : stepTargets.length - 1
+          : (cur + delta + stepTargets.length) % stepTargets.length
+      const next = stepTargets[nextIndex]
+      const updated = {
+        sessionId,
+        path: next.path,
+        hunkIndex: next.hunkIndex,
+        seq: (prev?.seq ?? 0) + 1
+      }
+      currentStepRef.current = updated
+      setOverrides((o) => (o[next.path] === true ? o : { ...o, [next.path]: true }))
+      setActiveStep(updated)
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [hidden, sessionId, stepTargets])
 
   // Bring the asked-for file into view (once per request, when its block exists).
   const listRef = useRef<HTMLDivElement>(null)
@@ -151,18 +251,29 @@ export function DiffPane({
     if (!hidden && listRef.current) listRef.current.scrollTop = savedScrollTop.current
   }, [hidden])
   const scrolled = useRef<string | null>(null)
-  const hasFocus = !!focusPath && entries.some((e) => e.stat.path === focusPath)
   useEffect(() => {
-    if (hidden || !focusPath || !hasFocus) return
-    const token = `${focusSeq ?? 0}:${focusPath}`
+    if (hidden || !resolvedFocusPath) return
+    const token = `${focusSeq ?? 0}:${resolvedFocusPath}`
     if (scrolled.current === token) return
     const el = [...(listRef.current?.querySelectorAll<HTMLElement>('[data-path]') ?? [])].find(
-      (n) => n.dataset.path === focusPath
+      (n) => n.dataset.path === resolvedFocusPath
     )
     if (!el) return
     scrolled.current = token
     el.scrollIntoView?.({ block: 'start' })
-  }, [hidden, focusPath, focusSeq, hasFocus])
+  }, [hidden, resolvedFocusPath, focusSeq])
+  useEffect(() => {
+    if (hidden || !currentStep || !listRef.current) return
+    const el =
+      currentStep.hunkIndex !== null
+        ? [...listRef.current.querySelectorAll<HTMLElement>('[data-hunk-key]')].find(
+            (n) => n.dataset.hunkKey === `${currentStep.path}#${currentStep.hunkIndex}`
+          )
+        : [...listRef.current.querySelectorAll<HTMLElement>('[data-path]')].find(
+            (n) => n.dataset.path === currentStep.path
+          )
+    el?.scrollIntoView?.({ block: 'nearest' })
+  }, [hidden, currentStep])
 
   const base = result?.base ?? summary?.base
   const commits = result?.commits ?? NO_COMMITS
@@ -203,6 +314,14 @@ export function DiffPane({
         outdated={byPath.get(e.stat.path)?.outdated ?? NO_COMMENTS}
         actions={lineActions}
         big={e.big}
+        active={currentStep?.path === e.stat.path}
+        activeHunkIndex={
+          currentStep?.path === e.stat.path && currentStep.hunkIndex !== null
+            ? currentStep.hunkIndex
+            : undefined
+        }
+        viewed={viewedFiles.has(e.stat.path)}
+        onToggleViewed={() => toggleViewed(e.stat.path)}
         expanded={isOpen(e)}
         onFail={fail}
         onToggle={() => setOverrides((o) => ({ ...o, [e.stat.path]: !isOpen(e) }))}
@@ -248,7 +367,12 @@ export function DiffPane({
         }
       />
       {entries.length > 0 && (
-        <div className="diff-count">{t('diffFiles', { n: entries.length })}</div>
+        <div className="diff-count">
+          <span>{t('diffFiles', { n: entries.length })}</span>
+          <span className="diff-progress">
+            {t('diffViewedProgress', { done: viewedCount, total: entries.length })}
+          </span>
+        </div>
       )}
       {error && result && (
         <div className="diff-note diff-stale" role="status">

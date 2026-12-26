@@ -1761,6 +1761,22 @@ body.resizing .sidebar-resize {
   background: var(--surface);
   word-break: break-all;
 }
+.diff-path-btn {
+  display: block;
+  width: 100%;
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+  cursor: pointer;
+}
+.diff-path-btn:hover {
+  color: var(--text);
+  background: var(--hover);
+}
+.diff-path-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
 .diff-body {
   padding: 4px 0;
   max-height: 360px;
@@ -4892,9 +4908,45 @@ body.resizing .sidebar-resize {
 }
 .diff-count {
   flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
   padding: 6px 12px;
   font-size: 12px;
   color: var(--faint);
+}
+.diff-progress {
+  font-size: 11px;
+  color: var(--faint);
+  font-variant-numeric: tabular-nums;
+}
+.viewed-label {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-right: 4px;
+  font-size: 11.5px;
+  color: var(--muted);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.viewed-label input {
+  accent-color: var(--accent-strong);
+  width: 13px;
+  height: 13px;
+  margin: 0;
+  cursor: pointer;
+}
+.diff-file.viewed .diff-file-head .file-name {
+  opacity: 0.68;
+}
+.diff-file.active-file > .diff-file-bar {
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+.dp-hunk.active-hunk {
+  box-shadow: inset 2px 0 0 var(--accent);
 }
 .diff-files {
   flex: 1;
@@ -4957,7 +5009,7 @@ body.resizing .sidebar-resize {
   overflow-wrap: anywhere;
 }
 .dp-cell.right {
-  border-left: 1px solid var(--border);
+  border-left: 1px solid var(--border-strong);
 }
 .dp-cell.add {
   background: var(--diff-add);

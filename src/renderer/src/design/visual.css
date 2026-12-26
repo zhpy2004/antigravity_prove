@@ -262,9 +262,6 @@ html[data-visual='on']
   ) {
   border-bottom: 0;
 }
-[data-visual='on'] .dp-cell.right {
-  border-left: 0;
-}
 [data-visual='on'] .menu-sep {
   background: transparent;
 }
