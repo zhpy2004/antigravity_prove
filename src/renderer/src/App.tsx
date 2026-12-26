@@ -11,7 +11,7 @@ import type { ConfigOption, SessionSummary } from '../../shared/types'
 import { Chat } from './components/Chat'
 import { DiffPane } from './components/diff/DiffPane'
 import { FilePreviewPane } from './components/FilePreviewPane'
-import { FilePreviewContext, type FileTarget } from './file-links'
+import { FilePreviewContext, OpenDiffContext, type FileTarget } from './file-links'
 import { Composer } from './components/Composer'
 import { PlanBox } from './components/PlanBox'
 import { SessionRail } from './components/SessionRail'
@@ -87,7 +87,7 @@ export default function App({ api = window.agy }: { api?: AgyApi }): React.JSX.E
 function Shell({ api, host }: { api: AgyApi; host: HostState }): React.JSX.Element {
   const { t, lang } = useI18n()
   const uxStudy = useContext(UxStudyContext)
-  const s = useSessions(api)
+  const s = useSessions(api, host.agent.info?.canResumeSession)
   const [page, setPage] = useState<'chat' | 'settings'>('chat')
   const [section, setSection] = useState<SettingsSection>('general')
   // The banner's "Log in" asks the account page for the login step, once per click.
@@ -609,16 +609,18 @@ function Shell({ api, host }: { api: AgyApi; host: HostState }): React.JSX.Eleme
                 ) : view ? (
                   <>
                     <FilePreviewContext.Provider value={openPreview}>
-                      <Chat
-                        view={view}
-                        api={api}
-                        onRestart={onRestart}
-                        restarting={s.restarting}
-                        worktreeCleaned={worktreeCleaned}
-                        runningSubagents={runningSubagents}
-                        onOpenActivity={onChatOpenActivity}
-                        onOpenActivityItem={onOpenActivityItem}
-                      />
+                      <OpenDiffContext.Provider value={openDiff}>
+                        <Chat
+                          view={view}
+                          api={api}
+                          onRestart={onRestart}
+                          restarting={s.restarting}
+                          worktreeCleaned={worktreeCleaned}
+                          runningSubagents={runningSubagents}
+                          onOpenActivity={onChatOpenActivity}
+                          onOpenActivityItem={onOpenActivityItem}
+                        />
+                      </OpenDiffContext.Provider>
                     </FilePreviewContext.Provider>
                     <div className="dock">
                       <div className="column">

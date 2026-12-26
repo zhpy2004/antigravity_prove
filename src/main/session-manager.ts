@@ -459,17 +459,46 @@ export class SessionManager extends EventEmitter {
     }
   }
 
-  /** Concurrent loads of one session share a single session/load (agy rejects a second one). */
+  /** Concurrent attaches of one session share a single RPC (agy rejects a second one). */
   loadSession(sessionId: string, cwd: string): Promise<SessionInit> {
+    return this.attachShared(sessionId, cwd, 'load', false)
+  }
+
+  /** Attach an unloaded session via session/resume without replaying history. Rejects on failure. */
+  resumeSession(sessionId: string, cwd: string): Promise<SessionInit> {
+    return this.attachShared(sessionId, cwd, 'resume', false)
+  }
+
+  private canReloadSession(): boolean {
+    return this.deps.acp.canLoadSession !== false || this.deps.acp.canResumeSession === true
+  }
+
+  private attachShared(
+    sessionId: string,
+    cwd: string,
+    mode: 'load' | 'resume',
+    isReload: boolean,
+    onFallbackToLoad?: () => void
+  ): Promise<SessionInit> {
     const inFlight = this.loads.get(sessionId)
     if (inFlight) return inFlight
-    const p = this.doLoadSession(sessionId, cwd).finally(() => this.loads.delete(sessionId))
+    const p = this.doAttachSession(sessionId, cwd, mode, isReload, onFallbackToLoad).finally(() =>
+      this.loads.delete(sessionId)
+    )
     this.loads.set(sessionId, p)
     return p
   }
 
-  private async doLoadSession(sessionId: string, cwd: string): Promise<SessionInit> {
-    if (this.deps.acp.canLoadSession === false) throw new Error('MCP_NO_LOAD')
+  private async doAttachSession(
+    sessionId: string,
+    cwd: string,
+    mode: 'load' | 'resume',
+    isReload: boolean,
+    onFallbackToLoad?: () => void
+  ): Promise<SessionInit> {
+    if (mode === 'load' && this.deps.acp.canLoadSession === false) throw new Error('MCP_NO_LOAD')
+    if (mode === 'resume' && this.deps.acp.canResumeSession !== true)
+      throw new Error('SESSION_NO_RESUME')
     const branch = this.deps.forks?.get(sessionId)
     if (branch && normalizeCwd(cwd).toLowerCase() !== normalizeCwd(branch.cwd).toLowerCase())
       throw Error('FORK_FOLDER')
@@ -483,10 +512,12 @@ export class SessionManager extends EventEmitter {
     for (const id of prev?.revokedMcp ?? []) this.deps.mcp?.revoke(sessionId, id)
     const features = this.deps.plugins?.resolve(sessionId) ?? {}
     const { hostKey, spec, systemPrompt } = this.prepareHost(features)
+    const preserveTranscript = mode === 'resume' && isReload && !!prev
     // Track before the call: agy replays history as session/update while load is in flight.
-    this.track(sessionId, cwd, hostKey, prev, features)
+    this.track(sessionId, cwd, hostKey, prev, features, preserveTranscript)
+    let activeMode = mode
     try {
-      if (branch) this.seedBranch(branch)
+      if (branch && !preserveTranscript) this.seedBranch(branch)
       const ids = prev?.nextMcp ?? this.deps.mcp?.selected(sessionId) ?? []
       const start = async (extra: McpServerSpec[]): Promise<SessionInit> => {
         const servers = [spec, ...extra.map((x) => this.deps.bindMcp?.(hostKey, cwd, x) ?? x)]
@@ -514,13 +545,35 @@ export class SessionManager extends EventEmitter {
         ) {
           throw new Error('MCP_NO_LOAD')
         }
-        return this.reapplyConfig(
-          await this.deps.acp.loadSession(sessionId, cwd, servers, systemPrompt)
-        )
+        let init: SessionInit
+        if (activeMode === 'resume') {
+          try {
+            init = await this.deps.acp.resumeSession(sessionId, cwd, servers, systemPrompt)
+          } catch (err) {
+            if (
+              !isReload ||
+              this.deps.acp.canLoadSession === false ||
+              this.disposed ||
+              this.agentGone
+            ) {
+              throw err
+            }
+            activeMode = 'load'
+            onFallbackToLoad?.()
+            const tracked = this.sessions.get(sessionId)
+            if (tracked) tracked.history = new ForkHistory()
+            this.emitHost(sessionId, { kind: 'reload', phase: 'start' })
+            if (branch) this.seedBranch(branch)
+            init = await this.deps.acp.loadSession(sessionId, cwd, servers, systemPrompt)
+          }
+        } else {
+          init = await this.deps.acp.loadSession(sessionId, cwd, servers, systemPrompt)
+        }
+        return this.reapplyConfig(init)
       }
       const issues = new Map<string, string>()
       const durationsPromise =
-        this.deps.home && !branch
+        this.deps.home && !branch && !preserveTranscript
           ? restoreTurnDurations(this.deps.home, sessionId).catch(() => [])
           : null
       const init = await (this.deps.mcp?.mount(ids, start, {
@@ -584,8 +637,7 @@ export class SessionManager extends EventEmitter {
   }
 
   async refreshExtensions(sessionId: string): Promise<'reloaded' | 'deferred'> {
-    if (this.deps.acp.canLoadSession === false || !this.deps.acp.canCloseSession)
-      throw new Error('MCP_NO_LOAD')
+    if (!this.canReloadSession() || !this.deps.acp.canCloseSession) throw new Error('MCP_NO_LOAD')
     if (this.loads.has(sessionId) || this.reloading.has(sessionId)) throw new Error('MCP_BUSY')
     this.state(sessionId).refreshWorker = true
     return this.reloadSession(sessionId)
@@ -639,8 +691,7 @@ export class SessionManager extends EventEmitter {
       const on = (s.nextMcp ?? s.mounted).includes(id)
       const connection = live ? this.deps.bridge.connection?.(s.hostKey, id) : undefined
       const blocked = s.revokedMcp.has(id) && !s.nextMcp
-      const disabled =
-        this.deps.acp.canLoadSession === false || this.deps.acp.canCloseSession === false
+      const disabled = !this.canReloadSession() || this.deps.acp.canCloseSession === false
       const issue = disabled ? 'MCP_NO_LOAD' : blocked ? 'MCP_REVOKED' : s.mcpIssues.get(id)
       return {
         id,
@@ -667,7 +718,7 @@ export class SessionManager extends EventEmitter {
     on: boolean
   ): Promise<'reloaded' | 'deferred'> {
     const s = this.state(sessionId)
-    if (this.deps.acp.canLoadSession === false || this.deps.acp.canCloseSession === false)
+    if (!this.canReloadSession() || this.deps.acp.canCloseSession === false)
       throw new Error('MCP_NO_LOAD')
     if (this.loads.has(sessionId) || this.reloading.has(sessionId)) throw new Error('MCP_BUSY')
     if (
@@ -1143,10 +1194,11 @@ export class SessionManager extends EventEmitter {
     cwd: string,
     hostKey: string,
     prev?: SessionState,
-    features: Record<string, boolean> = prev?.features ?? {}
+    features: Record<string, boolean> = prev?.features ?? {},
+    preserveHistory = false
   ): void {
     this.sessions.set(sessionId, {
-      history: new ForkHistory(),
+      history: preserveHistory && prev ? prev.history : new ForkHistory(),
       sessionId,
       cwd,
       hostKey,
@@ -1408,21 +1460,38 @@ export class SessionManager extends EventEmitter {
       return 'deferred'
     }
     const live = s.features
+    const useResume = this.deps.acp.canResumeSession === true
+    let fellBackToLoad = false
     this.reloading.add(sessionId)
-    this.emitHost(sessionId, { kind: 'reload', phase: 'start' })
+    this.emitHost(
+      sessionId,
+      useResume
+        ? { kind: 'reload', phase: 'start', mode: 'resume' }
+        : { kind: 'reload', phase: 'start' }
+    )
     try {
-      const init = await this.loadSession(sessionId, s.cwd)
+      const init = await this.attachShared(
+        sessionId,
+        s.cwd,
+        useResume ? 'resume' : 'load',
+        true,
+        () => {
+          fellBackToLoad = true
+        }
+      )
       this.reloading.delete(sessionId)
       this.emitHost(sessionId, {
         kind: 'reload',
         phase: 'done',
         configOptions: init.configOptions
       })
-      // reload/start emptied the view and agy's replay does not bring back host cards:
-      // show the still-open "answer later" asks again.
-      for (const [askId, questions] of this.sessions.get(sessionId)?.deferredAsks ?? []) {
-        this.emitHost(sessionId, { kind: 'ask', askId, questions })
-        this.emitHost(sessionId, { kind: 'ask_deferred', askId })
+      if (!useResume || fellBackToLoad) {
+        // reload/start emptied the view and agy's replay does not bring back host cards:
+        // show the still-open "answer later" asks again.
+        for (const [askId, questions] of this.sessions.get(sessionId)?.deferredAsks ?? []) {
+          this.emitHost(sessionId, { kind: 'ask', askId, questions })
+          this.emitHost(sessionId, { kind: 'ask_deferred', askId })
+        }
       }
       return 'reloaded'
     } catch (e) {

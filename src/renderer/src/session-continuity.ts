@@ -7,7 +7,9 @@ export interface ScrollState {
 
 const scrollStates = new Map<string, ScrollState>()
 const expandedBySession = new Map<string, Set<string>>()
+const viewedBySession = new Map<string, ReadonlySet<string>>()
 const listeners = new Map<string, Set<() => void>>()
+const EMPTY_SET: ReadonlySet<string> = new Set()
 
 const listenerKey = (sessionId: string, key: string): string => `${sessionId}\0${key}`
 
@@ -77,8 +79,43 @@ export function useDisclosureState(
   return [sessionId ? storedOpen : localOpen, toggle]
 }
 
+function toggleViewed(sessionId: string, path: string): void {
+  const prev = viewedBySession.get(sessionId)
+  const next = new Set(prev)
+  if (next.has(path)) next.delete(path)
+  else next.add(path)
+  if (next.size === 0) viewedBySession.delete(sessionId)
+  else viewedBySession.set(sessionId, next)
+  notify(sessionId, 'diff-viewed')
+}
+
+/** Per-session in-memory set of diff file paths marked as viewed. */
+export function useViewedFiles(sessionId: string): [ReadonlySet<string>, (path: string) => void] {
+  const subscribe = useCallback(
+    (onStoreChange: () => void) => {
+      const lk = listenerKey(sessionId, 'diff-viewed')
+      let set = listeners.get(lk)
+      if (!set) {
+        set = new Set()
+        listeners.set(lk, set)
+      }
+      set.add(onStoreChange)
+      return () => {
+        set?.delete(onStoreChange)
+        if (set && set.size === 0) listeners.delete(lk)
+      }
+    },
+    [sessionId]
+  )
+  const getSnapshot = useCallback(() => viewedBySession.get(sessionId) ?? EMPTY_SET, [sessionId])
+  const viewed = useSyncExternalStore(subscribe, getSnapshot, getSnapshot)
+  const toggle = useCallback((path: string) => toggleViewed(sessionId, path), [sessionId])
+  return [viewed, toggle]
+}
+
 export function resetSessionContinuity(): void {
   scrollStates.clear()
   expandedBySession.clear()
+  viewedBySession.clear()
   listeners.clear()
 }

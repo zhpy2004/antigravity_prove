@@ -149,6 +149,7 @@ export interface AgentInfo {
   authMethods: { id: string; name: string; description?: string }[]
   promptCapabilities: { image: boolean; audio?: boolean; embeddedContext: boolean }
   canLoadSession?: boolean
+  canResumeSession?: boolean
   canLogout: boolean
 }
 export interface ConversationLabels {
@@ -240,7 +241,7 @@ export type HostEvent =
   | { kind: 'agent_exit'; code: number | null }
   | { kind: 'turn_error'; message: string } // session/prompt failed with an RPC error (agent still alive)
   /** The session is reloaded so agy gets the new plugin features (start → done | failed). */
-  | { kind: 'reload'; phase: 'start' }
+  | { kind: 'reload'; phase: 'start'; mode?: 'resume' | 'load' }
   | { kind: 'reload'; phase: 'done'; configOptions: ConfigOption[] }
   | { kind: 'reload'; phase: 'failed'; message: string }
 
@@ -296,6 +297,11 @@ export type TranscriptItem =
     }
   /** resetAt: when agy's quota resets (epoch ms), parsed from a quota error. */
   | { type: 'notice'; id: string; text: string; resetAt?: number }
+export interface TranscriptSnapshot {
+  sessionId: string
+  items: TranscriptItem[]
+  truncated: boolean
+}
 export interface SessionView {
   sessionId: string
   fork?: ForkOrigin
@@ -313,6 +319,8 @@ export interface SessionView {
   exited: boolean
   /** session/load in flight: agy is still replaying history into this view. */
   loading?: boolean
+  /** Local snapshot rendered; background session/resume is still attaching (sending paused). */
+  connecting?: boolean
   /** Reloading to apply changed plugin features (set with `loading`). */
   applying?: boolean
   /** Restore the previous transcript if an ACP reload fails mid-replay. */

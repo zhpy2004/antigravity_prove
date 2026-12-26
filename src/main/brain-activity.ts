@@ -82,12 +82,12 @@ export interface BrainTaskLogResult {
   emptyReason?: 'missing' | 'empty'
 }
 
-const record = (value: unknown): Record<string, unknown> =>
+export const record = (value: unknown): Record<string, unknown> =>
   value && typeof value === 'object' && !Array.isArray(value)
     ? (value as Record<string, unknown>)
     : {}
 
-const cleanText = (value: string, limit: number): string =>
+export const cleanText = (value: string, limit: number): string =>
   maskText(stripVTControlCharacters(value.trim())).slice(0, limit)
 
 const str = (value: unknown, limit = 500): string | undefined =>
@@ -96,7 +96,7 @@ const str = (value: unknown, limit = 500): string | undefined =>
 const safeId = (value: unknown): string | undefined =>
   typeof value === 'string' && value.trim() ? cleanText(value, ID_LIMIT) : undefined
 
-function parseJson(raw: string): Record<string, unknown> | null {
+export function parseJson(raw: string): Record<string, unknown> | null {
   try {
     const parsed: unknown = JSON.parse(raw)
     return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
@@ -107,7 +107,7 @@ function parseJson(raw: string): Record<string, unknown> | null {
   }
 }
 
-function parseTimestamp(value: unknown): number | undefined {
+export function parseTimestamp(value: unknown): number | undefined {
   if (typeof value !== 'string' || !value.trim()) return undefined
   const ms = Date.parse(value)
   return Number.isFinite(ms) && ms >= 0 ? ms : undefined
@@ -131,7 +131,7 @@ function parseExitCode(content: string): number | undefined {
   return Number.isSafeInteger(code) ? code : undefined
 }
 
-async function isSafeDir(dirPath: string): Promise<boolean> {
+export async function isSafeDir(dirPath: string): Promise<boolean> {
   try {
     const meta = await lstat(dirPath)
     if (!meta.isDirectory() || meta.isSymbolicLink()) return false
@@ -141,7 +141,7 @@ async function isSafeDir(dirPath: string): Promise<boolean> {
   }
 }
 
-async function readSafeFile(
+export async function readSafeFile(
   filePath: string,
   limit: number,
   mode: 'full' | 'tail'
@@ -304,7 +304,7 @@ function validStepIndex(stepIndex: number): boolean {
   return Number.isSafeInteger(stepIndex) && stepIndex >= 0 && stepIndex <= 9_999_999
 }
 
-function extractCommandArgs(obj: Record<string, unknown>): {
+export function extractCommandArgs(obj: Record<string, unknown>): {
   command?: string
   toolSummary?: string
   toolCallId?: string
@@ -723,7 +723,7 @@ function stripTagBlock(raw: string, tag: string): string {
   return out
 }
 
-function stripPromptWrapper(raw: string): string {
+export function stripPromptWrapper(raw: string): string {
   const lower = raw.toLowerCase()
   const openTag = '<user_request>'
   const closeTag = '</user_request>'
@@ -803,7 +803,7 @@ function shortFileName(raw: string): string {
   return parts[parts.length - 1] || cleaned
 }
 
-function classifyTool(name: string): ToolGroupKind {
+export function classifyTool(name: string): ToolGroupKind {
   const key = name.trim().toLowerCase()
   if (READ_TOOLS.has(key)) return 'read'
   if (SEARCH_TOOLS.has(key)) return 'search'
@@ -826,7 +826,10 @@ function formatGroupLabel(counts: ActivitySubagentCounts): string {
   return joined[0].toUpperCase() + joined.slice(1)
 }
 
-function describeToolCall(kind: ToolGroupKind, args: Record<string, unknown>): string | undefined {
+export function describeToolCall(
+  kind: ToolGroupKind,
+  args: Record<string, unknown>
+): string | undefined {
   if (kind === 'read' || kind === 'edit') {
     const rawPath =
       str(args.Path, 400) ??

@@ -57,6 +57,7 @@ test('initialize returns agent info: login methods, prompt capabilities, logout 
     expect(c.canPromptAudio).toBe(false)
     expect(info.canLogout).toBe(true)
     expect(info.canLoadSession).toBe(true)
+    expect(info.canResumeSession).toBe(true)
   } finally {
     c.dispose()
   }
@@ -185,7 +186,8 @@ test('resumeSession ignores non-standard snake_case session_capabilities.resume'
     agentCapabilities: { session_capabilities: { resume: {} } }
   }))
   const c = new AcpClient({ onRequest: vi.fn(), onNotification: vi.fn(), request } as never)
-  await c.initialize()
+  const info = await c.initialize()
+  expect(info.canResumeSession).toBe(false)
   expect(c.canResumeSession).toBe(false)
 })
 
