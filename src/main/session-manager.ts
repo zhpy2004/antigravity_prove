@@ -4,7 +4,7 @@ import { stripVTControlCharacters } from 'node:util'
 import { maskText } from './mcp-mask'
 import type { McpStore } from './mcp-store'
 import type { McpMount, McpChangeResult } from '../shared/managed-mcp'
-import type { AcpClient } from './agy/acp-client'
+import { isWorkerSessionNotFound, type AcpClient } from './agy/acp-client'
 import type { HostBridgeServer } from './bridge/bridge-server'
 import { SYSTEM_PROMPT_APPEND, buildAgyhostServer } from './bridge/system-prompt'
 import { FULL_ACCESS, FULL_ACCESS_BASE_MODE, withFullAccess } from './full-access'
@@ -196,6 +196,8 @@ interface SessionState {
   /** Features changed while busy: reload at turn end, before the queue continues. */
   reloadPending: boolean
   refreshWorker?: boolean
+  /** True when closed due to worker loss (distinct from an explicit MCP close hold). */
+  needsReload?: boolean
 }
 
 const RECAP_MAX = 300
@@ -443,10 +445,12 @@ export class SessionManager extends EventEmitter {
             prev.nextMcp ||
             JSON.stringify(prev.features) !== JSON.stringify(features))
         ) {
-          await this.deps.acp.closeSession(sessionId)
-          prev.closed = true
-          this.byHostKey.delete(prev.hostKey)
-          this.deps.bridge.unregisterSession(prev.hostKey)
+          try {
+            await this.deps.acp.closeSession(sessionId)
+          } catch (e) {
+            if (!isWorkerSessionNotFound(e, sessionId)) throw e
+          }
+          this.closeStaleWorker(prev)
         } else if (
           prev &&
           !prev.closed &&
@@ -455,9 +459,9 @@ export class SessionManager extends EventEmitter {
         ) {
           throw new Error('MCP_NO_LOAD')
         }
-        return this.reapplyConfig(
-          await this.deps.acp.loadSession(sessionId, cwd, servers, systemPrompt)
-        )
+        const reload = (): Promise<SessionInit> =>
+          this.deps.acp.loadSession(sessionId, cwd, servers, systemPrompt)
+        return this.reapplyConfig(await reload(), reload)
       }
       const issues = new Map<string, string>()
       const durationsPromise =
@@ -750,7 +754,31 @@ export class SessionManager extends EventEmitter {
     // Full access runs on agy's `auto`; the host adds the "allow everything" part.
     const fullAccess = configId === 'mode' ? value === FULL_ACCESS : undefined
     const agyValue = fullAccess ? FULL_ACCESS_BASE_MODE : value
-    const options = await this.deps.acp.setConfigOption(sessionId, configId, agyValue)
+    let options: ConfigOption[] | undefined
+    try {
+      options = await this.deps.acp.setConfigOption(sessionId, configId, agyValue)
+    } catch (err) {
+      const current = this.sessions.get(sessionId)
+      if (
+        !isWorkerSessionNotFound(err, sessionId) ||
+        !current ||
+        (current.closed && !current.needsReload) ||
+        current.running ||
+        current.pendingPerms.size > 0 ||
+        current.pendingAsks.size > 0 ||
+        this.reloading.has(sessionId) ||
+        this.agentGone ||
+        this.disposed
+      ) {
+        throw err
+      }
+      this.closeStaleWorker(current)
+      current.needsReload = true
+      const r = await this.reloadWhenIdle(sessionId)
+      if (r !== 'reloaded') throw err
+      this.emitHost(sessionId, { kind: 'notice', text: 'WORKER_RECOVERED' })
+      options = await this.deps.acp.setConfigOption(sessionId, configId, agyValue)
+    }
     const s = this.sessions.get(sessionId)
     if (s && fullAccess !== undefined) s.fullAccess = fullAccess
     const shown = options && withFullAccess(options, s?.fullAccess === true)
@@ -770,32 +798,96 @@ export class SessionManager extends EventEmitter {
   }
 
   /** agy reports its defaults after session/load; set the user's remembered choices again. */
-  private async reapplyConfig(init: SessionInit): Promise<SessionInit> {
+  private async reapplyConfig(
+    init: SessionInit,
+    reload: () => Promise<SessionInit>
+  ): Promise<SessionInit> {
     const saved = this.deps.configStore?.get(init.sessionId)
     if (!saved) return init
+    let currentInit = init
     let options = init.configOptions
+    let reloaded = false
+    let emittedReloadStart = false
     // Model first: it decides which thinking levels exist. Each answer from agy replaces the
     // list, so a level the new model doesn't offer is skipped instead of refused.
     const ids = orderedConfigIds(Object.keys(saved))
-    for (const id of ids) {
-      const wanted = saved[id]
-      const fullAccess = id === 'mode' && wanted === FULL_ACCESS
-      const value = fullAccess ? FULL_ACCESS_BASE_MODE : wanted
-      const o = options.find((x) => x.id === id)
-      if (!o || !o.options.some((x) => x.value === value)) continue
-      if (fullAccess) {
-        const tracked = this.sessions.get(init.sessionId)
-        if (tracked) tracked.fullAccess = true
+    try {
+      for (const id of ids) {
+        const wanted = saved[id]
+        const fullAccess = id === 'mode' && wanted === FULL_ACCESS
+        const value = fullAccess ? FULL_ACCESS_BASE_MODE : wanted
+        const o = options.find((x) => x.id === id)
+        if (!o || !o.options.some((x) => x.value === value)) continue
+        if (fullAccess) {
+          const tracked = this.sessions.get(init.sessionId)
+          if (tracked) tracked.fullAccess = true
+        }
+        if (o.currentValue === value) continue
+        try {
+          const next = await this.deps.acp.setConfigOption(init.sessionId, id, value)
+          options = next ?? options.map((x) => (x.id === id ? { ...x, currentValue: value } : x))
+        } catch (e) {
+          if (
+            !isWorkerSessionNotFound(e, init.sessionId) ||
+            reloaded ||
+            this.agentGone ||
+            this.disposed
+          ) {
+            /* keep agy's value; the pill shows what is really in effect */
+            continue
+          }
+          reloaded = true
+          const ownsReload = !this.reloading.has(init.sessionId)
+          this.emitHost(init.sessionId, { kind: 'reload', phase: 'start' })
+          emittedReloadStart = ownsReload
+          let fresh: SessionInit
+          try {
+            fresh = await reload()
+          } catch (reloadErr) {
+            if (emittedReloadStart) {
+              emittedReloadStart = false
+              this.emitHost(init.sessionId, {
+                kind: 'reload',
+                phase: 'failed',
+                message: reloadErr instanceof Error ? reloadErr.message : String(reloadErr),
+                silent: true
+              })
+            }
+            throw reloadErr
+          }
+          currentInit = fresh
+          options = fresh.configOptions
+          this.emitHost(init.sessionId, { kind: 'notice', text: 'WORKER_RECOVERED' })
+          const refreshedOpt = options.find((x) => x.id === id)
+          if (
+            refreshedOpt &&
+            refreshedOpt.options.some((x) => x.value === value) &&
+            refreshedOpt.currentValue !== value
+          ) {
+            try {
+              const next = await this.deps.acp.setConfigOption(init.sessionId, id, value)
+              options =
+                next ?? options.map((x) => (x.id === id ? { ...x, currentValue: value } : x))
+            } catch {
+              /* keep agy's value; the pill shows what is really in effect */
+            }
+          }
+        }
       }
-      if (o.currentValue === value) continue
-      try {
-        const next = await this.deps.acp.setConfigOption(init.sessionId, id, value)
-        options = next ?? options.map((x) => (x.id === id ? { ...x, currentValue: value } : x))
-      } catch {
-        /* keep agy's value; the pill shows what is really in effect */
+    } finally {
+      if (emittedReloadStart) {
+        this.emitHost(init.sessionId, {
+          kind: 'reload',
+          phase: 'done',
+          configOptions: withFullAccess(
+            options,
+            this.sessions.get(init.sessionId)?.fullAccess === true
+          )
+        })
+        this.restoreDeferredAsks(init.sessionId)
       }
     }
-    return { ...init, configOptions: options }
+    return { ...currentInit, configOptions: options }
   }
 
   // ---- turns & queue ----
@@ -810,7 +902,14 @@ export class SessionManager extends EventEmitter {
       this.emitQueue(sessionId)
       return 'queued'
     }
-    if (s.closed && !s.revokedMcp.size) throw new Error('MCP_CLOSED')
+    if (s.closed && !s.revokedMcp.size) {
+      if (!s.needsReload) throw new Error('MCP_CLOSED')
+      if (this.loads.has(sessionId)) throw new Error('MCP_BUSY')
+      const item = this.deps.queue.enqueue(sessionId, text, attachments)
+      this.emitQueue(sessionId)
+      this.reloadForSend(sessionId, item.id)
+      return 'queued'
+    }
     if (s.revokedMcp.size) throw new Error('MCP_REVOKED')
     if (this.loads.has(sessionId)) throw new Error('MCP_BUSY')
     this.startTurn(s, text, null, attachments)
@@ -850,7 +949,7 @@ export class SessionManager extends EventEmitter {
     const s = this.state(sessionId)
     if (!this.deps.queue.list(sessionId).some((q) => q.id === queueId)) return
     if (this.agentGone) return // stays queued until Restart
-    if (s.revokedMcp.size || s.closed) {
+    if (s.revokedMcp.size || (s.closed && !s.needsReload)) {
       this.emitHost(sessionId, {
         kind: 'notice',
         text: s.revokedMcp.size ? 'MCP_REVOKED' : 'MCP_CLOSED'
@@ -858,6 +957,10 @@ export class SessionManager extends EventEmitter {
       return
     }
     if (this.loads.has(sessionId) && !this.reloading.has(sessionId)) return
+    if (s.closed && s.needsReload) {
+      this.reloadForSend(sessionId, queueId)
+      return
+    }
     if (s.running) {
       s.sendNowId = queueId
       this.cancel(sessionId)
@@ -920,7 +1023,7 @@ export class SessionManager extends EventEmitter {
     }
     const questions = s.deferredAsks.get(askId)
     if (!questions) return
-    if (s.revokedMcp.size || s.closed) {
+    if (s.revokedMcp.size || (s.closed && !s.needsReload)) {
       this.emitHost(sessionId, {
         kind: 'notice',
         text: s.revokedMcp.size ? 'MCP_REVOKED' : 'MCP_CLOSED'
@@ -1125,7 +1228,8 @@ export class SessionManager extends EventEmitter {
     s: SessionState,
     text: string,
     fromQueue: QueuedPrompt | null = null,
-    attachments: Attachment[] = fromQueue?.attachments ?? []
+    attachments: Attachment[] = fromQueue?.attachments ?? [],
+    workerRetried = false
   ): void {
     s.running = true
     s.cancelRequested = false
@@ -1163,6 +1267,35 @@ export class SessionManager extends EventEmitter {
           }
           return // reported once via 'exit' → agent_exit
         }
+        if (
+          isWorkerSessionNotFound(err, s.sessionId) &&
+          this.sessions.get(s.sessionId) === s &&
+          !s.closed &&
+          !this.agentGone &&
+          !s.cancelRequested
+        ) {
+          if (!s.sawUpdate) {
+            if (!workerRetried) {
+              s.reloadPending = false
+              this.closeStaleWorker(s)
+              s.needsReload = true
+              void this.recoverTurn(s, text, fromQueue, attachments, isUsageCmd)
+              return
+            }
+            this.closeStaleWorker(s)
+            s.needsReload = true
+          } else {
+            s.reloadPending = false
+            this.closeStaleWorker(s)
+            s.needsReload = true
+            if (!isUsageCmd) this.logTurn(s, 'error', false)
+            this.emitHost(s.sessionId, { kind: 'turn_error', message: 'WORKER_LOST' })
+            return
+          }
+        }
+        if (workerRetried && s.fromQueue && !s.sawUpdate) {
+          this.safeQueue(s.sessionId, () => this.deps.queue.unshift(s.fromQueue!))
+        }
         const message = err?.message ?? String(err)
         if (!isUsageCmd) this.logTurn(s, 'error', QUOTA_ERROR.test(message))
         this.emitHost(s.sessionId, { kind: 'turn_error', message })
@@ -1174,6 +1307,78 @@ export class SessionManager extends EventEmitter {
         }
       }
     )
+  }
+
+  private closeStaleWorker(s: SessionState): void {
+    s.closed = true
+    if (this.byHostKey.get(s.hostKey) === s.sessionId) {
+      this.byHostKey.delete(s.hostKey)
+      this.deps.bridge.unregisterSession(s.hostKey)
+    }
+  }
+
+  private restoreDeferredAsks(sessionId: string): void {
+    // reload/start emptied the view and agy's replay does not bring back host cards:
+    // show the still-open "answer later" asks again.
+    for (const [askId, questions] of this.sessions.get(sessionId)?.deferredAsks ?? []) {
+      this.emitHost(sessionId, { kind: 'ask', askId, questions })
+      this.emitHost(sessionId, { kind: 'ask_deferred', askId })
+    }
+  }
+
+  private reloadForSend(sessionId: string, queueId: string): void {
+    void this.reloadWhenIdle(sessionId).then(
+      (r) => {
+        if (r === 'reloaded') this.continueAfterReload(sessionId, queueId, false)
+      },
+      () => {
+        /* reported as reload/failed; the queued message stays for retry */
+      }
+    )
+  }
+
+  private async recoverTurn(
+    s: SessionState,
+    text: string,
+    fromQueue: QueuedPrompt | null,
+    attachments: Attachment[],
+    isUsageCmd: boolean
+  ): Promise<void> {
+    const { sessionId, cwd } = s
+    this.reloading.add(sessionId)
+    this.emitHost(sessionId, { kind: 'reload', phase: 'start' })
+    try {
+      const init = await this.loadSession(sessionId, cwd)
+      this.reloading.delete(sessionId)
+      if (this.disposed) return
+      this.emitHost(sessionId, {
+        kind: 'reload',
+        phase: 'done',
+        configOptions: init.configOptions
+      })
+      this.restoreDeferredAsks(sessionId)
+      const fresh = this.sessions.get(sessionId)
+      if (!fresh || fresh.closed || fresh.running || this.agentGone) {
+        if (fromQueue) this.safeQueue(sessionId, () => this.deps.queue.unshift(fromQueue))
+        if (!this.agentGone) {
+          const message = 'Session unavailable after reload'
+          if (!isUsageCmd) this.logTurn(s, 'error', false)
+          this.emitHost(sessionId, { kind: 'turn_error', message })
+        }
+        return
+      }
+      this.emitHost(sessionId, { kind: 'notice', text: 'WORKER_RECOVERED' })
+      this.startTurn(fresh, text, fromQueue, attachments, true)
+    } catch (e) {
+      this.reloading.delete(sessionId)
+      if (this.disposed) return
+      const message = e instanceof Error ? e.message : String(e)
+      this.emitHost(sessionId, { kind: 'reload', phase: 'failed', message, silent: true })
+      if (fromQueue) this.safeQueue(sessionId, () => this.deps.queue.unshift(fromQueue))
+      if (message === 'agent exited' || this.agentGone) return
+      if (!isUsageCmd) this.logTurn(s, 'error', QUOTA_ERROR.test(message))
+      this.emitHost(sessionId, { kind: 'turn_error', message })
+    }
   }
 
   /** Queue writes can fail (file locked); report it instead of an unhandled rejection. */
@@ -1337,12 +1542,7 @@ export class SessionManager extends EventEmitter {
         phase: 'done',
         configOptions: init.configOptions
       })
-      // reload/start emptied the view and agy's replay does not bring back host cards:
-      // show the still-open "answer later" asks again.
-      for (const [askId, questions] of this.sessions.get(sessionId)?.deferredAsks ?? []) {
-        this.emitHost(sessionId, { kind: 'ask', askId, questions })
-        this.emitHost(sessionId, { kind: 'ask_deferred', askId })
-      }
+      this.restoreDeferredAsks(sessionId)
       return 'reloaded'
     } catch (e) {
       this.reloading.delete(sessionId)
@@ -1361,13 +1561,13 @@ export class SessionManager extends EventEmitter {
       }
       const message = s.revokedMcp.size
         ? 'MCP_REVOKED'
-        : s.closed
+        : s.closed && !s.needsReload
           ? 'MCP_CLOSED'
           : e instanceof Error
             ? e.message
             : String(e)
       this.emitHost(sessionId, { kind: 'reload', phase: 'failed', message })
-      if (s.revokedMcp.size || s.closed) throw new Error(message, { cause: e })
+      if (s.revokedMcp.size || (s.closed && !s.needsReload)) throw new Error(message, { cause: e })
       throw e
     }
   }

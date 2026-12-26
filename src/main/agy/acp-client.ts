@@ -17,6 +17,15 @@ import type {
 type PermissionHandler = (p: RequestPermissionParams) => Promise<PermissionOutcome>
 
 /**
+ * True only when agy reports the session's worker is gone (`Session not found: <sessionId>`).
+ * Excludes mismatched IDs and `belongs to another app` errors.
+ */
+export function isWorkerSessionNotFound(err: unknown, sessionId: string): boolean {
+  if (!sessionId || !(err instanceof Error)) return false
+  return err.message.trim() === `Session not found: ${sessionId}`
+}
+
+/**
  * Thin typed wrapper over the ACP methods agy 1.5.9 implements.
  * Events: 'update'(sessionId, AcpSessionUpdate), 'exit'(code | null).
  */

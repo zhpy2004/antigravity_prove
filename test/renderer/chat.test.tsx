@@ -1,6 +1,7 @@
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { Chat } from '../../src/renderer/src/components/Chat'
+import { I18nProvider } from '../../src/renderer/src/I18nProvider'
 import { PlanBox } from '../../src/renderer/src/components/PlanBox'
 import { applyHostEvent, applyUpdate, emptyView } from '../../src/shared/transcript'
 import { commitPrompt, createPrPrompt, type ActionTarget } from '../../src/shared/agent-actions'
@@ -359,4 +360,31 @@ test('deny-only, cancel-only and sensitive approvals expose only valid actions',
   rerender(<Chat view={build(params.options)} api={api} />)
   expect(card.queryByRole('button', { name: 'Allow for this session' })).toBeNull()
   expect(card.getByRole('button', { name: 'Allow once' })).toBeVisible()
+})
+
+test('worker recovery and loss notices are localized in EN and ZH without raw codes', () => {
+  let view = applyHostEvent(emptyView('s1'), { kind: 'notice', text: 'WORKER_RECOVERED' })
+  view = applyHostEvent(view, { kind: 'turn_error', message: 'WORKER_LOST' })
+  const { unmount } = render(<Chat view={view} api={fakeApi()} />)
+  expect(
+    screen.getByText('Session process restarted and was automatically reloaded.')
+  ).toBeVisible()
+  expect(
+    screen.getByText(
+      'Session process exited unexpectedly mid-turn. Your next message will reload the session automatically.'
+    )
+  ).toBeVisible()
+  expect(document.body.textContent).not.toContain('WORKER_RECOVERED')
+  expect(document.body.textContent).not.toContain('WORKER_LOST')
+  unmount()
+
+  render(
+    <I18nProvider initial="zh">
+      <Chat view={view} api={fakeApi()} />
+    </I18nProvider>
+  )
+  expect(screen.getByText('会话进程已重启，已自动重新加载。')).toBeVisible()
+  expect(
+    screen.getByText('会话进程在回合中途意外退出，发送下一条消息时将自动重新加载会话。')
+  ).toBeVisible()
 })

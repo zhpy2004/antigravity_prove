@@ -336,10 +336,14 @@ export function applyHostEvent(v: SessionView, e: HostEvent): SessionView {
         ...restored,
         loading: false,
         applying: false,
-        items: [
-          ...restored.items,
-          { type: 'notice', id: nextId(restored, 'notice'), text: `Error: ${e.message}` }
-        ]
+        ...(e.silent
+          ? {}
+          : {
+              items: [
+                ...restored.items,
+                { type: 'notice', id: nextId(restored, 'notice'), text: `Error: ${e.message}` }
+              ]
+            })
       }
     }
   }

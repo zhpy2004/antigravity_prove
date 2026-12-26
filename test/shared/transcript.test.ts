@@ -292,6 +292,21 @@ describe('reload events', () => {
     expect(v.applying).toBe(false)
     expect(v.items.at(-1)).toMatchObject({ type: 'notice', text: 'Error: load refused' })
   })
+
+  test('silent reload failed restores beforeReload without adding a duplicate error notice', () => {
+    const base = filled()
+    const v0 = freeze(applyHostEvent(base, { kind: 'reload', phase: 'start' }))
+    const v = applyHostEvent(v0, {
+      kind: 'reload',
+      phase: 'failed',
+      message: 'load refused',
+      silent: true
+    })
+    expect(v.loading).toBe(false)
+    expect(v.applying).toBe(false)
+    expect(v.beforeReload).toBeUndefined()
+    expect(v.items).toEqual(base.items)
+  })
 })
 
 test('turn_start clears the previous turn plan', () => {

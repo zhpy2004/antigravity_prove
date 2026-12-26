@@ -121,6 +121,9 @@ const en = {
   restart: 'Restart',
   restarting: 'Restarting…',
   interrupted: 'Interrupted',
+  workerRecovered: 'Session process restarted and was automatically reloaded.',
+  workerLost:
+    'Session process exited unexpectedly mid-turn. Your next message will reload the session automatically.',
   errorNotice: 'Error: {message}',
   plan: 'Plan',
   planProgress: '{done} of {total} done',
@@ -828,6 +831,8 @@ const zh: Record<MessageKey, string> = {
   restart: '重启',
   restarting: '正在重启…',
   interrupted: '已中断',
+  workerRecovered: '会话进程已重启，已自动重新加载。',
+  workerLost: '会话进程在回合中途意外退出，发送下一条消息时将自动重新加载会话。',
   errorNotice: '出错：{message}',
   plan: '计划',
   planProgress: '已完成 {done}/{total}',

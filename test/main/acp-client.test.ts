@@ -1,7 +1,8 @@
 import { mkdtempSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { AcpClient } from '../../src/main/agy/acp-client'
+import { AcpClient, isWorkerSessionNotFound } from '../../src/main/agy/acp-client'
+import { RpcError } from '../../src/main/agy/jsonrpc'
 import type { McpServerSpec } from '../../src/shared/types'
 
 const FAKE = resolve(__dirname, '../fixtures/fake-agy.mjs')
@@ -197,3 +198,45 @@ test.each([undefined, null, false, [], 'true'])(
     expect(request).toHaveBeenCalledTimes(1)
   }
 )
+
+describe('isWorkerSessionNotFound', () => {
+  const id = 'b7920afa-ff52-4788-a05b-496e28586645'
+
+  test('matches exact trimmed case-sensitive worker error for the session id', () => {
+    expect(isWorkerSessionNotFound(new RpcError(`Session not found: ${id}`, -32603), id)).toBe(true)
+    expect(isWorkerSessionNotFound(new Error(`  Session not found: ${id}\n`), id)).toBe(true)
+  })
+
+  test('matches ids containing regex metacharacters literally', () => {
+    const tricky = 'a.b+c(d)[e]$^'
+    expect(isWorkerSessionNotFound(new Error(`Session not found: ${tricky}`), tricky)).toBe(true)
+    expect(isWorkerSessionNotFound(new Error('Session not found: aXb+c(d)[e]$^'), tricky)).toBe(
+      false
+    )
+  })
+
+  test('rejects belongs-to-another-app, mismatched ids, casing diffs, empty id, and non-errors', () => {
+    expect(
+      isWorkerSessionNotFound(
+        new RpcError(
+          `Session not found: ${id} belongs to another app (app data dir "other") and cannot be loaded or resumed here`,
+          -32603
+        ),
+        id
+      )
+    ).toBe(false)
+    expect(
+      isWorkerSessionNotFound(
+        new Error('Session not found: 00000000-0000-0000-0000-000000000000'),
+        id
+      )
+    ).toBe(false)
+    expect(isWorkerSessionNotFound(new Error(`session not found: ${id}`), id)).toBe(false)
+    expect(isWorkerSessionNotFound(new Error(`Session not found: ${id.toUpperCase()}`), id)).toBe(
+      false
+    )
+    expect(isWorkerSessionNotFound(new Error('Session not found: '), '')).toBe(false)
+    expect(isWorkerSessionNotFound(`Session not found: ${id}`, id)).toBe(false)
+    expect(isWorkerSessionNotFound(null, id)).toBe(false)
+  })
+})
