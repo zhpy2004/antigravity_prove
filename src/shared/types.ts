@@ -231,7 +231,7 @@ export type HostEvent =
   /** The session is reloaded so agy gets the new plugin features (start → done | failed). */
   | { kind: 'reload'; phase: 'start'; mode?: 'resume' | 'load' }
   | { kind: 'reload'; phase: 'done'; configOptions: ConfigOption[] }
-  | { kind: 'reload'; phase: 'failed'; message: string }
+  | { kind: 'reload'; phase: 'failed'; message: string; silent?: true }
 
 export interface ToolItem {
   type: 'tool'

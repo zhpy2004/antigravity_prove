@@ -51,6 +51,8 @@ function noticeText(text: string, t: Translate, resetAt?: number): string {
   if (skipped) return t('appMcpSkipped', { id: skipped[2], reason: mcpError(skipped[1], t) })
   if (/\bMCP_[A-Z_]+$/.test(text)) return mcpError(text, t)
   if (text === 'Interrupted') return t('interrupted')
+  if (text === 'WORKER_RECOVERED') return t('workerRecovered')
+  if (text === 'Error: WORKER_LOST') return t('workerLost')
   if (text.startsWith('Error: ')) {
     const msg = t('errorNotice', { message: text.slice(7) })
     return resetAt === undefined
