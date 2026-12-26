@@ -594,3 +594,106 @@ test('completed invoke_subagent step inside expanded Turn Trail exposes detail l
   await user.click(screen.getByRole('button', { name: /Open detail/ }))
   expect(onOpenActivity).toHaveBeenCalledWith(expect.objectContaining({ id: 'sub-call' }))
 })
+
+test('16 concurrent parallel tool calls aggregate and expand cleanly inside Turn Trail (live and folded)', async () => {
+  const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+  const user = userEvent.setup()
+  const liveCalls = Array.from({ length: 16 }, (_, idx) =>
+    tool(`p${idx + 1}`, {
+      kind: 'read',
+      status: 'in_progress',
+      title: `Read mod-${idx + 1}.ts`,
+      paths: [`C:\\repo\\mod-${idx + 1}.ts`],
+      rawInput: { Path: `C:\\repo\\mod-${idx + 1}.ts`, StartLine: idx + 1 }
+    })
+  )
+  const completedCalls = liveCalls.map((c) => ({ ...c, status: 'completed' as const }))
+  const liveView = emptyView('s16', { running: true, items: [prompt, ...liveCalls] })
+  const { rerender } = render(<Chat view={liveView} api={fakeApi()} />)
+  expect(screen.getAllByTestId('tool-row')).toHaveLength(16)
+
+  const finishedView = applyHostEvent(
+    emptyView('s16', { running: true, items: [prompt, ...completedCalls, answer] }),
+    { kind: 'turn_end', durationMs: 5000, result: { stopReason: 'end_turn' } }
+  )
+  rerender(<Chat view={finishedView} api={fakeApi()} />)
+  const summary = screen.getByRole('button', { name: 'Worked for 5s' })
+  await user.click(summary)
+  const readGroup = screen.getByRole('button', { name: 'Read 16 files' })
+  await user.click(readGroup)
+  const step = readGroup.closest('.activity-step') as HTMLElement
+  for (let i = 1; i <= 16; i++) {
+    expect(within(step).getByRole('button', { name: new RegExp(`mod-${i}\\.ts`) })).toBeVisible()
+  }
+  const keyWarnings = errSpy.mock.calls.filter((args) => /same key/i.test(String(args[0])))
+  expect(keyWarnings).toEqual([])
+  errSpy.mockRestore()
+})
+
+test('16 concurrent command calls aggregate into Ran 16 commands and expand all entries', async () => {
+  const user = userEvent.setup()
+  const commands = Array.from({ length: 16 }, (_, idx) =>
+    tool(`cmd-${idx + 1}`, {
+      kind: 'execute',
+      status: 'completed',
+      title: `Run task ${idx + 1}`,
+      paths: [],
+      exitCode: 0,
+      output: `ok-${idx + 1}`,
+      rawInput: { CommandLine: `npm run check-${idx + 1}` }
+    })
+  )
+  const view = emptyView('scmd16', { items: [prompt, ...commands, answer] })
+  render(<Chat view={view} api={fakeApi()} />)
+  await user.click(screen.getByRole('button', { name: 'Work details' }))
+  const group = screen.getByRole('button', { name: 'Ran 16 commands' })
+  await user.click(group)
+  const entries = (group.closest('.activity-step') as HTMLElement).querySelectorAll('.cmd-entry')
+  expect(entries).toHaveLength(16)
+  expect(entries[15]).toHaveTextContent('npm run check-16')
+})
+
+test('post-turn wakeup items render under a wakeup divider with direct permission approval and preserve prior turn timer and changes', async () => {
+  const api = fakeApi()
+  const edit = tool('e1', {
+    kind: 'edit',
+    paths: ['src/a.ts'],
+    diffs: [{ path: 'src/a.ts', oldText: 'old\n', newText: 'new\n' }]
+  })
+  const view = emptyView('swake', {
+    running: false,
+    items: [
+      { ...prompt, durationMs: 12000 },
+      edit,
+      answer,
+      { type: 'agent', id: 'w-a', text: 'Background tests are ready.', wakeup: true },
+      {
+        type: 'permission',
+        id: 'wp-1',
+        wakeup: true,
+        params: {
+          ...fx('permission-write.json'),
+          sessionId: 'swake'
+        }
+      }
+    ]
+  })
+  const { unmount } = render(<Chat view={view} api={api} />)
+  const divider = screen.getByRole('separator')
+  expect(divider).toHaveClass('wakeup-divider')
+  expect(divider).toHaveTextContent('Background task wakeup')
+  expect(screen.getByRole('button', { name: 'Worked for 12s' })).toBeVisible()
+  expect(screen.getByRole('button', { name: /Changed 1 file/ })).toBeVisible()
+  expect(screen.getByText('Background tests are ready.')).toBeVisible()
+  expect(screen.getByTestId('permission-card')).toBeVisible()
+  await userEvent.click(screen.getByRole('button', { name: 'Allow once' }))
+  expect(api.resolvePermission).toHaveBeenCalledWith('swake', 'wp-1', 'allow', false)
+  unmount()
+
+  render(
+    <I18nProvider initial="zh">
+      <Chat view={view} api={api} />
+    </I18nProvider>
+  )
+  expect(screen.getByRole('separator')).toHaveTextContent('后台任务唤醒')
+})

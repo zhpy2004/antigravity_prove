@@ -74,3 +74,23 @@ test('each kind can be switched off; other events never notify', () => {
     shouldNotify({ sessionId: 's1', type: 'queue', items: [] }, DEFAULT_SETTINGS, bg)
   ).toBeNull()
 })
+
+test('post-turn wakeup notifies when unfocused and turnEnd notifications are enabled', () => {
+  const wake = host({ kind: 'wakeup' })
+  expect(shouldNotify(wake, DEFAULT_SETTINGS, bg)).toEqual({
+    title: 'Background task wakeup',
+    body: 'Parser refactor'
+  })
+  expect(shouldNotify(wake, DEFAULT_SETTINGS, { ...bg, lang: 'zh' })).toEqual({
+    title: '后台任务唤醒',
+    body: 'Parser refactor'
+  })
+  expect(shouldNotify(wake, DEFAULT_SETTINGS, { ...bg, focused: true })).toBeNull()
+  expect(
+    shouldNotify(
+      wake,
+      { ...DEFAULT_SETTINGS, notifications: { permission: true, ask: true, turnEnd: false } },
+      bg
+    )
+  ).toBeNull()
+})

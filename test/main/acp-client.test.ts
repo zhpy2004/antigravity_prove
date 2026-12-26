@@ -49,7 +49,12 @@ test('initialize returns agent info: login methods, prompt capabilities, logout 
       'gemini-api-key',
       'agent-platform'
     ])
-    expect(info.promptCapabilities).toEqual({ image: true, embeddedContext: true })
+    expect(info.promptCapabilities).toEqual({
+      image: true,
+      audio: false,
+      embeddedContext: true
+    })
+    expect(c.canPromptAudio).toBe(false)
     expect(info.canLogout).toBe(true)
     expect(info.canLoadSession).toBe(true)
   } finally {
@@ -197,3 +202,13 @@ test.each([undefined, null, false, [], 'true'])(
     expect(request).toHaveBeenCalledTimes(1)
   }
 )
+
+test('initialize detects promptCapabilities.audio when advertised', async () => {
+  const request = vi.fn(async () => ({
+    agentCapabilities: { promptCapabilities: { image: true, audio: true, embeddedContext: true } }
+  }))
+  const c = new AcpClient({ onRequest: vi.fn(), onNotification: vi.fn(), request } as never)
+  const info = await c.initialize()
+  expect(info.promptCapabilities).toEqual({ image: true, audio: true, embeddedContext: true })
+  expect(c.canPromptAudio).toBe(true)
+})

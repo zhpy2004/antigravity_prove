@@ -33,6 +33,9 @@ export type TurnRow =
   | { kind: 'item'; item: TranscriptItem; finalDiffs?: ToolItem['diffs'] }
   | { kind: 'activity'; steps: TranscriptItem[]; live: boolean; durationMs?: number }
   | { kind: 'changes'; id: string; diffs: ToolItem['diffs'] }
+  | { kind: 'wakeup'; id: string }
+
+const isWakeupItem = (item: TranscriptItem): boolean => 'wakeup' in item && item.wakeup === true
 
 /**
  * Work only with the display order. Leave the original transcript intact for navigation,
@@ -48,6 +51,8 @@ export function turnRows(
   let start = 0
   while (start < items.length) {
     const first = items[start]
+    const wakeupSegment = isWakeupItem(first)
+    if (wakeupSegment) rows.push({ kind: 'wakeup', id: first.id })
     const prompt = first.type === 'user' ? first : undefined
     if (prompt) rows.push({ kind: 'item', item: prompt })
     const from = prompt ? start + 1 : start
@@ -55,6 +60,7 @@ export function turnRows(
     let lastReply = -1
     let hasWork = false
     while (end < items.length && items[end].type !== 'user') {
+      if (isWakeupItem(items[end]) !== wakeupSegment) break
       const entry = items[end]
       if (entry.type === 'tool') hasWork = true
       if (entry.type === 'thought' && entry.text.trim()) hasWork = true

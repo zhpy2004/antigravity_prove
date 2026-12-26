@@ -8,7 +8,7 @@ import { usePlugins } from '../plugins/PluginProvider'
 import type { ManagedServer } from '../../../shared/managed-mcp'
 import { ManagedMcp } from './ManagedMcp'
 import { mcpError } from '../mcp-error'
-import { PluginsSection } from './PluginsSection'
+import { PluginReviewBox, PluginsSection } from './PluginsSection'
 import { SkillLibrary } from './SkillLibrary'
 import { skillGroup, skillSummary, groups } from './skill-catalog'
 import { ExtensionActions, type SkillRow } from './ExtensionActions'
@@ -479,6 +479,7 @@ export function ExtensionsSection({
                           <div className="ext-copy">
                             <strong>{p.name}</strong> {p.version && <span>{p.version}</span>}
                             <p>{p.description}</p>
+                            {p.needsReview && <PluginReviewBox name={p.name} />}
                             {p.source && <p>{p.source}</p>}
                             {(['skills', 'mcpServers', 'agents', 'rules', 'hooks'] as const).map(
                               (k) =>

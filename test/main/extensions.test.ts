@@ -238,3 +238,35 @@ test('setAgyPath updates the executable path used for plugin commands', () => {
   expect(typeof service.setAgyPath).toBe('function')
   service.setAgyPath('C:\\new\\agy.exe')
 })
+
+test('plugin failures indicating needs review surface sanitized CLI guidance instead of opaque EXT_PLUGIN', async () => {
+  const { service, run } = fixture()
+  run.mockImplementation(async (args: string[]) => {
+    if (args[1] === 'list') return '[{"name":"lint-guard","enabled":false}]'
+    const err = Object.assign(new Error('Command failed'), {
+      stderr:
+        '\u001b[33mPlugin needs review\u001b[0m token=SECRET_VALUE run agy plugins review lint-guard'
+    })
+    throw err
+  })
+  await expect(
+    service.execute({ kind: 'plugin', op: 'enable', target: 'lint-guard' })
+  ).rejects.toThrow('EXT_PLUGIN_REVIEW: agy plugins review lint-guard')
+
+  try {
+    await service.execute({ kind: 'plugin', op: 'enable', target: 'lint-guard' })
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : String(e)
+    expect(msg).not.toContain('\u001b')
+    expect(msg).not.toContain('SECRET_VALUE')
+  }
+
+  // Non-review failure stays EXT_PLUGIN.
+  run.mockImplementation(async (args: string[]) => {
+    if (args[1] === 'list') return '[{"name":"lint-guard","enabled":false}]'
+    throw Object.assign(new Error('network down'), { stderr: 'token=SECRET_OTHER' })
+  })
+  await expect(
+    service.execute({ kind: 'plugin', op: 'enable', target: 'lint-guard' })
+  ).rejects.toThrow(/^EXT_PLUGIN$/)
+})

@@ -606,9 +606,15 @@ export const Sidebar = memo(function Sidebar({
                       >
                         {status ? (
                           <span
-                            className="item-status running"
+                            className={`item-status ${status === 'attention' ? 'attention' : 'running'}`}
                             role="img"
-                            aria-label={status === 'running' ? t('running') : t('loading')}
+                            aria-label={
+                              status === 'running'
+                                ? t('running')
+                                : status === 'attention'
+                                  ? t('needsAttention')
+                                  : t('loading')
+                            }
                           />
                         ) : key === ':pinned' ? (
                           <Icon name="pin" size={13} className="item-pin" />
