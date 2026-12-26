@@ -13,8 +13,9 @@ import {
   writeFile
 } from 'node:fs/promises'
 import { dirname, join, basename, isAbsolute, resolve } from 'node:path'
-import { promisify } from 'node:util'
+import { promisify, stripVTControlCharacters } from 'node:util'
 import { parseDocument } from 'yaml'
+import { maskText } from './mcp-mask'
 import type { PluginToolDef } from '../shared/plugin-api'
 import type {
   ExtensionAction,
@@ -58,6 +59,26 @@ const validName = (s: unknown): s is string =>
   !/[.\\/:]/.test(s) &&
   !/^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])$/i.test(s)
 const limit = 512 * 1024
+const PLUGIN_REVIEW_ERROR =
+  /^EXT_PLUGIN_REVIEW: agy plugins review (?:<name>|[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127})$/
+
+function formatPluginError(raw: unknown, target: string): Error {
+  const parts: string[] = []
+  if (raw && typeof raw === 'object') {
+    if ('message' in raw) parts.push(String(raw.message ?? ''))
+    if ('stderr' in raw) parts.push(String(raw.stderr ?? ''))
+    if ('stdout' in raw) parts.push(String(raw.stdout ?? ''))
+  } else if (raw !== undefined) {
+    parts.push(String(raw))
+  }
+  const clean = maskText(stripVTControlCharacters(parts.join('\n'))).slice(0, 400)
+  if (/needs[\s_-]*review|plugins?\s+review/i.test(clean)) {
+    const ref = safeName(target) ? target : '<name>'
+    return new Error(`EXT_PLUGIN_REVIEW: agy plugins review ${ref}`)
+  }
+  return new Error('EXT_PLUGIN')
+}
+
 function invalid(): never {
   throw new Error('EXT_INVALID')
 }
@@ -399,7 +420,11 @@ export class Extensions {
       } else await this.o.trash(folder)
       return {}
     } catch (e) {
-      if (e instanceof Error && /^EXT_[A-Z_]+$/.test(e.message)) throw e
+      if (
+        e instanceof Error &&
+        (/^EXT_[A-Z_]+$/.test(e.message) || PLUGIN_REVIEW_ERROR.test(e.message))
+      )
+        throw e
       throw new Error('EXT_INVALID', { cause: e })
     } finally {
       if (!readOnly) this.changing = false
@@ -456,15 +481,18 @@ export class Extensions {
           report.valid === false ||
           report.findings?.some((item: { severity: string }) => item.severity === 'error')
         )
-          throw new Error()
+          throw formatPluginError(
+            JSON.stringify({ errors: report.errors, findings: report.findings }),
+            target
+          )
         if (op === 'validate')
           return { summary: JSON.stringify(report.components ?? { valid: true }).slice(0, 800) }
       }
       if (valid && !valid()) return { cancelled: true }
       await run(['plugin', op, target], this.o.cwd)
       return {}
-    } catch {
-      throw new Error('EXT_PLUGIN')
+    } catch (e) {
+      throw formatPluginError(e, target)
     }
   }
 }

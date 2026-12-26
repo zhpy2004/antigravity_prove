@@ -4,7 +4,7 @@ import { stripVTControlCharacters } from 'node:util'
 import { maskText } from './mcp-mask'
 import type { McpStore } from './mcp-store'
 import type { McpMount, McpChangeResult } from '../shared/managed-mcp'
-import type { AcpClient } from './agy/acp-client'
+import { isWorkerSessionNotFound, type AcpClient } from './agy/acp-client'
 import type { HostBridgeServer } from './bridge/bridge-server'
 import { SYSTEM_PROMPT_APPEND, buildAgyhostServer } from './bridge/system-prompt'
 import { FULL_ACCESS, FULL_ACCESS_BASE_MODE, withFullAccess } from './full-access'
@@ -52,7 +52,7 @@ import type {
   WrapUpAction
 } from '../shared/types'
 
-/** PromptResponse.usage keys (Phase 1 measured) copied into the usage log. */
+/** PromptResponse.usage / `_meta.antigravity.turnUsage` keys copied into the usage log. */
 const TOKEN_KEYS = [
   'inputTokens',
   'outputTokens',
@@ -60,6 +60,42 @@ const TOKEN_KEYS = [
   'thoughtTokens',
   'totalTokens'
 ] as const
+type TokenKey = (typeof TOKEN_KEYS)[number]
+const TOKEN_ALIASES: Record<TokenKey, readonly string[]> = {
+  inputTokens: ['inputTokens', 'input_tokens'],
+  outputTokens: ['outputTokens', 'output_tokens'],
+  cachedReadTokens: ['cachedReadTokens', 'cached_read_tokens', 'cache_read_tokens'],
+  thoughtTokens: ['thoughtTokens', 'thought_tokens', 'thinking_tokens'],
+  totalTokens: ['totalTokens', 'total_tokens']
+}
+
+function asRecord(x: unknown): Record<string, unknown> | undefined {
+  return typeof x === 'object' && x !== null && !Array.isArray(x)
+    ? (x as Record<string, unknown>)
+    : undefined
+}
+
+function extractTurnUsage(result: PromptResult): Partial<Record<TokenKey, number>> {
+  const primary = asRecord(result.usage)
+  const fallback = asRecord(asRecord(asRecord(result._meta)?.antigravity)?.turnUsage)
+  const out: Partial<Record<TokenKey, number>> = {}
+  for (const key of TOKEN_KEYS) {
+    let found: number | undefined
+    for (const source of [primary, fallback]) {
+      if (!source) continue
+      for (const alias of TOKEN_ALIASES[key]) {
+        const v = source[alias]
+        if (typeof v === 'number' && Number.isFinite(v)) {
+          found = v
+          break
+        }
+      }
+      if (found !== undefined) break
+    }
+    if (found !== undefined) out[key] = found
+  }
+  return out
+}
 
 export type { QueueOp, ManagerEvent }
 
@@ -203,6 +239,12 @@ interface SessionState {
   /** Features changed while busy: reload at turn end, before the queue continues. */
   reloadPending: boolean
   refreshWorker?: boolean
+  /** True when closed due to worker loss (distinct from an explicit MCP close hold). */
+  needsReload?: boolean
+  /** True after a load or completed turn so idle pushes are tagged as post-turn wakeups. */
+  idleReady: boolean
+  /** One wakeup alert per idle burst until the next turn starts or ends. */
+  wakeupNotified: boolean
 }
 
 const RECAP_MAX = 300
@@ -225,16 +267,35 @@ export class SessionManager extends EventEmitter {
   private readonly onUpdate = (sessionId: string, incoming: AcpSessionUpdate): void => {
     let update = incoming
     const s = this.sessions.get(sessionId)
+    let isWakeup = false
     if (s) {
       // A generated title may contain the first prompt's context preamble. Keep the chosen name.
       if (s.history.isBranch && incoming.sessionUpdate === 'session_info_update') return
-      s.sawUpdate = true
+      if (s.running) s.sawUpdate = true
       const filtered = s.history.update(incoming, s.running)
       if (!filtered) return
       update = filtered
       // The union has an open member, so read fields defensively.
       const u = incoming as { sessionUpdate: string; used?: unknown; configOptions?: unknown }
-      if (u.sessionUpdate === 'tool_call') s.turnToolCalls++
+      const triggersWakeup =
+        u.sessionUpdate === 'agent_message_chunk' ||
+        u.sessionUpdate === 'agent_thought_chunk' ||
+        u.sessionUpdate === 'tool_call'
+      const idleContent = triggersWakeup || u.sessionUpdate === 'tool_call_update'
+      if (
+        idleContent &&
+        !s.running &&
+        !this.loads.has(sessionId) &&
+        !this.reloading.has(sessionId) &&
+        s.idleReady
+      ) {
+        if (triggersWakeup && !s.wakeupNotified) {
+          s.wakeupNotified = true
+          this.emitHost(sessionId, { kind: 'wakeup' })
+        }
+        isWakeup = triggersWakeup || s.wakeupNotified
+      }
+      if (u.sessionUpdate === 'tool_call' && s.running) s.turnToolCalls++
       else if (u.sessionUpdate === 'usage_update' && typeof u.used === 'number')
         s.contextUsed = u.used
       else if (u.sessionUpdate === 'config_option_update' && Array.isArray(u.configOptions)) {
@@ -262,7 +323,7 @@ export class SessionManager extends EventEmitter {
         const content = (incoming as { content?: { type?: unknown; text?: unknown } }).content
         const text = content?.text
         if (typeof text === 'string') {
-          if (QUOTA_ERROR.test(text)) s.turnQuotaError = true
+          if (QUOTA_ERROR.test(text) && s.running) s.turnQuotaError = true
           if (s.turnIsUsageCmd && (content?.type === undefined || content.type === 'text')) {
             const remaining = USAGE_RAW_CAPTURE_LIMIT - s.turnUsageText.length
             if (remaining > 0) s.turnUsageText += text.slice(0, remaining)
@@ -284,7 +345,7 @@ export class SessionManager extends EventEmitter {
         update = mcpTimelineUpdate(call, update.sessionUpdate, s?.resultBudget)
       }
     }
-    this.emitEvent({ sessionId, type: 'update', update })
+    this.emitEvent({ sessionId, type: 'update', update, ...(isWakeup ? { wakeup: true } : {}) })
   }
   private readonly onExit = (code: number | null): void => this.onAgentExit(code)
 
@@ -359,14 +420,12 @@ export class SessionManager extends EventEmitter {
       try {
         const ids = this.deps.mcp?.selected(parent) ?? []
         const issues = new Map<string, string>()
-        const start = (extra: McpServerSpec[]): Promise<SessionInit> =>
-          this.deps.acp.forkSession(
-            parent,
-            cwd,
-            [spec, ...extra.map((x) => this.deps.bindMcp?.(hostKey, cwd, x) ?? x)],
-            systemPrompt,
-            inheritedDirs
-          )
+        const start = (extra: McpServerSpec[]): Promise<SessionInit> => {
+          const servers = [spec, ...extra.map((x) => this.deps.bindMcp?.(hostKey, cwd, x) ?? x)]
+          return inheritedDirs.length
+            ? this.deps.acp.forkSession(parent, cwd, servers, systemPrompt, inheritedDirs)
+            : this.deps.acp.forkSession(parent, cwd, servers, systemPrompt)
+        }
         const init = await (this.deps.mcp?.mount(ids, start, {
           cwd,
           skip: (id, code) => issues.set(id, code)
@@ -474,13 +533,12 @@ export class SessionManager extends EventEmitter {
     try {
       const ids = scheduledMcp ?? this.deps.mcp?.selected(null) ?? []
       const issues = new Map<string, string>()
-      const start = (extra: McpServerSpec[]): Promise<SessionInit> =>
-        this.deps.acp.newSession(
-          cwd,
-          [spec, ...extra.map((x) => this.deps.bindMcp?.(hostKey, cwd, x) ?? x)],
-          systemPrompt,
-          additionalDirectories
-        )
+      const start = (extra: McpServerSpec[]): Promise<SessionInit> => {
+        const servers = [spec, ...extra.map((x) => this.deps.bindMcp?.(hostKey, cwd, x) ?? x)]
+        return additionalDirectories.length
+          ? this.deps.acp.newSession(cwd, servers, systemPrompt, additionalDirectories)
+          : this.deps.acp.newSession(cwd, servers, systemPrompt)
+      }
       const init = await (this.deps.mcp?.mount(ids, start, {
         cwd,
         skip: (id, code) => issues.set(id, code)
@@ -605,10 +663,12 @@ export class SessionManager extends EventEmitter {
             JSON.stringify(prev.features) !== JSON.stringify(features) ||
             JSON.stringify(prev.additionalDirectories) !== JSON.stringify(additionalDirectories))
         ) {
-          await this.deps.acp.closeSession(sessionId)
-          prev.closed = true
-          this.byHostKey.delete(prev.hostKey)
-          this.deps.bridge.unregisterSession(prev.hostKey)
+          try {
+            await this.deps.acp.closeSession(sessionId)
+          } catch (e) {
+            if (!isWorkerSessionNotFound(e, sessionId)) throw e
+          }
+          this.closeStaleWorker(prev)
         } else if (
           prev &&
           !prev.closed &&
@@ -617,16 +677,48 @@ export class SessionManager extends EventEmitter {
         ) {
           throw new Error('MCP_NO_LOAD')
         }
+        const resetForLoad = (): void => {
+          activeMode = 'load'
+          onFallbackToLoad?.()
+          const tracked = this.sessions.get(sessionId)
+          if (tracked) tracked.history = new ForkHistory()
+        }
+        const callResume = (): Promise<SessionInit> =>
+          additionalDirectories.length
+            ? this.deps.acp.resumeSession(
+                sessionId,
+                cwd,
+                servers,
+                systemPrompt,
+                additionalDirectories
+              )
+            : this.deps.acp.resumeSession(sessionId, cwd, servers, systemPrompt)
+        const callLoad = (): Promise<SessionInit> =>
+          additionalDirectories.length
+            ? this.deps.acp.loadSession(
+                sessionId,
+                cwd,
+                servers,
+                systemPrompt,
+                additionalDirectories
+              )
+            : this.deps.acp.loadSession(sessionId, cwd, servers, systemPrompt)
+        const reload = (): Promise<SessionInit> => {
+          if (activeMode === 'resume' && this.deps.acp.canLoadSession === false) {
+            return callResume()
+          }
+          if (activeMode === 'resume') resetForLoad()
+          else {
+            const tracked = this.sessions.get(sessionId)
+            if (tracked) tracked.history = new ForkHistory()
+          }
+          if (branch && branch.fork.mode !== 'native') this.seedBranch(branch)
+          return callLoad()
+        }
         let init: SessionInit
         if (activeMode === 'resume') {
           try {
-            init = await this.deps.acp.resumeSession(
-              sessionId,
-              cwd,
-              servers,
-              systemPrompt,
-              additionalDirectories
-            )
+            init = await callResume()
           } catch (err) {
             if (
               !isReload ||
@@ -636,30 +728,17 @@ export class SessionManager extends EventEmitter {
             ) {
               throw err
             }
-            activeMode = 'load'
-            onFallbackToLoad?.()
-            const tracked = this.sessions.get(sessionId)
-            if (tracked) tracked.history = new ForkHistory()
+            resetForLoad()
             this.emitHost(sessionId, { kind: 'reload', phase: 'start' })
             if (branch && branch.fork.mode !== 'native') this.seedBranch(branch)
-            init = await this.deps.acp.loadSession(
-              sessionId,
-              cwd,
-              servers,
-              systemPrompt,
-              additionalDirectories
-            )
+            init = await callLoad()
           }
         } else {
-          init = await this.deps.acp.loadSession(
-            sessionId,
-            cwd,
-            servers,
-            systemPrompt,
-            additionalDirectories
-          )
+          init = await callLoad()
         }
-        return this.reapplyConfig(init)
+        const reloadMode =
+          activeMode === 'resume' && this.deps.acp.canLoadSession === false ? 'resume' : 'load'
+        return this.reapplyConfig(init, reload, reloadMode)
       }
       const issues = new Map<string, string>()
       const durationsPromise =
@@ -683,7 +762,11 @@ export class SessionManager extends EventEmitter {
       this.recordMount(sessionId, ids, issues)
       const tracked = this.sessions.get(sessionId)
       const configOptions = withFullAccess(init.configOptions, tracked?.fullAccess === true)
-      if (tracked) tracked.config = configOptions
+      if (tracked) {
+        tracked.config = configOptions
+        tracked.idleReady = true
+        tracked.wakeupNotified = false
+      }
       this.noteTier(init)
       this.noteCatalog({
         configOptions: withFullAccess(init.configOptions, false),
@@ -1001,7 +1084,31 @@ export class SessionManager extends EventEmitter {
     // Full access runs on agy's `auto`; the host adds the "allow everything" part.
     const fullAccess = configId === 'mode' ? value === FULL_ACCESS : undefined
     const agyValue = fullAccess ? FULL_ACCESS_BASE_MODE : value
-    const options = await this.deps.acp.setConfigOption(sessionId, configId, agyValue)
+    let options: ConfigOption[] | undefined
+    try {
+      options = await this.deps.acp.setConfigOption(sessionId, configId, agyValue)
+    } catch (err) {
+      const current = this.sessions.get(sessionId)
+      if (
+        !isWorkerSessionNotFound(err, sessionId) ||
+        !current ||
+        (current.closed && !current.needsReload) ||
+        current.running ||
+        current.pendingPerms.size > 0 ||
+        current.pendingAsks.size > 0 ||
+        this.reloading.has(sessionId) ||
+        this.agentGone ||
+        this.disposed
+      ) {
+        throw err
+      }
+      this.closeStaleWorker(current)
+      current.needsReload = true
+      const r = await this.reloadWhenIdle(sessionId)
+      if (r !== 'reloaded') throw err
+      this.emitHost(sessionId, { kind: 'notice', text: 'WORKER_RECOVERED' })
+      options = await this.deps.acp.setConfigOption(sessionId, configId, agyValue)
+    }
     const s = this.sessions.get(sessionId)
     if (s && fullAccess !== undefined) s.fullAccess = fullAccess
     const shown = options && withFullAccess(options, s?.fullAccess === true)
@@ -1021,32 +1128,102 @@ export class SessionManager extends EventEmitter {
   }
 
   /** agy reports its defaults after session/load; set the user's remembered choices again. */
-  private async reapplyConfig(init: SessionInit): Promise<SessionInit> {
+  private async reapplyConfig(
+    init: SessionInit,
+    reload: () => Promise<SessionInit>,
+    reloadMode: 'load' | 'resume' = 'load'
+  ): Promise<SessionInit> {
     const saved = this.deps.configStore?.get(init.sessionId)
     if (!saved) return init
+    let currentInit = init
     let options = init.configOptions
+    let reloaded = false
+    let emittedReloadStart = false
     // Model first: it decides which thinking levels exist. Each answer from agy replaces the
     // list, so a level the new model doesn't offer is skipped instead of refused.
     const ids = orderedConfigIds(Object.keys(saved))
-    for (const id of ids) {
-      const wanted = saved[id]
-      const fullAccess = id === 'mode' && wanted === FULL_ACCESS
-      const value = fullAccess ? FULL_ACCESS_BASE_MODE : wanted
-      const o = options.find((x) => x.id === id)
-      if (!o || !o.options.some((x) => x.value === value)) continue
-      if (fullAccess) {
-        const tracked = this.sessions.get(init.sessionId)
-        if (tracked) tracked.fullAccess = true
+    try {
+      for (const id of ids) {
+        const wanted = saved[id]
+        const fullAccess = id === 'mode' && wanted === FULL_ACCESS
+        const value = fullAccess ? FULL_ACCESS_BASE_MODE : wanted
+        const o = options.find((x) => x.id === id)
+        if (!o || !o.options.some((x) => x.value === value)) continue
+        if (fullAccess) {
+          const tracked = this.sessions.get(init.sessionId)
+          if (tracked) tracked.fullAccess = true
+        }
+        if (o.currentValue === value) continue
+        try {
+          const next = await this.deps.acp.setConfigOption(init.sessionId, id, value)
+          options = next ?? options.map((x) => (x.id === id ? { ...x, currentValue: value } : x))
+        } catch (e) {
+          if (
+            !isWorkerSessionNotFound(e, init.sessionId) ||
+            reloaded ||
+            this.agentGone ||
+            this.disposed
+          ) {
+            /* keep agy's value; the pill shows what is really in effect */
+            continue
+          }
+          reloaded = true
+          const ownsReload = !this.reloading.has(init.sessionId)
+          this.emitHost(
+            init.sessionId,
+            reloadMode === 'resume'
+              ? { kind: 'reload', phase: 'start', mode: 'resume' }
+              : { kind: 'reload', phase: 'start' }
+          )
+          emittedReloadStart = ownsReload
+          let fresh: SessionInit
+          try {
+            fresh = await reload()
+          } catch (reloadErr) {
+            if (emittedReloadStart) {
+              emittedReloadStart = false
+              this.emitHost(init.sessionId, {
+                kind: 'reload',
+                phase: 'failed',
+                message: reloadErr instanceof Error ? reloadErr.message : String(reloadErr),
+                silent: true
+              })
+            }
+            throw reloadErr
+          }
+          currentInit = fresh
+          options = fresh.configOptions
+          this.emitHost(init.sessionId, { kind: 'notice', text: 'WORKER_RECOVERED' })
+          const refreshedOpt = options.find((x) => x.id === id)
+          if (
+            refreshedOpt &&
+            refreshedOpt.options.some((x) => x.value === value) &&
+            refreshedOpt.currentValue !== value
+          ) {
+            try {
+              const next = await this.deps.acp.setConfigOption(init.sessionId, id, value)
+              options =
+                next ?? options.map((x) => (x.id === id ? { ...x, currentValue: value } : x))
+            } catch {
+              /* keep agy's value; the pill shows what is really in effect */
+            }
+          }
+        }
       }
-      if (o.currentValue === value) continue
-      try {
-        const next = await this.deps.acp.setConfigOption(init.sessionId, id, value)
-        options = next ?? options.map((x) => (x.id === id ? { ...x, currentValue: value } : x))
-      } catch {
-        /* keep agy's value; the pill shows what is really in effect */
+    } finally {
+      if (emittedReloadStart) {
+        this.emitHost(init.sessionId, {
+          kind: 'reload',
+          phase: 'done',
+          configOptions: withFullAccess(
+            options,
+            this.sessions.get(init.sessionId)?.fullAccess === true
+          )
+        })
+        if (reloadMode !== 'resume') this.restoreDeferredAsks(init.sessionId)
       }
     }
-    return { ...init, configOptions: options }
+    return { ...currentInit, configOptions: options }
   }
 
   // ---- turns & queue ----
@@ -1061,7 +1238,14 @@ export class SessionManager extends EventEmitter {
       this.emitQueue(sessionId)
       return 'queued'
     }
-    if (s.closed && !s.revokedMcp.size) throw new Error('MCP_CLOSED')
+    if (s.closed && !s.revokedMcp.size) {
+      if (!s.needsReload) throw new Error('MCP_CLOSED')
+      if (this.loads.has(sessionId)) throw new Error('MCP_BUSY')
+      const item = this.deps.queue.enqueue(sessionId, text, attachments)
+      this.emitQueue(sessionId)
+      this.reloadForSend(sessionId, item.id)
+      return 'queued'
+    }
     if (s.revokedMcp.size) throw new Error('MCP_REVOKED')
     if (this.loads.has(sessionId)) throw new Error('MCP_BUSY')
     this.startTurn(s, text, null, attachments)
@@ -1101,7 +1285,7 @@ export class SessionManager extends EventEmitter {
     const s = this.state(sessionId)
     if (!this.deps.queue.list(sessionId).some((q) => q.id === queueId)) return
     if (this.agentGone) return // stays queued until Restart
-    if (s.revokedMcp.size || s.closed) {
+    if (s.revokedMcp.size || (s.closed && !s.needsReload)) {
       this.emitHost(sessionId, {
         kind: 'notice',
         text: s.revokedMcp.size ? 'MCP_REVOKED' : 'MCP_CLOSED'
@@ -1109,6 +1293,10 @@ export class SessionManager extends EventEmitter {
       return
     }
     if (this.loads.has(sessionId) && !this.reloading.has(sessionId)) return
+    if (s.closed && s.needsReload) {
+      this.reloadForSend(sessionId, queueId)
+      return
+    }
     if (s.running) {
       s.sendNowId = queueId
       this.cancel(sessionId)
@@ -1171,7 +1359,7 @@ export class SessionManager extends EventEmitter {
     }
     const questions = s.deferredAsks.get(askId)
     if (!questions) return
-    if (s.revokedMcp.size || s.closed) {
+    if (s.revokedMcp.size || (s.closed && !s.needsReload)) {
       this.emitHost(sessionId, {
         kind: 'notice',
         text: s.revokedMcp.size ? 'MCP_REVOKED' : 'MCP_CLOSED'
@@ -1364,7 +1552,9 @@ export class SessionManager extends EventEmitter {
       turnIsUsageCmd: false,
       turnUsageText: '',
       features,
-      reloadPending: false
+      reloadPending: false,
+      idleReady: false,
+      wakeupNotified: false
     })
     this.byHostKey.set(hostKey, sessionId)
   }
@@ -1379,10 +1569,13 @@ export class SessionManager extends EventEmitter {
     s: SessionState,
     text: string,
     fromQueue: QueuedPrompt | null = null,
-    attachments: Attachment[] = fromQueue?.attachments ?? []
+    attachments: Attachment[] = fromQueue?.attachments ?? [],
+    workerRetried = false
   ): void {
     s.running = true
     s.cancelRequested = false
+    s.idleReady = false
+    s.wakeupNotified = false
     s.fromQueue = fromQueue
     s.sawUpdate = false
     s.turn = { startedAt: Date.now() }
@@ -1392,7 +1585,9 @@ export class SessionManager extends EventEmitter {
     const prompt = s.history.begin(text, attachments)
     s.turnIsUsageCmd = DIRECT_USAGE_CMD.test(text) && attachments.length === 0 && prompt === text
     s.turnUsageText = ''
-    const { blocks, missing } = toPromptBlocks(prompt, attachments)
+    const { blocks, missing } = toPromptBlocks(prompt, attachments, undefined, {
+      audioAllowed: this.deps.acp.canPromptAudio === true
+    })
     this.emitHost(s.sessionId, {
       kind: 'turn_start',
       text,
@@ -1400,6 +1595,14 @@ export class SessionManager extends EventEmitter {
     })
     for (const name of missing)
       this.emitHost(s.sessionId, { kind: 'notice', text: `Attachment not found: ${name}` })
+    if (attachments.length > 0 && blocks.length === 0) {
+      s.history.finish(false)
+      s.running = false
+      s.idleReady = true
+      s.sendNowId = null
+      this.emitHost(s.sessionId, { kind: 'turn_error', message: 'No readable attachments to send' })
+      return
+    }
     this.deps.acp.prompt(s.sessionId, attachments.length ? blocks : prompt).then(
       (result) => this.endTurn(s, result),
       (err: Error) => {
@@ -1408,6 +1611,8 @@ export class SessionManager extends EventEmitter {
         s.turnUsageText = ''
         s.history.finish(false)
         s.running = false
+        s.idleReady = true
+        s.wakeupNotified = false
         s.sendNowId = null
         this.settlePending(s)
         if (err?.message === 'agent exited') {
@@ -1416,6 +1621,35 @@ export class SessionManager extends EventEmitter {
             this.safeQueue(s.sessionId, () => this.deps.queue.unshift(s.fromQueue!))
           }
           return // reported once via 'exit' → agent_exit
+        }
+        if (
+          isWorkerSessionNotFound(err, s.sessionId) &&
+          this.sessions.get(s.sessionId) === s &&
+          !s.closed &&
+          !this.agentGone &&
+          !s.cancelRequested
+        ) {
+          if (!s.sawUpdate) {
+            if (!workerRetried) {
+              s.reloadPending = false
+              this.closeStaleWorker(s)
+              s.needsReload = true
+              void this.recoverTurn(s, text, fromQueue, attachments, isUsageCmd)
+              return
+            }
+            this.closeStaleWorker(s)
+            s.needsReload = true
+          } else {
+            s.reloadPending = false
+            this.closeStaleWorker(s)
+            s.needsReload = true
+            if (!isUsageCmd) this.logTurn(s, 'error', false)
+            this.emitHost(s.sessionId, { kind: 'turn_error', message: 'WORKER_LOST' })
+            return
+          }
+        }
+        if (workerRetried && s.fromQueue && !s.sawUpdate) {
+          this.safeQueue(s.sessionId, () => this.deps.queue.unshift(s.fromQueue!))
         }
         const message = err?.message ?? String(err)
         if (!isUsageCmd) this.logTurn(s, 'error', QUOTA_ERROR.test(message))
@@ -1428,6 +1662,78 @@ export class SessionManager extends EventEmitter {
         }
       }
     )
+  }
+
+  private closeStaleWorker(s: SessionState): void {
+    s.closed = true
+    if (this.byHostKey.get(s.hostKey) === s.sessionId) {
+      this.byHostKey.delete(s.hostKey)
+      this.deps.bridge.unregisterSession(s.hostKey)
+    }
+  }
+
+  private restoreDeferredAsks(sessionId: string): void {
+    // reload/start emptied the view and agy's replay does not bring back host cards:
+    // show the still-open "answer later" asks again.
+    for (const [askId, questions] of this.sessions.get(sessionId)?.deferredAsks ?? []) {
+      this.emitHost(sessionId, { kind: 'ask', askId, questions })
+      this.emitHost(sessionId, { kind: 'ask_deferred', askId })
+    }
+  }
+
+  private reloadForSend(sessionId: string, queueId: string): void {
+    void this.reloadWhenIdle(sessionId).then(
+      (r) => {
+        if (r === 'reloaded') this.continueAfterReload(sessionId, queueId, false)
+      },
+      () => {
+        /* reported as reload/failed; the queued message stays for retry */
+      }
+    )
+  }
+
+  private async recoverTurn(
+    s: SessionState,
+    text: string,
+    fromQueue: QueuedPrompt | null,
+    attachments: Attachment[],
+    isUsageCmd: boolean
+  ): Promise<void> {
+    const { sessionId, cwd } = s
+    this.reloading.add(sessionId)
+    this.emitHost(sessionId, { kind: 'reload', phase: 'start' })
+    try {
+      const init = await this.loadSession(sessionId, cwd)
+      this.reloading.delete(sessionId)
+      if (this.disposed) return
+      this.emitHost(sessionId, {
+        kind: 'reload',
+        phase: 'done',
+        configOptions: init.configOptions
+      })
+      this.restoreDeferredAsks(sessionId)
+      const fresh = this.sessions.get(sessionId)
+      if (!fresh || fresh.closed || fresh.running || this.agentGone) {
+        if (fromQueue) this.safeQueue(sessionId, () => this.deps.queue.unshift(fromQueue))
+        if (!this.agentGone) {
+          const message = 'Session unavailable after reload'
+          if (!isUsageCmd) this.logTurn(s, 'error', false)
+          this.emitHost(sessionId, { kind: 'turn_error', message })
+        }
+        return
+      }
+      this.emitHost(sessionId, { kind: 'notice', text: 'WORKER_RECOVERED' })
+      this.startTurn(fresh, text, fromQueue, attachments, true)
+    } catch (e) {
+      this.reloading.delete(sessionId)
+      if (this.disposed) return
+      const message = e instanceof Error ? e.message : String(e)
+      this.emitHost(sessionId, { kind: 'reload', phase: 'failed', message, silent: true })
+      if (fromQueue) this.safeQueue(sessionId, () => this.deps.queue.unshift(fromQueue))
+      if (message === 'agent exited' || this.agentGone) return
+      if (!isUsageCmd) this.logTurn(s, 'error', QUOTA_ERROR.test(message))
+      this.emitHost(sessionId, { kind: 'turn_error', message })
+    }
   }
 
   /** Queue writes can fail (file locked); report it instead of an unhandled rejection. */
@@ -1513,8 +1819,10 @@ export class SessionManager extends EventEmitter {
     s.history.finish(result.stopReason === 'end_turn' && !s.cancelRequested)
     const durationMs = isUsageCmd
       ? Math.max(0, Date.now() - s.turn.startedAt)
-      : this.logTurn(s, result.stopReason, false, result.usage)
+      : this.logTurn(s, result.stopReason, false, extractTurnUsage(result))
     s.running = false
+    s.idleReady = true
+    s.wakeupNotified = false
     this.settlePending(s)
     const sanitizedUsage =
       isUsageCmd && result.stopReason === 'end_turn' && !s.cancelRequested && rawUsageText
@@ -1581,7 +1889,9 @@ export class SessionManager extends EventEmitter {
       return 'deferred'
     }
     const live = s.features
-    const useResume = this.deps.acp.canResumeSession === true
+    const useResume =
+      (!s.needsReload || this.deps.acp.canLoadSession === false) &&
+      this.deps.acp.canResumeSession === true
     let fellBackToLoad = false
     this.reloading.add(sessionId)
     this.emitHost(
@@ -1607,12 +1917,7 @@ export class SessionManager extends EventEmitter {
         configOptions: init.configOptions
       })
       if (!useResume || fellBackToLoad) {
-        // reload/start emptied the view and agy's replay does not bring back host cards:
-        // show the still-open "answer later" asks again.
-        for (const [askId, questions] of this.sessions.get(sessionId)?.deferredAsks ?? []) {
-          this.emitHost(sessionId, { kind: 'ask', askId, questions })
-          this.emitHost(sessionId, { kind: 'ask_deferred', askId })
-        }
+        this.restoreDeferredAsks(sessionId)
       }
       return 'reloaded'
     } catch (e) {
@@ -1632,13 +1937,13 @@ export class SessionManager extends EventEmitter {
       }
       const message = s.revokedMcp.size
         ? 'MCP_REVOKED'
-        : s.closed
+        : s.closed && !s.needsReload
           ? 'MCP_CLOSED'
           : e instanceof Error
             ? e.message
             : String(e)
       this.emitHost(sessionId, { kind: 'reload', phase: 'failed', message })
-      if (s.revokedMcp.size || s.closed) throw new Error(message, { cause: e })
+      if (s.revokedMcp.size || (s.closed && !s.needsReload)) throw new Error(message, { cause: e })
       throw e
     }
   }
@@ -1664,7 +1969,7 @@ export class SessionManager extends EventEmitter {
 
   private async onPermissionRequest(p: RequestPermissionParams): Promise<PermissionOutcome> {
     const s = this.sessions.get(p.sessionId)
-    if (!s || s.closed || s.cancelRequested || this.agentGone || this.disposed)
+    if (!s || s.closed || (s.running && s.cancelRequested) || this.agentGone || this.disposed)
       return outcomeFor(p, 'cancelled')
     if (
       s.revokedMcp.size &&
@@ -1702,10 +2007,17 @@ export class SessionManager extends EventEmitter {
       return decision.outcome
     }
     const requestKey = randomUUID()
+    const wakeup = !s.running && !this.loads.has(p.sessionId) && !this.reloading.has(p.sessionId)
+    if (wakeup) s.wakeupNotified = true
     const outcome = new Promise<PermissionOutcome>((resolve) =>
       s.pendingPerms.set(requestKey, { params: p, resolve })
     )
-    this.emitHost(p.sessionId, { kind: 'permission', requestKey, params: permissionView(p, cwd) })
+    this.emitHost(p.sessionId, {
+      kind: 'permission',
+      requestKey,
+      params: permissionView(p, cwd),
+      ...(wakeup ? { wakeup: true } : {})
+    })
     return outcome
   }
 

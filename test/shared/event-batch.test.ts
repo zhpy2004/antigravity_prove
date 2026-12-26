@@ -166,4 +166,50 @@ describe('event-batch', () => {
     ]
     for (const e of batchable) expect(isImmediateManagerEvent(e)).toBe(false)
   })
+
+  test('coalesces interleaved updates for 16 concurrent tool calls without dropping any', () => {
+    const events: StampedManagerEvent[] = []
+    for (let i = 1; i <= 16; i++) {
+      events.push({
+        e: {
+          sessionId: 's1',
+          type: 'update',
+          update: {
+            sessionUpdate: 'tool_call',
+            toolCallId: `t-${i}`,
+            name: 'read_file',
+            kind: 'read',
+            status: 'in_progress',
+            title: `Read file-${i}.ts`,
+            locations: [{ path: `C:\\repo\\file-${i}.ts` }]
+          }
+        },
+        now: 100 + i
+      })
+    }
+    for (let i = 16; i >= 1; i--) {
+      events.push({
+        e: {
+          sessionId: 's1',
+          type: 'update',
+          update: {
+            sessionUpdate: 'tool_call_update',
+            toolCallId: `t-${i}`,
+            status: 'completed',
+            rawOutput: { output: `content-${i}` }
+          }
+        },
+        now: 200 + i
+      })
+    }
+    const batched = coalesceManagerEvents(events)
+    expect(batched).toHaveLength(16)
+    const ids = batched.map((b) =>
+      b.e.type === 'update' && 'toolCallId' in b.e.update ? b.e.update.toolCallId : ''
+    )
+    expect(ids).toEqual(Array.from({ length: 16 }, (_, idx) => `t-${idx + 1}`))
+    for (const b of batched) {
+      expect(b.e.type === 'update' && b.e.update.status).toBe('completed')
+    }
+  })
 })

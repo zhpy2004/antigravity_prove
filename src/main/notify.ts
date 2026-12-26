@@ -7,8 +7,18 @@ import type { ManagerEvent } from '../shared/types'
  * titles carry their own two languages.
  */
 const TITLES = {
-  en: { permission: 'Approval needed', ask: 'Antigravity is asking you', turnEnd: 'Turn finished' },
-  zh: { permission: '需要你的审批', ask: 'Agent 在等你回答', turnEnd: '回合完成' }
+  en: {
+    permission: 'Approval needed',
+    ask: 'Antigravity is asking you',
+    turnEnd: 'Turn finished',
+    wakeup: 'Background task wakeup'
+  },
+  zh: {
+    permission: '需要你的审批',
+    ask: 'Agent 在等你回答',
+    turnEnd: '回合完成',
+    wakeup: '后台任务唤醒'
+  }
 } as const
 
 const fileName = (p: string): string => p.split(/[\\/]/).filter(Boolean).pop() ?? p
@@ -40,6 +50,10 @@ export function shouldNotify(
   if (ev.kind === 'turn_end') {
     if (!s.notifications.turnEnd || ev.result.stopReason === 'cancelled') return null
     return { title: titles.turnEnd, body: o.title ?? '' }
+  }
+  if (ev.kind === 'wakeup') {
+    if (!s.notifications.turnEnd) return null
+    return { title: titles.wakeup, body: o.title ?? '' }
   }
   return null
 }

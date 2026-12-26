@@ -14,6 +14,7 @@ import { QuotaRing, QuotaBanner } from './QuotaHint'
 import { SlashMenu } from './SlashMenu'
 import { useSlash, useDesktopCommands, expandSkillCommand } from '../slash'
 import { useAttachments } from '../attachments'
+import { audioMimeForName } from '../../../shared/attachments'
 import { AttachmentChips } from './AttachmentTray'
 import { DropVeil } from './FileDrop'
 import { useFileDrop } from '../file-drop'
@@ -73,6 +74,7 @@ export function Composer({
   quotaRefreshState,
   onRefreshQuota,
   imagesAllowed = true,
+  audioAllowed = false,
   canLoadSession = true,
   onOpenUsage,
   pet
@@ -91,6 +93,8 @@ export function Composer({
   onRefreshQuota?: (force?: boolean) => void
   /** agy's promptCapabilities.image: false refuses pasted / dropped images. */
   imagesAllowed?: boolean
+  /** agy's promptCapabilities.audio: false degrades audio files to file links. */
+  audioAllowed?: boolean
   canLoadSession?: boolean
   /** The quota popover's "View all": open the usage page in settings. */
   onOpenUsage?: () => void
@@ -104,7 +108,7 @@ export function Composer({
   const pendingResend = fork?.pendingResend?.sessionId === sessionId ? fork.pendingResend : null
   const commands = useDesktopCommands(api, sessionId, text, view.commands, lang === 'zh')
   const slash = useSlash(text, commands)
-  const att = useAttachments(api, imagesAllowed, sessionId)
+  const att = useAttachments(api, imagesAllowed, sessionId, audioAllowed)
   const mention = useMention(api, view.cwd, text)
   const pickMention = (i: number): void => {
     const r = mention.pick(i)
@@ -539,7 +543,15 @@ export function Composer({
         ref={inputRef}
         onPaste={(e) => {
           const files = [...(e.clipboardData?.files ?? [])]
-          if (!files.some((f) => f.type.startsWith('image/'))) return
+          if (
+            !files.some(
+              (f) =>
+                f.type.startsWith('image/') ||
+                f.type.startsWith('audio/') ||
+                audioMimeForName(f.name) !== undefined
+            )
+          )
+            return
           e.preventDefault()
           void att.addPasted(files)
         }}

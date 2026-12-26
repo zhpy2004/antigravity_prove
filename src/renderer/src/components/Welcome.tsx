@@ -16,6 +16,7 @@ import { UsageOverview } from './UsageOverview'
 import { SlashMenu } from './SlashMenu'
 import { useSlash, type SlashCommand } from '../slash'
 import { useAttachments } from '../attachments'
+import { audioMimeForName } from '../../../shared/attachments'
 import { AttachmentChips } from './AttachmentTray'
 import { DropVeil } from './FileDrop'
 import { useFileDrop } from '../file-drop'
@@ -136,6 +137,7 @@ export function Welcome({
   usage,
   commands = [],
   imagesAllowed = true,
+  audioAllowed = false,
   worktreePrefs = {},
   onOpenUsage,
   quotaRefreshState,
@@ -156,6 +158,7 @@ export function Welcome({
   /** The last slash-command list a session received (no session exists here yet). */
   commands?: SlashCommand[]
   imagesAllowed?: boolean
+  audioAllowed?: boolean
   /** Remembered Worktree switch per repo root (settings.git.worktreeByRepo). */
   worktreePrefs?: Record<string, { on: boolean; source?: string }>
   /** "View all" on the usage card: open the usage page in settings. */
@@ -179,7 +182,7 @@ export function Welcome({
   const skillOn = (key: string, fallback: boolean): boolean => skillChoice[key] ?? fallback
   const [text, setText] = useState('')
   const slash = useSlash(text, commands)
-  const att = useAttachments(api, imagesAllowed)
+  const att = useAttachments(api, imagesAllowed, undefined, audioAllowed)
   const mention = useMention(api, folder ?? undefined, text)
   const pickMention = (i: number): void => {
     const r = mention.pick(i)
@@ -520,7 +523,15 @@ export function Welcome({
             autoFocus
             onPaste={(e) => {
               const files = [...(e.clipboardData?.files ?? [])]
-              if (!files.some((f) => f.type.startsWith('image/'))) return
+              if (
+                !files.some(
+                  (f) =>
+                    f.type.startsWith('image/') ||
+                    f.type.startsWith('audio/') ||
+                    audioMimeForName(f.name) !== undefined
+                )
+              )
+                return
               e.preventDefault()
               void att.addPasted(files)
             }}

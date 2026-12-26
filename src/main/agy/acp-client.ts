@@ -18,6 +18,15 @@ import type {
 type PermissionHandler = (p: RequestPermissionParams) => Promise<PermissionOutcome>
 
 /**
+ * True only when agy reports the session's worker is gone (`Session not found: <sessionId>`).
+ * Excludes mismatched IDs and `belongs to another app` errors.
+ */
+export function isWorkerSessionNotFound(err: unknown, sessionId: string): boolean {
+  if (!sessionId || !(err instanceof Error)) return false
+  return err.message.trim() === `Session not found: ${sessionId}`
+}
+
+/**
  * Thin typed wrapper over the ACP methods agy 1.5.9 implements.
  * Events: 'update'(sessionId, AcpSessionUpdate), 'exit'(code | null).
  */
@@ -28,6 +37,7 @@ export class AcpClient extends EventEmitter {
   private resumeSupported = false
   private additionalDirectoriesSupported = false
   private forkSupported = false
+  private audioPromptSupported = false
   get canCloseSession(): boolean {
     return this.closeSupported
   }
@@ -42,6 +52,9 @@ export class AcpClient extends EventEmitter {
   }
   get canForkSession(): boolean {
     return this.forkSupported
+  }
+  get canPromptAudio(): boolean {
+    return this.audioPromptSupported
   }
 
   private permissionHandler: PermissionHandler | null = null
@@ -105,6 +118,7 @@ export class AcpClient extends EventEmitter {
     })
     const info = toAgentInfo(r)
     this.loadSupported = info.canLoadSession === true
+    this.audioPromptSupported = info.promptCapabilities.audio === true
     this.closeSupported = isCapObject(r?.agentCapabilities?.sessionCapabilities?.close)
     this.resumeSupported = info.canResumeSession === true
     this.additionalDirectoriesSupported = info.canAdditionalDirectories === true
@@ -301,7 +315,7 @@ interface WireInitialize {
       additionalDirectories?: unknown
       fork?: unknown
     }
-    promptCapabilities?: { image?: unknown; embeddedContext?: unknown }
+    promptCapabilities?: { image?: unknown; audio?: unknown; embeddedContext?: unknown }
     auth?: { logout?: unknown }
   }
   agentInfo?: { name?: unknown; version?: unknown }
@@ -328,6 +342,7 @@ function toAgentInfo(r: WireInitialize | null): AgentInfo {
       })),
     promptCapabilities: {
       image: caps?.promptCapabilities?.image === true,
+      audio: caps?.promptCapabilities?.audio === true,
       embeddedContext: caps?.promptCapabilities?.embeddedContext === true
     },
     canLoadSession: caps?.loadSession === true,

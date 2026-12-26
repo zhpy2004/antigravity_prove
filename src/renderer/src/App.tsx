@@ -18,6 +18,7 @@ import { SessionRail } from './components/SessionRail'
 import { resolveActivityItemId, useActivitySnapshot } from './components/activity-state'
 import { Sidebar } from './components/Sidebar'
 import { DevButtons } from './components/DevPanels'
+import { ContextRing } from './components/ContextRing'
 import { WorkspaceTools } from './components/WorkspaceTools'
 import { closeDraft } from './components/editor-drafts'
 import { useDevDock } from './components/dev-dock'
@@ -102,7 +103,7 @@ function Shell({ api, host }: { api: AgyApi; host: HostState }): React.JSX.Eleme
   const { loaded, settings } = host
   const look = useLook(loaded ? settings.appearance.look : undefined)
   const [sidebarOpen, setSidebarOpen] = usePersistentFlag('layout.sidebar', true)
-  const [railOpen, setRailOpen] = usePersistentFlag('layout.rail', true)
+  const [railOpen, setRailOpen] = usePersistentFlag('layout.rail', false)
   // Narrow windows hide the rail whatever was saved; the title-bar button only shows it for now.
   const narrow = useNarrow(NARROW_RAIL_MAX)
   const [narrowRailOpen, setNarrowRailOpen] = useState(false)
@@ -474,6 +475,16 @@ function Shell({ api, host }: { api: AgyApi; host: HostState }): React.JSX.Eleme
               project={!inSettings && view?.cwd ? folderName(view.cwd) : undefined}
               sidebarOpen={sidebarOpen}
               onToggleSidebar={() => setSidebarOpen(!sidebarOpen)}
+              context={
+                !inSettings && view ? (
+                  <ContextRing
+                    usage={view.usage}
+                    items={view.items}
+                    sessionId={view.sessionId}
+                    api={api}
+                  />
+                ) : undefined
+              }
               railOpen={railShown && !tool}
               onToggleRail={view && !inSettings ? (tool ? showFiles : toggleRail) : undefined}
               running={!inSettings && view?.running}
@@ -641,6 +652,7 @@ function Shell({ api, host }: { api: AgyApi; host: HostState }): React.JSX.Eleme
                           onOpenUsage={onOpenUsage}
                           canLoadSession={host.agent.info?.canLoadSession}
                           imagesAllowed={host.agent.info?.promptCapabilities.image ?? true}
+                          audioAllowed={host.agent.info?.promptCapabilities.audio ?? false}
                           pet={{
                             enabled: host.settings.appearance.pet,
                             coat: host.settings.appearance.petCoat
@@ -662,6 +674,7 @@ function Shell({ api, host }: { api: AgyApi; host: HostState }): React.JSX.Eleme
                     onRefreshQuota={() => void host.refreshQuota(true)}
                     commands={host.catalog?.commands ?? host.settings.lastCommands}
                     imagesAllowed={host.agent.info?.promptCapabilities.image ?? true}
+                    audioAllowed={host.agent.info?.promptCapabilities.audio ?? false}
                     pet={{
                       enabled: host.settings.appearance.pet,
                       coat: host.settings.appearance.petCoat

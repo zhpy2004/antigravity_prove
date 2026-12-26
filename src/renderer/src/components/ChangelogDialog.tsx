@@ -5,6 +5,13 @@ import { Icon } from './Icon'
 
 const CHANGELOG_MAX_LINES = 2000
 
+function hasVersionSection(text: string, version: string): boolean {
+  const clean = version.trim()
+  if (!clean) return true
+  const escaped = clean.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  return new RegExp(`^\\s*${escaped}:[ \\t]*\\r?$`, 'm').test(text)
+}
+
 /** Accessible dialog showing agy Core's changelog for a newly encountered version. */
 export function ChangelogDialog({
   api,
@@ -92,6 +99,12 @@ export function ChangelogDialog({
             <Icon name="x" size={15} />
           </button>
         </div>
+        {text !== null && text.trim().length > 0 && !hasVersionSection(text, version) && (
+          <div className="cl-notice" role="status">
+            <Icon name="info" size={14} />
+            <span>{t('changelogPatchMissing', { version })}</span>
+          </div>
+        )}
         <pre className="changelog-log">
           {text === null ? t('loading') : text || t('queryFailed')}
         </pre>

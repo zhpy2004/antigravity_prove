@@ -342,6 +342,7 @@ describe('Diff pane in the app', () => {
     api.gitDiff.mockResolvedValue(r)
     render(<App api={api} />)
     await userEvent.click(await screen.findByRole('button', { name: 'Mine' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Show session rail' }))
     await screen.findByRole('region', { name: 'Changes' })
     return api
   }

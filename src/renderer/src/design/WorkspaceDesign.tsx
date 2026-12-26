@@ -91,24 +91,8 @@ export function WorkspaceDesign({
   }, [hasMaterial])
 
   return (
-    <>
-      <CodeInkContext.Provider value={hasType ? codePainter : plainPainter}>
-        <UxStudyContext.Provider value={hasUx}>{children}</UxStudyContext.Provider>
-      </CodeInkContext.Provider>
-      <svg className="glass-filters" width="0" height="0" aria-hidden="true" focusable="false">
-        <defs>
-          <filter id="glass-rim" colorInterpolationFilters="sRGB">
-            <feTurbulence baseFrequency=".032" numOctaves="1" seed="4" result="surface" />
-            <feDisplacementMap
-              in="SourceGraphic"
-              in2="surface"
-              scale="4"
-              xChannelSelector="R"
-              yChannelSelector="G"
-            />
-          </filter>
-        </defs>
-      </svg>
-    </>
+    <CodeInkContext.Provider value={hasType ? codePainter : plainPainter}>
+      <UxStudyContext.Provider value={hasUx}>{children}</UxStudyContext.Provider>
+    </CodeInkContext.Provider>
   )
 }

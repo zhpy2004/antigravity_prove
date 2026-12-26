@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -152,5 +152,125 @@ describe('SessionManager with attachments', () => {
       { kind: 'notice', text: 'Attachment not found: x.ts' }
     ])
     await waitFor(() => hostEvents('turn_end').length === 1)
+  })
+
+  test('audio attachments save proper extensions and emit audio blocks or fall back to resource_link', () => {
+    const dir2 = mkdtempSync(join(tmpdir(), 'att-audio-'))
+    const sample = Buffer.from('ID3audio-bytes')
+    const saved = saveAttachment(dir2, 'clip.mp3', 'audio/mpeg', sample.toString('base64'))
+    expect(saved).toMatchObject({ kind: 'audio', name: 'clip.mp3', mimeType: 'audio/mpeg' })
+    expect(saved.path).toMatch(/\.mp3$/)
+
+    const extCases = [
+      ['a.mp3', 'audio/mpeg'],
+      ['b.wav', 'audio/wav'],
+      ['c.m4a', 'audio/mp4'],
+      ['d.aac', 'audio/aac'],
+      ['e.ogg', 'audio/ogg'],
+      ['f.opus', 'audio/opus'],
+      ['g.flac', 'audio/flac']
+    ] as const
+    const atts: Attachment[] = extCases.map(([name, mimeType]) => {
+      const p = join(dir2, name)
+      writeFileSync(p, sample)
+      return { kind: 'audio', path: p, name, mimeType }
+    })
+
+    // Supported core sends ACP audio blocks.
+    const supported = toPromptBlocks('', atts, undefined, { audioAllowed: true })
+    expect(supported.missing).toEqual([])
+    expect(supported.blocks).toEqual(
+      extCases.map(([, mimeType]) => ({
+        type: 'audio',
+        data: sample.toString('base64'),
+        mimeType
+      }))
+    )
+
+    // Unsupported core degrades to resource_link.
+    const unsupported = toPromptBlocks('', [atts[0]], undefined, { audioAllowed: false })
+    expect(unsupported.blocks).toEqual([
+      { type: 'resource_link', uri: pathToFileURL(atts[0].path).href, name: 'a.mp3' }
+    ])
+
+    // Oversized audio degrades to resource_link without reading bytes inline.
+    const oversized = toPromptBlocks('', [atts[0]], undefined, {
+      audioAllowed: true,
+      maxAudioBytes: 4
+    })
+    expect(oversized.blocks).toEqual([
+      { type: 'resource_link', uri: pathToFileURL(atts[0].path).href, name: 'a.mp3' }
+    ])
+
+    // Symlink audio degrades to resource_link instead of inlining target bytes.
+    const linkPath = join(dir2, 'link.mp3')
+    try {
+      symlinkSync(atts[0].path, linkPath)
+      const linked = toPromptBlocks(
+        '',
+        [{ kind: 'audio', path: linkPath, name: 'link.mp3', mimeType: 'audio/mpeg' }],
+        undefined,
+        { audioAllowed: true }
+      )
+      expect(linked.blocks).toEqual([
+        { type: 'resource_link', uri: pathToFileURL(linkPath).href, name: 'link.mp3' }
+      ])
+    } catch {
+      // Skip symlink assertion if OS denies file symlinks.
+    }
+  })
+
+  test('empty-text audio/image/file sends pass through direct and queued paths; all-missing empty send does not invoke prompt', async () => {
+    const audioPath = join(dir, 'voice.ogg')
+    writeFileSync(audioPath, Buffer.from('OggS-data'))
+    const imgPath = join(dir, 'pic.png')
+    writeFileSync(imgPath, PNG)
+    const filePath = join(dir, 'note.txt')
+    writeFileSync(filePath, 'hello')
+
+    Object.defineProperty(acp, 'canPromptAudio', { get: () => true, configurable: true })
+    const { sessionId } = await manager.newSession('C:\\w')
+
+    const audioAtt: Attachment = {
+      kind: 'audio',
+      path: audioPath,
+      name: 'voice.ogg',
+      mimeType: 'audio/ogg'
+    }
+    const imgAtt: Attachment = {
+      kind: 'image',
+      path: imgPath,
+      name: 'pic.png',
+      mimeType: 'image/png'
+    }
+    const fileAtt: Attachment = { kind: 'file', path: filePath, name: 'note.txt' }
+
+    expect(manager.send(sessionId, '', [imgAtt, audioAtt, fileAtt])).toBe('sent')
+    expect(manager.send(sessionId, '', [audioAtt])).toBe('queued')
+    const p0 = await waitFor(() => prompts()[0])
+    expect(p0.map((b) => b.type)).toEqual(['image', 'audio', 'resource_link'])
+    const p1 = await waitFor(() => prompts()[1])
+    expect(p1.map((b) => b.type)).toEqual(['audio'])
+    await waitFor(() => hostEvents('turn_end').length === 2)
+
+    // All-missing media-only message emits a notice and never calls acp.prompt([]).
+    const before = prompts().length
+    expect(
+      manager.send(sessionId, '', [
+        {
+          kind: 'audio',
+          path: 'Z:\\gone\\missing.mp3',
+          name: 'missing.mp3',
+          mimeType: 'audio/mpeg'
+        }
+      ])
+    ).toBe('sent')
+    await waitFor(() =>
+      hostEvents('notice').some(
+        (n) => 'text' in n && n.text === 'Attachment not found: missing.mp3'
+      )
+    )
+    expect(prompts()).toHaveLength(before)
+    expect(manager.isRunning(sessionId)).toBe(false)
   })
 })

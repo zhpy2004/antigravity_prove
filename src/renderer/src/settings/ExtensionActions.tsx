@@ -87,6 +87,10 @@ export function ExtensionActions({
       )
     } catch (e) {
       const msg = String(e)
+      const reviewMatch =
+        /EXT_PLUGIN_REVIEW(?::\s*agy plugins review ([a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}|<name>))?/.exec(
+          msg
+        )
       setError(
         msg.includes('EXT_EXISTS')
           ? zh
@@ -96,17 +100,21 @@ export function ExtensionActions({
             ? zh
               ? '文件已被修改，请重新打开。'
               : 'File changed. Reopen it.'
-            : msg.includes('EXT_PLUGIN')
+            : reviewMatch
               ? zh
-                ? 'agy 操作失败，请检查来源、清单和网络。'
-                : 'agy could not complete the operation. Check the source, manifest and network.'
-              : msg.includes('EXT_BUSY')
+                ? `插件包含待审查钩子，请先在终端运行：agy plugins review ${reviewMatch[1] ?? plugin?.name ?? '<name>'}`
+                : `This plugin has hooks awaiting review. Run: agy plugins review ${reviewMatch[1] ?? plugin?.name ?? '<name>'}`
+              : msg.includes('EXT_PLUGIN')
                 ? zh
-                  ? '正在处理其他变更。'
-                  : 'Another change is in progress.'
-                : zh
-                  ? '无法操作。检查目录、权限和 SKILL.md 的名称与描述。'
-                  : 'Check the folder, permissions, and SKILL.md name and description.'
+                  ? 'agy 操作失败，请检查来源、清单和网络。'
+                  : 'agy could not complete the operation. Check the source, manifest and network.'
+                : msg.includes('EXT_BUSY')
+                  ? zh
+                    ? '正在处理其他变更。'
+                    : 'Another change is in progress.'
+                  : zh
+                    ? '无法操作。检查目录、权限和 SKILL.md 的名称与描述。'
+                    : 'Check the folder, permissions, and SKILL.md name and description.'
       )
     } finally {
       setBusy(false)

@@ -417,3 +417,86 @@ test('/usage omits skipQuotaRefresh on empty end_turn and strips ANSI + masks se
   expect(out).not.toContain('ALSO_SECRET')
   expect(out).toContain('token=••••')
 })
+
+test('a finished turn reads token usage defensively from _meta.antigravity.turnUsage and prefers PromptResult.usage', async () => {
+  const { sessionId } = await manager.newSession('C:\\w')
+  const promptSpy = vi.spyOn(acp, 'prompt')
+
+  // Camel-case _meta.antigravity.turnUsage when result.usage is absent.
+  promptSpy.mockImplementationOnce(async () => ({
+    stopReason: 'end_turn',
+    _meta: {
+      antigravity: {
+        turnUsage: {
+          inputTokens: 900,
+          outputTokens: 210,
+          cachedReadTokens: 400,
+          thoughtTokens: 35,
+          totalTokens: 1545,
+          bogus: 'ignore',
+          invalid: Number.NaN
+        }
+      }
+    }
+  }))
+  manager.send(sessionId, 'meta-camel')
+  const e1 = await waitFor(() => entries[0])
+  expect(e1).toMatchObject({
+    inputTokens: 900,
+    outputTokens: 210,
+    cachedReadTokens: 400,
+    thoughtTokens: 35,
+    totalTokens: 1545
+  })
+  expect(e1).not.toHaveProperty('bogus')
+
+  // Snake-case fallback keys when camel-case fields are missing.
+  promptSpy.mockImplementationOnce(async () => ({
+    stopReason: 'end_turn',
+    _meta: {
+      antigravity: {
+        turnUsage: {
+          input_tokens: 500,
+          output_tokens: 120,
+          cache_read_tokens: 200,
+          thinking_tokens: 25,
+          total_tokens: 845
+        }
+      }
+    }
+  }))
+  manager.send(sessionId, 'meta-snake')
+  const e2 = await waitFor(() => entries[1])
+  expect(e2).toMatchObject({
+    inputTokens: 500,
+    outputTokens: 120,
+    cachedReadTokens: 200,
+    thoughtTokens: 25,
+    totalTokens: 845
+  })
+
+  // result.usage takes precedence per key, while _meta.antigravity.turnUsage fills missing keys.
+  promptSpy.mockImplementationOnce(async () => ({
+    stopReason: 'end_turn',
+    usage: {
+      inputTokens: 1000,
+      outputTokens: Number.POSITIVE_INFINITY
+    },
+    _meta: {
+      antigravity: {
+        turnUsage: {
+          inputTokens: 111,
+          outputTokens: 222,
+          totalTokens: 1222
+        }
+      }
+    }
+  }))
+  manager.send(sessionId, 'meta-precedence')
+  const e3 = await waitFor(() => entries[2])
+  expect(e3).toMatchObject({
+    inputTokens: 1000,
+    outputTokens: 222,
+    totalTokens: 1222
+  })
+})

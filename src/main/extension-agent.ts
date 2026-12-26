@@ -201,7 +201,8 @@ const hints: Record<string, string> = {
   EXT_DOWNLOAD: 'Check GitHub availability or stage the skill in the project and import locally.',
   EXT_INVALID: 'Check manifest name, description, source and scope.',
   EXT_STALE: 'Read the current skill revision before editing.',
-  EXT_PLUGIN: 'Validate the plugin source and check the installed plugin list.'
+  EXT_PLUGIN: 'Validate the plugin source and check the installed plugin list.',
+  EXT_PLUGIN_REVIEW: 'Review pending plugin hooks with `agy plugins review <name>` before enabling.'
 }
 export async function manageExtension(
   d: Deps,
@@ -469,8 +470,8 @@ export async function manageExtension(
       reload
     }
   } catch (e) {
-    const error =
-      e instanceof Error && /^(MCP|EXT)_[A-Z_]+$/.test(e.message) ? e.message : 'EXT_FAILED'
+    const match = e instanceof Error ? /^((?:MCP|EXT)_[A-Z_]+)/.exec(e.message) : null
+    const error = match ? match[1] : 'EXT_FAILED'
     if (error === 'EXT_CANCELLED' || !valid()) return { ...cancelled, committed }
     return { ok: false, error, committed, hint: hints[error] }
   }

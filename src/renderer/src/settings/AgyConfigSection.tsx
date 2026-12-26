@@ -14,7 +14,16 @@ const KNOWN: Record<string, [MessageKey, MessageKey]> = {
   allowNonWorkspaceAccess: ['cfgOutsideWorkspace', 'cfgOutsideWorkspaceDesc'],
   trustedWorkspaces: ['cfgTrusted', 'cfgTrustedDesc'],
   queuedMessages: ['cfgQueued', 'cfgQueuedDesc'],
-  showThinking: ['cfgShowThinking', 'cfgShowThinkingDesc']
+  showThinking: ['cfgShowThinking', 'cfgShowThinkingDesc'],
+  sharedServer: ['cfgSharedServer', 'cfgSharedServerDesc'],
+  agentViewOnStart: ['cfgAgentViewOnStart', 'cfgAgentViewOnStartDesc'],
+  hideActiveItems: ['cfgHideActiveItems', 'cfgHideActiveItemsDesc'],
+  pickerGrouping: ['cfgPickerGrouping', 'cfgPickerGroupingDesc'],
+  verbosity: ['cfgVerbosity', 'cfgVerbosityDesc'],
+  contextWindow: ['cfgContextWindow', 'cfgContextWindowDesc']
+}
+const KNOWN_VALUES: Record<string, MessageKey> = {
+  'request-review': 'cfgValRequestReview'
 }
 const COMMANDS: AgyCliCommand[] = ['config', 'permissions', 'hooks']
 
@@ -74,15 +83,22 @@ export function AgyConfigSection({ host }: { host: HostState }): React.JSX.Eleme
       {config && (
         <table className="stats-table" aria-label={t('secAgy')}>
           <tbody>
-            {known.map((k) => (
-              <tr key={k}>
-                <td>
-                  <div>{t(KNOWN[k][0])}</div>
-                  <div className="settings-note">{t(KNOWN[k][1])}</div>
-                </td>
-                <td className="mono-cell">{show(config[k])}</td>
-              </tr>
-            ))}
+            {known.map((k) => {
+              const val = show(config[k])
+              const valLabel = KNOWN_VALUES[val]
+              return (
+                <tr key={k}>
+                  <td>
+                    <div>{t(KNOWN[k][0])}</div>
+                    <div className="settings-note">{t(KNOWN[k][1])}</div>
+                  </td>
+                  <td className="mono-cell">
+                    {val}
+                    {valLabel && <div className="settings-note">{t(valLabel)}</div>}
+                  </td>
+                </tr>
+              )
+            })}
             {others.map((k) => (
               <tr key={k}>
                 <td>{k}</td>

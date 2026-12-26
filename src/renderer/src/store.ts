@@ -16,12 +16,13 @@ import type {
   TranscriptItem
 } from '../../shared/types'
 
-export type SessionStatus = 'running' | 'loading'
+export type SessionStatus = 'running' | 'loading' | 'attention'
 
 interface State {
   views: Record<string, SessionView>
   queues: Record<string, QueuedPrompt[]>
   sessionStatuses: Record<string, SessionStatus>
+  attention: Record<string, true>
   runningIds: string
   liveCommands: SlashCommand[] | undefined
   activeId: string | null
@@ -42,9 +43,9 @@ type Action =
   | { type: 'loadFailed'; id: string; message: string; worktreeGone?: boolean }
   | { type: 'restarting'; value: boolean }
 
-function statusOf(v: SessionView | undefined): SessionStatus | undefined {
-  if (!v) return undefined
-  return v.running ? 'running' : v.loading ? 'loading' : undefined
+function statusOf(v: SessionView | undefined, hasAttention = false): SessionStatus | undefined {
+  if (!v) return hasAttention ? 'attention' : undefined
+  return v.running ? 'running' : v.loading ? 'loading' : hasAttention ? 'attention' : undefined
 }
 
 function withViewMeta(
@@ -52,11 +53,12 @@ function withViewMeta(
   views: Record<string, SessionView>,
   id: string,
   prev: SessionView | undefined,
-  next: SessionView
-): Pick<State, 'views' | 'sessionStatuses' | 'runningIds' | 'liveCommands'> {
+  next: SessionView,
+  attention: Record<string, true> = s.attention
+): Pick<State, 'views' | 'sessionStatuses' | 'attention' | 'runningIds' | 'liveCommands'> {
   let sessionStatuses = s.sessionStatuses
-  const prevStatus = statusOf(prev)
-  const nextStatus = statusOf(next)
+  const prevStatus = statusOf(prev, !!s.attention[id])
+  const nextStatus = statusOf(next, !!attention[id])
   if (prevStatus !== nextStatus) {
     sessionStatuses = { ...s.sessionStatuses }
     if (nextStatus) sessionStatuses[id] = nextStatus
@@ -74,7 +76,7 @@ function withViewMeta(
   if (next.commands.length && next.commands !== prev?.commands) {
     liveCommands = next.commands
   }
-  return { views, sessionStatuses, runningIds, liveCommands }
+  return { views, sessionStatuses, attention, runningIds, liveCommands }
 }
 
 function applyOneEvent(s: State, e: ManagerEvent, now?: number): State {
@@ -82,10 +84,22 @@ function applyOneEvent(s: State, e: ManagerEvent, now?: number): State {
   const prev = s.views[e.sessionId]
   const view = prev ?? emptyView(e.sessionId)
   const next =
-    e.type === 'update' ? applyUpdate(view, e.update, now) : applyHostEvent(view, e.event)
-  if (next === view) return s
-  const views = { ...s.views, [e.sessionId]: next }
-  return { ...s, ...withViewMeta(s, views, e.sessionId, prev, next) }
+    e.type === 'update' ? applyUpdate(view, e.update, now, e.wakeup) : applyHostEvent(view, e.event)
+  let attention = s.attention
+  if (e.type === 'host') {
+    if (
+      e.sessionId !== s.activeId &&
+      (e.event.kind === 'wakeup' || (e.event.kind === 'permission' && e.event.wakeup))
+    ) {
+      if (!attention[e.sessionId]) attention = { ...attention, [e.sessionId]: true }
+    } else if (e.event.kind === 'turn_start' && attention[e.sessionId]) {
+      attention = { ...attention }
+      delete attention[e.sessionId]
+    }
+  }
+  if (next === view && attention === s.attention) return s
+  const views = next === view ? s.views : { ...s.views, [e.sessionId]: next }
+  return { ...s, ...withViewMeta(s, views, e.sessionId, prev, next, attention) }
 }
 
 function reducer(s: State, a: Action): State {
@@ -121,8 +135,14 @@ function reducer(s: State, a: Action): State {
       const views = { ...s.views, [init.sessionId]: view }
       return { ...s, ...withViewMeta(s, views, init.sessionId, prev, view), open, activeId }
     }
-    case 'active':
-      return s.views[a.id] ? { ...s, activeId: a.id } : s
+    case 'active': {
+      const target = s.views[a.id]
+      if (!target) return s
+      if (!s.attention[a.id]) return { ...s, activeId: a.id }
+      const attention = { ...s.attention }
+      delete attention[a.id]
+      return { ...s, ...withViewMeta(s, s.views, a.id, target, target, attention), activeId: a.id }
+    }
     case 'deactivate':
       return { ...s, activeId: null }
     case 'reset': {
@@ -216,6 +236,7 @@ export function useSessions(
     views: {},
     queues: {},
     sessionStatuses: {},
+    attention: {},
     runningIds: '',
     liveCommands: undefined,
     activeId: null,
