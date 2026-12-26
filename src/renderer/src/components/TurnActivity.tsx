@@ -189,6 +189,13 @@ export const TurnActivity = memo(function TurnActivity({
         if (row.kind === 'item') return render(row.item, row.finalDiffs, onOpenActivity)
         if (row.kind === 'changes')
           return <TurnChanges key={`changes:${row.id}`} diffs={row.diffs} />
+        if (row.kind === 'wakeup') {
+          return (
+            <div key={`wakeup:${row.id}`} className="wakeup-divider" role="separator">
+              {t('wakeupDivider')}
+            </div>
+          )
+        }
         const first = row.steps[0]
         if (row.live) {
           return (

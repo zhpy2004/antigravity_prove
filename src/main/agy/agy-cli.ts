@@ -1,6 +1,8 @@
 import { lstat, open } from 'node:fs/promises'
 import { join } from 'node:path'
 import { spawn as nodeSpawn } from 'node:child_process'
+import { stripVTControlCharacters } from 'node:util'
+import { maskText } from '../mcp-mask'
 import type { AgyCliCommand, AgyCliResult, McpInfo, AgyPluginInfo } from '../../shared/agy-cli-data'
 
 /**
@@ -323,6 +325,17 @@ export function parsePluginList(text: string): AgyPluginInfo[] | null {
       typeof item.enabled !== 'boolean'
     )
       return null
+    const rawStatus =
+      typeof item.status === 'string'
+        ? maskText(stripVTControlCharacters(item.status)).slice(0, 64)
+        : ''
+    const needsReview =
+      item.needsReview === true ||
+      item.needs_review === true ||
+      item.reviewRequired === true ||
+      item.review_required === true ||
+      item.hooksReviewRequired === true ||
+      /^needs[\s_-]*review$/i.test(rawStatus.trim())
     result.push({
       name: item.name,
       enabled: item.enabled,
@@ -345,7 +358,8 @@ export function parsePluginList(text: string): AgyPluginInfo[] | null {
         })
       ),
       ...(typeof item.version === 'string' && { version: item.version }),
-      ...(typeof item.description === 'string' && { description: item.description })
+      ...(typeof item.description === 'string' && { description: item.description }),
+      ...(needsReview && { needsReview: true })
     })
   }
   return result

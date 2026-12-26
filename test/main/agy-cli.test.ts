@@ -335,6 +335,39 @@ test('plugin inventory only keeps display fields', async () => {
   expect(JSON.stringify(await p)).not.toContain('SECRET')
 })
 
+test('plugin inventory detects needs review status without leaking extra fields', async () => {
+  const cli = make()
+  const p = cli.run('plugins')
+  procs[0].finish(
+    JSON.stringify([
+      {
+        name: 'lint-guard',
+        enabled: false,
+        status: 'needs review',
+        path: 'SECRET',
+        hooks: ['pre']
+      },
+      { name: 'hook-a', enabled: false, needsReview: true, token: 'SECRET' },
+      { name: 'hook-b', enabled: false, needs_review: true },
+      { name: 'hook-c', enabled: false, reviewRequired: true },
+      { name: 'clean-p', enabled: true, status: 'active' }
+    ])
+  )
+  const res = await p
+  expect(res).toMatchObject({
+    ok: true,
+    data: [
+      { name: 'lint-guard', enabled: false, hooks: ['pre'], needsReview: true },
+      { name: 'hook-a', enabled: false, needsReview: true },
+      { name: 'hook-b', enabled: false, needsReview: true },
+      { name: 'hook-c', enabled: false, needsReview: true },
+      { name: 'clean-p', enabled: true }
+    ]
+  })
+  expect(JSON.stringify(res)).not.toContain('SECRET')
+  expect((res.ok && Array.isArray(res.data) && res.data[4]) || {}).not.toHaveProperty('needsReview')
+})
+
 test.each(['mcp', 'plugins'] as const)(
   'never exposes %s output on failure or unknown format',
   async (cmd) => {

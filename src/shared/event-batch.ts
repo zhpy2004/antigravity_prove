@@ -18,7 +18,8 @@ const IMMEDIATE_HOST_KINDS = new Set([
   'ask_resolved',
   'ask_deferred',
   'reload',
-  'fork_history'
+  'fork_history',
+  'wakeup'
 ])
 
 /** Events that must flush any pending frame batch immediately so state transitions never lag. */
@@ -155,11 +156,17 @@ export function coalesceManagerEvents(
       const prev = lastText.get(sid)
       if (prev && prev.kind === u.sessionUpdate) {
         const slot = out[prev.index]
-        if (slot && slot.e.type === 'update' && isTextChunk(slot.e.update)) {
+        if (
+          slot &&
+          slot.e.type === 'update' &&
+          isTextChunk(slot.e.update) &&
+          !!slot.e.wakeup === !!e.wakeup
+        ) {
           out[prev.index] = {
             e: {
               sessionId: sid,
               type: 'update',
+              ...(e.wakeup ? { wakeup: true } : {}),
               update: {
                 sessionUpdate: u.sessionUpdate,
                 content: { type: 'text', text: slot.e.update.content.text + u.content.text }
@@ -185,10 +192,12 @@ export function coalesceManagerEvents(
       if (prevIdx !== undefined) {
         const slot = out[prevIdx]
         if (slot && slot.e.type === 'update' && isToolUpdate(slot.e.update)) {
+          const wakeup = slot.e.wakeup || e.wakeup
           out[prevIdx] = {
             e: {
               sessionId: sid,
               type: 'update',
+              ...(wakeup ? { wakeup: true } : {}),
               update: mergeToolUpdate(slot.e.update, u)
             },
             now: slot.now ?? item.now

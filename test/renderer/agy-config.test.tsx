@@ -1,5 +1,6 @@
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { I18nProvider } from '../../src/renderer/src/I18nProvider'
 import { AboutSection } from '../../src/renderer/src/settings/AboutSection'
 import { AgyConfigSection } from '../../src/renderer/src/settings/AgyConfigSection'
 import type { HostState } from '../../src/renderer/src/host-store'
@@ -101,4 +102,52 @@ test('about refreshes appInfo when host.agent.info changes after reload', async 
   expect(await screen.findByText('C:\\new\\agy.exe')).toBeInTheDocument()
   expect(screen.getByText('1.6.1')).toBeInTheDocument()
   expect(api.appInfo).toHaveBeenCalledTimes(2)
+})
+
+test('recognizes and labels 1.6.2/1.6.3 agy config keys and request-review value in EN and ZH', () => {
+  const configRes: AgyCliResult = {
+    ok: true,
+    command: 'config',
+    data: {
+      config: {
+        toolPermission: 'request-review',
+        sharedServer: true,
+        agentViewOnStart: true,
+        hideActiveItems: false,
+        pickerGrouping: 'project',
+        verbosity: 'medium',
+        contextWindow: '200K',
+        altScreenMode: 'default'
+      }
+    },
+    text: '',
+    fetchedAt: 1
+  }
+  const { unmount } = render(<AgyConfigSection host={hostWith({ config: configRes })} />)
+  const table = screen.getByRole('table', { name: 'agy settings' })
+  expect(within(table).getByText('Tool approvals').closest('tr')).toHaveTextContent(
+    /request-review.*Request review/
+  )
+  expect(within(table).getByText('Shared server').closest('tr')).toHaveTextContent('true')
+  expect(within(table).getByText('Agent view on start').closest('tr')).toHaveTextContent('true')
+  expect(within(table).getByText('Hide active items').closest('tr')).toHaveTextContent('false')
+  expect(within(table).getByText('Picker grouping').closest('tr')).toHaveTextContent('project')
+  expect(within(table).getByText('Output verbosity').closest('tr')).toHaveTextContent('medium')
+  expect(within(table).getByText('Context window override').closest('tr')).toHaveTextContent('200K')
+  expect(within(table).getByText('altScreenMode')).toBeInTheDocument()
+  unmount()
+
+  render(
+    <I18nProvider initial="zh">
+      <AgyConfigSection host={hostWith({ config: configRes })} />
+    </I18nProvider>
+  )
+  const zhTable = screen.getByRole('table', { name: 'agy 配置' })
+  expect(within(zhTable).getByText('工具审批').closest('tr')).toHaveTextContent(
+    /request-review.*请求审阅/
+  )
+  expect(within(zhTable).getByText('共享服务').closest('tr')).toHaveTextContent('true')
+  expect(within(zhTable).getByText('启动时进入代理视图').closest('tr')).toHaveTextContent('true')
+  expect(within(zhTable).getByText('隐藏活动项').closest('tr')).toHaveTextContent('false')
+  expect(within(zhTable).getByText('选择器分组').closest('tr')).toHaveTextContent('project')
 })

@@ -51,7 +51,7 @@ import type {
   WrapUpAction
 } from '../shared/types'
 
-/** PromptResponse.usage keys (Phase 1 measured) copied into the usage log. */
+/** PromptResponse.usage / `_meta.antigravity.turnUsage` keys copied into the usage log. */
 const TOKEN_KEYS = [
   'inputTokens',
   'outputTokens',
@@ -59,6 +59,42 @@ const TOKEN_KEYS = [
   'thoughtTokens',
   'totalTokens'
 ] as const
+type TokenKey = (typeof TOKEN_KEYS)[number]
+const TOKEN_ALIASES: Record<TokenKey, readonly string[]> = {
+  inputTokens: ['inputTokens', 'input_tokens'],
+  outputTokens: ['outputTokens', 'output_tokens'],
+  cachedReadTokens: ['cachedReadTokens', 'cached_read_tokens', 'cache_read_tokens'],
+  thoughtTokens: ['thoughtTokens', 'thought_tokens', 'thinking_tokens'],
+  totalTokens: ['totalTokens', 'total_tokens']
+}
+
+function asRecord(x: unknown): Record<string, unknown> | undefined {
+  return typeof x === 'object' && x !== null && !Array.isArray(x)
+    ? (x as Record<string, unknown>)
+    : undefined
+}
+
+function extractTurnUsage(result: PromptResult): Partial<Record<TokenKey, number>> {
+  const primary = asRecord(result.usage)
+  const fallback = asRecord(asRecord(asRecord(result._meta)?.antigravity)?.turnUsage)
+  const out: Partial<Record<TokenKey, number>> = {}
+  for (const key of TOKEN_KEYS) {
+    let found: number | undefined
+    for (const source of [primary, fallback]) {
+      if (!source) continue
+      for (const alias of TOKEN_ALIASES[key]) {
+        const v = source[alias]
+        if (typeof v === 'number' && Number.isFinite(v)) {
+          found = v
+          break
+        }
+      }
+      if (found !== undefined) break
+    }
+    if (found !== undefined) out[key] = found
+  }
+  return out
+}
 
 export type { QueueOp, ManagerEvent }
 
@@ -198,6 +234,10 @@ interface SessionState {
   refreshWorker?: boolean
   /** True when closed due to worker loss (distinct from an explicit MCP close hold). */
   needsReload?: boolean
+  /** True after a load or completed turn so idle pushes are tagged as post-turn wakeups. */
+  idleReady: boolean
+  /** One wakeup alert per idle burst until the next turn starts or ends. */
+  wakeupNotified: boolean
 }
 
 const RECAP_MAX = 300
@@ -220,16 +260,35 @@ export class SessionManager extends EventEmitter {
   private readonly onUpdate = (sessionId: string, incoming: AcpSessionUpdate): void => {
     let update = incoming
     const s = this.sessions.get(sessionId)
+    let isWakeup = false
     if (s) {
       // A generated title may contain the first prompt's context preamble. Keep the chosen name.
       if (s.history.isBranch && incoming.sessionUpdate === 'session_info_update') return
-      s.sawUpdate = true
+      if (s.running) s.sawUpdate = true
       const filtered = s.history.update(incoming, s.running)
       if (!filtered) return
       update = filtered
       // The union has an open member, so read fields defensively.
       const u = incoming as { sessionUpdate: string; used?: unknown; configOptions?: unknown }
-      if (u.sessionUpdate === 'tool_call') s.turnToolCalls++
+      const triggersWakeup =
+        u.sessionUpdate === 'agent_message_chunk' ||
+        u.sessionUpdate === 'agent_thought_chunk' ||
+        u.sessionUpdate === 'tool_call'
+      const idleContent = triggersWakeup || u.sessionUpdate === 'tool_call_update'
+      if (
+        idleContent &&
+        !s.running &&
+        !this.loads.has(sessionId) &&
+        !this.reloading.has(sessionId) &&
+        s.idleReady
+      ) {
+        if (triggersWakeup && !s.wakeupNotified) {
+          s.wakeupNotified = true
+          this.emitHost(sessionId, { kind: 'wakeup' })
+        }
+        isWakeup = triggersWakeup || s.wakeupNotified
+      }
+      if (u.sessionUpdate === 'tool_call' && s.running) s.turnToolCalls++
       else if (u.sessionUpdate === 'usage_update' && typeof u.used === 'number')
         s.contextUsed = u.used
       else if (u.sessionUpdate === 'config_option_update' && Array.isArray(u.configOptions)) {
@@ -257,7 +316,7 @@ export class SessionManager extends EventEmitter {
         const content = (incoming as { content?: { type?: unknown; text?: unknown } }).content
         const text = content?.text
         if (typeof text === 'string') {
-          if (QUOTA_ERROR.test(text)) s.turnQuotaError = true
+          if (QUOTA_ERROR.test(text) && s.running) s.turnQuotaError = true
           if (s.turnIsUsageCmd && (content?.type === undefined || content.type === 'text')) {
             const remaining = USAGE_RAW_CAPTURE_LIMIT - s.turnUsageText.length
             if (remaining > 0) s.turnUsageText += text.slice(0, remaining)
@@ -279,7 +338,7 @@ export class SessionManager extends EventEmitter {
         update = mcpTimelineUpdate(call, update.sessionUpdate, s?.resultBudget)
       }
     }
-    this.emitEvent({ sessionId, type: 'update', update })
+    this.emitEvent({ sessionId, type: 'update', update, ...(isWakeup ? { wakeup: true } : {}) })
   }
   private readonly onExit = (code: number | null): void => this.onAgentExit(code)
 
@@ -555,7 +614,11 @@ export class SessionManager extends EventEmitter {
       this.recordMount(sessionId, ids, issues)
       const tracked = this.sessions.get(sessionId)
       const configOptions = withFullAccess(init.configOptions, tracked?.fullAccess === true)
-      if (tracked) tracked.config = configOptions
+      if (tracked) {
+        tracked.config = configOptions
+        tracked.idleReady = true
+        tracked.wakeupNotified = false
+      }
       this.noteTier(init)
       this.noteCatalog({
         configOptions: withFullAccess(init.configOptions, false),
@@ -1288,7 +1351,9 @@ export class SessionManager extends EventEmitter {
       turnIsUsageCmd: false,
       turnUsageText: '',
       features,
-      reloadPending: false
+      reloadPending: false,
+      idleReady: false,
+      wakeupNotified: false
     })
     this.byHostKey.set(hostKey, sessionId)
   }
@@ -1308,6 +1373,8 @@ export class SessionManager extends EventEmitter {
   ): void {
     s.running = true
     s.cancelRequested = false
+    s.idleReady = false
+    s.wakeupNotified = false
     s.fromQueue = fromQueue
     s.sawUpdate = false
     s.turn = { startedAt: Date.now() }
@@ -1317,7 +1384,9 @@ export class SessionManager extends EventEmitter {
     const prompt = s.history.begin(text, attachments)
     s.turnIsUsageCmd = DIRECT_USAGE_CMD.test(text) && attachments.length === 0 && prompt === text
     s.turnUsageText = ''
-    const { blocks, missing } = toPromptBlocks(prompt, attachments)
+    const { blocks, missing } = toPromptBlocks(prompt, attachments, undefined, {
+      audioAllowed: this.deps.acp.canPromptAudio === true
+    })
     this.emitHost(s.sessionId, {
       kind: 'turn_start',
       text,
@@ -1325,6 +1394,14 @@ export class SessionManager extends EventEmitter {
     })
     for (const name of missing)
       this.emitHost(s.sessionId, { kind: 'notice', text: `Attachment not found: ${name}` })
+    if (attachments.length > 0 && blocks.length === 0) {
+      s.history.finish(false)
+      s.running = false
+      s.idleReady = true
+      s.sendNowId = null
+      this.emitHost(s.sessionId, { kind: 'turn_error', message: 'No readable attachments to send' })
+      return
+    }
     this.deps.acp.prompt(s.sessionId, attachments.length ? blocks : prompt).then(
       (result) => this.endTurn(s, result),
       (err: Error) => {
@@ -1333,6 +1410,8 @@ export class SessionManager extends EventEmitter {
         s.turnUsageText = ''
         s.history.finish(false)
         s.running = false
+        s.idleReady = true
+        s.wakeupNotified = false
         s.sendNowId = null
         this.settlePending(s)
         if (err?.message === 'agent exited') {
@@ -1539,8 +1618,10 @@ export class SessionManager extends EventEmitter {
     s.history.finish(result.stopReason === 'end_turn' && !s.cancelRequested)
     const durationMs = isUsageCmd
       ? Math.max(0, Date.now() - s.turn.startedAt)
-      : this.logTurn(s, result.stopReason, false, result.usage)
+      : this.logTurn(s, result.stopReason, false, extractTurnUsage(result))
     s.running = false
+    s.idleReady = true
+    s.wakeupNotified = false
     this.settlePending(s)
     const sanitizedUsage =
       isUsageCmd && result.stopReason === 'end_turn' && !s.cancelRequested && rawUsageText
@@ -1687,7 +1768,7 @@ export class SessionManager extends EventEmitter {
 
   private async onPermissionRequest(p: RequestPermissionParams): Promise<PermissionOutcome> {
     const s = this.sessions.get(p.sessionId)
-    if (!s || s.closed || s.cancelRequested || this.agentGone || this.disposed)
+    if (!s || s.closed || (s.running && s.cancelRequested) || this.agentGone || this.disposed)
       return outcomeFor(p, 'cancelled')
     if (
       s.revokedMcp.size &&
@@ -1725,10 +1806,17 @@ export class SessionManager extends EventEmitter {
       return decision.outcome
     }
     const requestKey = randomUUID()
+    const wakeup = !s.running && !this.loads.has(p.sessionId) && !this.reloading.has(p.sessionId)
+    if (wakeup) s.wakeupNotified = true
     const outcome = new Promise<PermissionOutcome>((resolve) =>
       s.pendingPerms.set(requestKey, { params: p, resolve })
     )
-    this.emitHost(p.sessionId, { kind: 'permission', requestKey, params: permissionView(p, cwd) })
+    this.emitHost(p.sessionId, {
+      kind: 'permission',
+      requestKey,
+      params: permissionView(p, cwd),
+      ...(wakeup ? { wakeup: true } : {})
+    })
     return outcome
   }
 

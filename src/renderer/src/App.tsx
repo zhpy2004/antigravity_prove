@@ -639,6 +639,7 @@ function Shell({ api, host }: { api: AgyApi; host: HostState }): React.JSX.Eleme
                           onOpenUsage={onOpenUsage}
                           canLoadSession={host.agent.info?.canLoadSession}
                           imagesAllowed={host.agent.info?.promptCapabilities.image ?? true}
+                          audioAllowed={host.agent.info?.promptCapabilities.audio ?? false}
                           pet={{
                             enabled: host.settings.appearance.pet,
                             coat: host.settings.appearance.petCoat
@@ -660,6 +661,7 @@ function Shell({ api, host }: { api: AgyApi; host: HostState }): React.JSX.Eleme
                     onRefreshQuota={() => void host.refreshQuota(true)}
                     commands={host.catalog?.commands ?? host.settings.lastCommands}
                     imagesAllowed={host.agent.info?.promptCapabilities.image ?? true}
+                    audioAllowed={host.agent.info?.promptCapabilities.audio ?? false}
                     pet={{
                       enabled: host.settings.appearance.pet,
                       coat: host.settings.appearance.petCoat

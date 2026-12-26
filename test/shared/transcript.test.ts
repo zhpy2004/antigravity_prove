@@ -391,3 +391,42 @@ test('tool startedAt starts and persists across pending transitions until comple
   v = applyHostEvent(v, { kind: 'turn_end', result: { stopReason: 'cancelled' } })
   expect(tools(v)[2].startedAt).toBeUndefined()
 })
+
+test('explicit post-turn wakeup updates do not merge into prior reply or start timers, and replay stays unmarked', () => {
+  let v = applyHostEvent(emptyView('s'), { kind: 'turn_start', text: 'start bg task' })
+  v = applyUpdate(v, chunk('Started background task.'))
+  v = applyHostEvent(v, { kind: 'turn_end', durationMs: 3200, result: { stopReason: 'end_turn' } })
+  expect(v.running).toBe(false)
+
+  // Explicit wakeup agent chunks split cleanly from previous reply.
+  v = applyUpdate(v, chunk('Task '), 5000, true)
+  v = applyUpdate(v, chunk('done.'), 5100, true)
+  expect(v.running).toBe(false)
+  expect(v.items.filter((i) => i.type === 'agent')).toEqual([
+    expect.objectContaining({ text: 'Started background task.' }),
+    expect.objectContaining({ text: 'Task done.', wakeup: true })
+  ])
+  expect(v.items[0]).toMatchObject({ type: 'user', durationMs: 3200 })
+  expect(v.items[1]).not.toHaveProperty('wakeup')
+
+  // Explicit wakeup tool call does not start a turn timer.
+  v = applyUpdate(
+    v,
+    {
+      sessionUpdate: 'tool_call',
+      toolCallId: 'bg-t1',
+      name: 'run_command',
+      kind: 'execute',
+      status: 'in_progress',
+      title: 'cargo test'
+    },
+    6000,
+    true
+  )
+  expect(tools(v)[0]).toMatchObject({ id: 'bg-t1', wakeup: true })
+  expect(tools(v)[0].startedAt).toBeUndefined()
+
+  // Explicit wakeup permission carries wakeup: true.
+  v = applyHostEvent(v, { kind: 'permission', requestKey: 'wp1', params: PERM, wakeup: true })
+  expect(v.items.at(-1)).toMatchObject({ type: 'permission', id: 'wp1', wakeup: true })
+})

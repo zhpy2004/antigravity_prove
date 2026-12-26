@@ -263,3 +263,27 @@ test('resume-mode reload events preserve visible transcript while applying', () 
   expect(result.current.views.s1.items).toHaveLength(1)
   expect(result.current.views.s1.applying).toBe(false)
 })
+
+test('post-turn wakeup on a background session sets attention status and clears on open', () => {
+  const api = fakeApi()
+  let push: (e: ManagerEvent) => void = () => {}
+  api.onEvent.mockImplementation((cb: (e: ManagerEvent) => void) => {
+    push = cb
+    return () => {}
+  })
+  const { result } = renderHook(() => useSessions(api))
+  act(() => {
+    result.current.openSession({ sessionId: 's1', configOptions: [] }, 'C:\\w')
+    result.current.openSession({ sessionId: 's2', configOptions: [] }, 'C:\\w')
+  })
+  expect(result.current.activeId).toBe('s2')
+  act(() => {
+    push({ sessionId: 's1', type: 'host', event: { kind: 'wakeup' } })
+  })
+  expect(result.current.sessionStatuses.s1).toBe('attention')
+  expect(result.current.views.s1.running).toBe(false)
+  act(() => {
+    result.current.setActive('s1')
+  })
+  expect(result.current.sessionStatuses.s1).toBeUndefined()
+})

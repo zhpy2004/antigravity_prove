@@ -611,6 +611,67 @@ test('first turn on a forked branch sending /usage includes fork preamble so it 
   expect(turnEnds()[1]).not.toHaveProperty('usageCommandText')
 })
 
+test('post-turn wakeups and idle permission requests (even after cancel) emit wakeup cues and allow approval without corrupting running state', async () => {
+  const { sessionId } = await manager.newSession('C:\\w')
+  manager.send(sessionId, 'hang')
+  await waitFor(() => manager.isRunning(sessionId))
+  manager.cancel(sessionId)
+  await waitFor(() => turnEnds().length === 1)
+  expect(manager.isRunning(sessionId)).toBe(false)
+
+  // Idle session/update chunks emit wakeup once and mark each update with wakeup: true.
+  acp.emit('update', sessionId, {
+    sessionUpdate: 'agent_message_chunk',
+    content: { type: 'text', text: 'Background task finished.' }
+  })
+  acp.emit('update', sessionId, {
+    sessionUpdate: 'tool_call',
+    toolCallId: 'bg-tool',
+    name: 'run_command',
+    kind: 'execute',
+    status: 'in_progress',
+    title: 'cargo test'
+  })
+  expect(manager.isRunning(sessionId)).toBe(false)
+  expect(hostEvents('wakeup')).toHaveLength(1)
+  const wakeupUpdates = events.filter((e) => e.type === 'update' && e.wakeup === true)
+  expect(wakeupUpdates).toHaveLength(2)
+
+  // Idle permission request arriving after a previously cancelled turn is NOT auto-cancelled.
+  const handler = (
+    acp as unknown as {
+      permissionHandler: (
+        p: unknown
+      ) => Promise<{ outcome: { outcome: string; optionId?: string } }>
+    }
+  ).permissionHandler
+  const outcomePromise = handler({
+    sessionId,
+    toolCall: { toolCallId: 'bg-perm', name: 'run_command', args: { CommandLine: 'cargo test' } },
+    options: [
+      { optionId: 'allow', name: 'Allow', kind: 'allow_once' },
+      { optionId: 'deny', name: 'Deny', kind: 'reject_once' }
+    ]
+  })
+  const card = await waitFor(
+    () =>
+      hostEvents('permission').find(
+        (ev) => 'params' in ev && ev.params.toolCall.toolCallId === 'bg-perm'
+      ) as Extract<HostEvent, { kind: 'permission' }> | undefined
+  )
+  expect(card.wakeup).toBe(true)
+  expect(manager.isRunning(sessionId)).toBe(false)
+  await expect(manager.loadSession(sessionId, 'C:\\w')).rejects.toThrow('Session is busy')
+  manager.resolvePermission(sessionId, card.requestKey, 'allow', false)
+  expect(await outcomePromise).toEqual({ outcome: { outcome: 'selected', optionId: 'allow' } })
+  expect(hostEvents('permission_resolved')).toContainEqual({
+    kind: 'permission_resolved',
+    requestKey: card.requestKey,
+    resolution: 'allowed'
+  })
+  expect(manager.isRunning(sessionId)).toBe(false)
+})
+
 test('resumeSession attaches via session/resume without calling session/load and deduplicates concurrent calls', async () => {
   const [a, b] = await Promise.all([
     manager.resumeSession('s-old', 'C:\\w'),

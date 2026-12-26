@@ -486,6 +486,69 @@ test('PluginProvider passes openSettings to hosts', async () => {
   expect(openSettings).toHaveBeenCalledTimes(1)
 })
 
+test('native agy plugin needing review shows status tag, guidance, copyable command, and actionable error', async () => {
+  const api = fakeApi()
+  api.agyCli.mockImplementation(async (cmd) => {
+    if (cmd === 'plugins') {
+      return {
+        ok: true,
+        command: 'plugins',
+        data: [
+          {
+            name: 'lint-guard',
+            enabled: false,
+            hooks: ['pre-tool'],
+            needsReview: true
+          }
+        ],
+        text: '',
+        fetchedAt: 1
+      }
+    }
+    return {
+      ok: true,
+      command: cmd,
+      data: cmd === 'mcp' ? [] : { skills: [] },
+      text: '',
+      fetchedAt: 1
+    }
+  })
+  api.extension.mockImplementation(async (a) => {
+    if (a.kind === 'catalog') return { skills: [] }
+    throw new Error('EXT_PLUGIN_REVIEW: agy plugins review lint-guard')
+  })
+  const writeText = vi.fn(async () => {})
+  Object.defineProperty(navigator, 'clipboard', {
+    value: { writeText },
+    configurable: true
+  })
+
+  render(<App api={api} />)
+  await openPluginsSettings()
+
+  expect(await screen.findByText('needs review')).toBeInTheDocument()
+  const cmdBox = screen.getByText('agy plugins review lint-guard').closest('.cmd-copy-box')!
+  expect(cmdBox).toBeInTheDocument()
+  await userEvent.click(within(cmdBox as HTMLElement).getByRole('button', { name: 'Copy' }))
+  expect(writeText).toHaveBeenCalledWith('agy plugins review lint-guard')
+
+  await userEvent.click(screen.getByRole('button', { name: 'Enable' }))
+  const alert = await screen.findByRole('alert')
+  expect(alert).toHaveTextContent('agy plugins review lint-guard')
+  expect(alert).not.toHaveTextContent('Check the source, manifest and network')
+})
+
+test('desktop plugin failure mentioning needs review surfaces review tag and guidance', async () => {
+  registry.plugins = [fakeRenderer]
+  const api = fakeApi()
+  api.pluginList.mockResolvedValue([fakeInfo({ failed: 'Hook needs review before enabling' })])
+  render(<App api={api} />)
+  await openPluginsSettings()
+  expect(await screen.findByText('needs review')).toBeInTheDocument()
+  expect(screen.getByText('agy plugins review fake')).toBeInTheDocument()
+  expect(screen.queryByTestId('fake-settingsSection')).toBeNull()
+})
+
 // --- tiny helpers kept at the bottom -------------------------------------------------------
 
 /** Runs `fn` while `on` is true and cleans up when it turns false or on unmount. */

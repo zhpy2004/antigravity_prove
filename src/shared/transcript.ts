@@ -33,12 +33,20 @@ export function emptyView(sessionId: string, init: Partial<SessionView> = {}): S
 
 const nextId = (v: SessionView, prefix: string): string => `${prefix}-${v.items.length}`
 
-function appendText(v: SessionView, type: 'agent' | 'thought', text: string): SessionView {
+function appendText(
+  v: SessionView,
+  type: 'agent' | 'thought',
+  text: string,
+  wakeup?: boolean
+): SessionView {
   const last = v.items.at(-1)
-  if (last && last.type === type) {
+  if (last && last.type === type && !!last.wakeup === !!wakeup) {
     return { ...v, items: [...v.items.slice(0, -1), { ...last, text: last.text + text }] }
   }
-  return { ...v, items: [...v.items, { type, id: nextId(v, type), text }] }
+  return {
+    ...v,
+    items: [...v.items, { type, id: nextId(v, type), text, ...(wakeup ? { wakeup: true } : {}) }]
+  }
 }
 
 function appendUserChunk(v: SessionView, text: string): SessionView {
@@ -55,7 +63,7 @@ function appendUserChunk(v: SessionView, text: string): SessionView {
   return { ...v, items: [...v.items, { type: 'user', id: nextId(v, 'user'), text }] }
 }
 
-function mergeTool(v: SessionView, tc: AcpToolCall, now?: number): SessionView {
+function mergeTool(v: SessionView, tc: AcpToolCall, now?: number, wakeup?: boolean): SessionView {
   const idx = v.items.findIndex((i) => i.type === 'tool' && i.id === tc.toolCallId)
   const prev: ToolItem =
     idx >= 0
@@ -68,7 +76,8 @@ function mergeTool(v: SessionView, tc: AcpToolCall, now?: number): SessionView {
           status: 'pending',
           title: '',
           paths: [],
-          diffs: []
+          diffs: [],
+          ...(wakeup ? { wakeup: true } : {})
         }
 
   const next: ToolItem = { ...prev }
@@ -121,7 +130,12 @@ function mergeTool(v: SessionView, tc: AcpToolCall, now?: number): SessionView {
   return { ...v, items }
 }
 
-export function applyUpdate(v: SessionView, u: AcpSessionUpdate, now?: number): SessionView {
+export function applyUpdate(
+  v: SessionView,
+  u: AcpSessionUpdate,
+  now?: number,
+  wakeup?: boolean
+): SessionView {
   switch (u.sessionUpdate) {
     case 'agent_message_chunk':
     case 'agent_thought_chunk':
@@ -129,11 +143,16 @@ export function applyUpdate(v: SessionView, u: AcpSessionUpdate, now?: number): 
       const text = (u as { content?: { text?: unknown } }).content?.text
       if (typeof text !== 'string') return v
       if (u.sessionUpdate === 'user_message_chunk') return appendUserChunk(v, text)
-      return appendText(v, u.sessionUpdate === 'agent_message_chunk' ? 'agent' : 'thought', text)
+      return appendText(
+        v,
+        u.sessionUpdate === 'agent_message_chunk' ? 'agent' : 'thought',
+        text,
+        wakeup
+      )
     }
     case 'tool_call':
     case 'tool_call_update':
-      return mergeTool(v, u as AcpToolCall, now)
+      return mergeTool(v, u as AcpToolCall, now, wakeup)
     case 'usage_update': {
       const { used, size } = u as { used: number; size: number }
       return { ...v, usage: { used, size } }
@@ -287,12 +306,15 @@ export function applyHostEvent(v: SessionView, e: HostEvent): SessionView {
             type: 'permission',
             id: e.requestKey,
             params: e.params,
-            resolution: e.autoApproved ? 'auto' : undefined
+            resolution: e.autoApproved ? 'auto' : undefined,
+            ...(e.wakeup ? { wakeup: true } : {})
           }
         ]
       }
     case 'permission_resolved':
       return patchItem(v, e.requestKey, 'permission', { resolution: e.resolution })
+    case 'wakeup':
+      return v
     case 'agent_exit':
       return { ...v, exited: true, running: false, items: stopTimers(v.items) }
     case 'turn_error': {

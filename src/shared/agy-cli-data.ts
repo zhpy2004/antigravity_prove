@@ -105,6 +105,7 @@ export interface AgyPluginInfo {
   enabled: boolean
   version?: string
   description?: string
+  needsReview?: boolean
 }
 
 /** Prefer structured records. Text records can have either one or two newlines between them. */
