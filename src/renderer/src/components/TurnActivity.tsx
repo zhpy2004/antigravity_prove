@@ -3,6 +3,7 @@ import type { ToolItem, TranscriptItem } from '../../../shared/types'
 import { useI18n, type Translate } from '../i18n'
 import { useDisclosureState } from '../session-continuity'
 import { ActivityStepBody } from './ActivityStepBody'
+import { CollapsiblePanel } from './CollapsiblePanel'
 import { Icon, type IconName } from './Icon'
 import { KIND_ICON, toolLineLabel } from './tool-label'
 import { activitySteps, type TurnRow } from './turn-activity'
@@ -32,9 +33,11 @@ const Disclosure = memo(function Disclosure({
       <button type="button" className="activity-toggle" aria-expanded={open} onClick={toggleOpen}>
         <Icon name={icon} size={16} />
         <span>{label}</span>
-        <Icon name={open ? 'chevronDown' : 'chevronRight'} size={14} />
+        <Icon name="chevronRight" size={14} className="disc-chev" />
       </button>
-      {open && <div className={bodyClassName}>{children}</div>}
+      <CollapsiblePanel open={open}>
+        <div className={bodyClassName}>{children}</div>
+      </CollapsiblePanel>
     </div>
   )
 })
@@ -62,13 +65,12 @@ const ActivityToolStep = memo(function ActivityToolStep({
         <span className="tool-summary" title={path ?? item.title}>
           {line}
         </span>
-        <Icon name="check" size={14} className="tool-state" />
       </button>
-      {open && (
+      <CollapsiblePanel open={open}>
         <div className="step-body">
           <ActivityStepBody calls={[item]} onOpenActivity={onOpenActivity} />
         </div>
-      )}
+      </CollapsiblePanel>
     </div>
   )
 })
@@ -99,7 +101,8 @@ function heading(row: Extract<TurnRow, { kind: 'activity' }>, t: Translate): str
 type RenderItem = (
   item: TranscriptItem,
   finalDiffs?: ToolItem['diffs'],
-  onOpenActivity?: (item: ToolItem) => void
+  onOpenActivity?: (item: ToolItem) => void,
+  turnDurationMs?: number
 ) => ReactNode
 
 const ActivityTrail = memo(function ActivityTrail({
@@ -186,7 +189,8 @@ export const TurnActivity = memo(function TurnActivity({
   return (
     <>
       {rows.map((row) => {
-        if (row.kind === 'item') return render(row.item, row.finalDiffs, onOpenActivity)
+        if (row.kind === 'item')
+          return render(row.item, row.finalDiffs, onOpenActivity, row.turnDurationMs)
         if (row.kind === 'changes')
           return <TurnChanges key={`changes:${row.id}`} diffs={row.diffs} />
         if (row.kind === 'wakeup') {

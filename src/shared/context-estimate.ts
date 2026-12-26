@@ -16,6 +16,11 @@ export interface ContextBreakdown {
 
 const HOST_PREFIX = 'mcp_agyhost_'
 
+/** Rounded context-window utilization percentage, or null when total size is unavailable. */
+export function contextPercent(usage: { used: number; size: number } | null): number | null {
+  return usage && usage.size > 0 ? Math.round((usage.used / usage.size) * 100) : null
+}
+
 /** ceil(ASCII chars / 4 + non-ASCII chars / 1.5) */
 export function estimateTokens(text: string): number {
   let ascii = 0

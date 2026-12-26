@@ -215,12 +215,14 @@ const Item = memo(function Item({
   sessionId,
   api,
   finalDiffs,
+  turnDurationMs,
   live = false,
   activeTool = false,
   onOpenActivity
 }: {
   item: TranscriptItem
   finalDiffs?: ToolItem['diffs']
+  turnDurationMs?: number
   sessionId: string
   api: AgyApi
   /** The reply that is still streaming. */
@@ -240,6 +242,9 @@ const Item = memo(function Item({
           <MessageActions sessionId={sessionId} text={item.text}>
             {finalDiffs && <ForkActions itemId={item.id} />}
           </MessageActions>
+          {finalDiffs && turnDurationMs !== undefined && (
+            <div className="reply-meta">{formatElapsed(Math.floor(turnDurationMs / 1000), t)}</div>
+          )}
           {finalDiffs && <Origin itemId={item.id} />}
         </div>
       )
@@ -592,12 +597,14 @@ export const Chat = memo(function Chat({
     (
       item: TranscriptItem,
       finalDiffs?: ToolItem['diffs'],
-      openActivity?: (item: ToolItem) => void
+      openActivity?: (item: ToolItem) => void,
+      turnDurationMs?: number
     ) => (
       <Item
         key={item.id}
         item={item}
         finalDiffs={finalDiffs}
+        turnDurationMs={turnDurationMs}
         sessionId={view.sessionId}
         api={api}
         live={view.running && item.id === lastId && item.type === 'agent'}
@@ -622,14 +629,18 @@ export const Chat = memo(function Chat({
       col.style.minHeight = `${top + el.clientHeight - padding}px`
     }
     setPos({ sid: view.sessionId, away: true, seen: tail })
-    const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+    const reduced =
+      document.documentElement.dataset.motion === 'off' ||
+      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
     el.scrollTo?.({ top, behavior: reduced ? 'instant' : 'smooth' })
   }
   const backToBottom = (): void => {
     const el = chatRef.current
     if (!el) return
     releaseTurn()
-    const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+    const reduced =
+      document.documentElement.dataset.motion === 'off' ||
+      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
     jumping.current = !reduced
     stick.current = true
     setPos(null)
@@ -758,7 +769,7 @@ function Working({
       ? t(thinking ? 'thinkingFor' : 'workingFor', { time: formatElapsed(seconds, t) })
       : t(thinking ? 'thinkingDots' : 'workingDots')
   return (
-    <div className="working" aria-label={t('working')}>
+    <div className="working shimmer-text" aria-label={t('working')}>
       {label}
     </div>
   )

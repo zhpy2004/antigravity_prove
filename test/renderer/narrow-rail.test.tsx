@@ -59,6 +59,7 @@ test('the rail button shows it in a narrow window without changing the saved pre
 })
 
 test('widening the window brings back the saved preference; narrowing again hides it', async () => {
+  localStorage.setItem('layout.rail', '1')
   const resize = stubWidth(NARROW)
   const bar = await openOne()
   await userEvent.click(within(bar).getByRole('button', { name: 'Show session rail' }))
@@ -76,13 +77,15 @@ test('widening the window brings back the saved preference; narrowing again hide
   expect(screen.queryByText(/^Context/)).toBeNull()
 })
 
-test('a wide window behaves as before: toggling saves the preference', async () => {
+test('a wide window defaults collapsed and toggling saves the preference', async () => {
   stubWidth(WIDE)
   const bar = await openOne()
+  expect(screen.queryByText(/^Context/)).toBeNull()
+  expect(localStorage.getItem('layout.rail')).toBeNull()
+  await userEvent.click(within(bar).getByRole('button', { name: 'Show session rail' }))
   expect(screen.getByText(/^Context/)).toBeInTheDocument()
+  expect(localStorage.getItem('layout.rail')).toBe('1')
   await userEvent.click(within(bar).getByRole('button', { name: 'Hide session rail' }))
   expect(screen.queryByText(/^Context/)).toBeNull()
   expect(localStorage.getItem('layout.rail')).toBe('0')
-  await userEvent.click(within(bar).getByRole('button', { name: 'Show session rail' }))
-  expect(localStorage.getItem('layout.rail')).toBe('1')
 })

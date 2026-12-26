@@ -9,6 +9,7 @@ import { SlotBoundary, usePlugins } from '../plugins/PluginProvider'
 export function TitleBar({
   title,
   dev,
+  context,
   project,
   sidebarOpen,
   onToggleSidebar,
@@ -17,6 +18,7 @@ export function TitleBar({
   running
 }: {
   dev?: React.ReactNode
+  context?: React.ReactNode
   title?: string
   project?: string
   sidebarOpen: boolean
@@ -67,6 +69,7 @@ export function TitleBar({
         >
           {t('langShort')}
         </button>
+        {context}
         {onToggleRail && (
           <button
             type="button"

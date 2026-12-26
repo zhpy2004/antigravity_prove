@@ -2,6 +2,7 @@ import { memo, useContext, useMemo, useState } from 'react'
 import type { ToolItem } from '../../../shared/types'
 import { OpenDiffContext } from '../file-links'
 import { useI18n } from '../i18n'
+import { CollapsiblePanel } from './CollapsiblePanel'
 import { Diff } from './Diff'
 import { Icon } from './Icon'
 import { summarizeChanges } from './turn-changes'
@@ -41,10 +42,10 @@ export const TurnChanges = memo(
               <span>−{totals.removed}</span>
             </span>
           )}
-          <Icon name={open ? 'chevronDown' : 'chevronRight'} size={14} />
+          <Icon name="chevronRight" size={14} className="disc-chev" />
         </button>
-        {open &&
-          edits.map(({ edit, changes }, i) =>
+        <CollapsiblePanel open={open}>
+          {edits.map(({ edit, changes }, i) =>
             changes?.length ? (
               <div className="diff" key={i}>
                 {pathHeader(edit.path)}
@@ -65,6 +66,7 @@ export const TurnChanges = memo(
               <Diff key={i} {...edit} />
             )
           )}
+        </CollapsiblePanel>
       </div>
     )
   },
