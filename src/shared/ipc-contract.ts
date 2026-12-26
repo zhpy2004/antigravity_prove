@@ -69,6 +69,8 @@ export type HostBroadcast =
   | { type: 'version-notice'; notice: AgyVersionNotice | null }
   /** A system notification was clicked: bring that session to front. */
   | { type: 'activate'; sessionId: string }
+  /** Updated list of session IDs currently loaded in agy Core memory. */
+  | { type: 'loaded'; ids: string[] }
   /** Google login in its own window: waiting, then done / failed (window closed) / timeout. */
   | { type: 'login'; state: 'waiting' | 'done' | 'failed' | 'timeout' }
   /** The agent created a PR in this session; it is bound to the session and branch. */
@@ -124,6 +126,8 @@ export type AgyMethod =
   | 'loadSession'
   | 'resumeSession'
   | 'sessionSnapshot'
+  | 'closeSession'
+  | 'loadedIds'
   | 'changeConversation'
   | 'listSessions'
   | 'send'
@@ -201,6 +205,8 @@ const METHODS: ReadonlySet<string> = new Set<AgyMethod>([
   'loadSession',
   'resumeSession',
   'sessionSnapshot',
+  'closeSession',
+  'loadedIds',
   'changeConversation',
   'listSessions',
   'send',
@@ -285,6 +291,10 @@ export interface AgyApi {
   loadSession(id: string, cwd: string): Promise<SessionInit>
   resumeSession(id: string, cwd: string): Promise<SessionInit>
   sessionSnapshot(id: string): Promise<TranscriptSnapshot | null>
+  /** Closes an idle loaded session worker without deleting or archiving the conversation. */
+  closeSession(sessionId: string): Promise<void>
+  /** Returns IDs of sessions currently loaded in agy Core memory. */
+  loadedIds(): Promise<string[]>
   changeConversation(sessionId: string, labels: ConversationLabels): Promise<ConversationLabels>
   listSessions(): Promise<SessionSummary[]>
   send(id: string, text: string, attachments?: Attachment[]): Promise<'sent' | 'queued'>

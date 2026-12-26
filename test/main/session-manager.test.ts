@@ -1011,3 +1011,28 @@ describe('worker Session not found recovery (#43)', () => {
     }
   })
 })
+
+test('closeSession releases worker state via session/close and unregisters bridge without deleting the conversation', async () => {
+  const { sessionId } = await manager.newSession('C:\\w')
+  expect(manager.loadedIds()).toEqual([sessionId])
+  expect(manager.isLoaded(sessionId)).toBe(true)
+
+  const closeSpy = vi.spyOn(acp, 'closeSession')
+  const unregisterSpy = vi.spyOn(bridge, 'unregisterSession')
+  await manager.closeSession(sessionId)
+
+  expect(closeSpy).toHaveBeenCalledWith(sessionId)
+  expect(unregisterSpy).toHaveBeenCalledTimes(1)
+  expect(manager.loadedIds()).toEqual([])
+  expect(manager.isLoaded(sessionId)).toBe(false)
+  expect(manager.isIdle()).toBe(true)
+  expect(
+    logged().some(
+      (entry) => entry.method === 'session/close' && entry.params?.sessionId === sessionId
+    )
+  ).toBe(true)
+
+  // Calling closeSession again for an unloaded id is a safe no-op.
+  await manager.closeSession(sessionId)
+  expect(closeSpy).toHaveBeenCalledTimes(1)
+})

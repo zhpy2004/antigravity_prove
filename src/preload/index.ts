@@ -14,6 +14,8 @@ const api: AgyApi = {
   loadSession: call('loadSession'),
   resumeSession: call('resumeSession'),
   sessionSnapshot: call('sessionSnapshot'),
+  closeSession: call('closeSession'),
+  loadedIds: call('loadedIds'),
   changeConversation: call('changeConversation'),
   listSessions: call('listSessions'),
   send: call('send'),

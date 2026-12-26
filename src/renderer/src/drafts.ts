@@ -12,6 +12,13 @@ function isAttachment(v: unknown): v is Attachment {
   return item.kind === 'image' && typeof item.mimeType === 'string'
 }
 
+export const DRAFT_CHANGE_EVENT = 'agy:draft-change'
+
+function emitDraftChange(sessionId: string): void {
+  if (typeof window === 'undefined') return
+  window.dispatchEvent(new CustomEvent(DRAFT_CHANGE_EVENT, { detail: { sessionId } }))
+}
+
 export function readDraft(sessionId: string): string {
   try {
     return localStorage.getItem(draftKey(sessionId)) ?? ''
@@ -22,8 +29,10 @@ export function readDraft(sessionId: string): string {
 
 export function writeDraft(sessionId: string, text: string): void {
   try {
+    const prev = localStorage.getItem(draftKey(sessionId)) ?? ''
     if (text) localStorage.setItem(draftKey(sessionId), text)
     else localStorage.removeItem(draftKey(sessionId))
+    if (Boolean(prev.trim()) !== Boolean(text.trim())) emitDraftChange(sessionId)
   } catch {
     /* storage unavailable: the draft just isn't kept */
   }
@@ -42,10 +51,16 @@ export function readDraftAttachments(sessionId: string): Attachment[] {
 
 export function writeDraftAttachments(sessionId: string, attachments: Attachment[]): void {
   try {
+    const prevHas = readDraftAttachments(sessionId).length > 0
     if (attachments.length > 0)
       localStorage.setItem(attachmentsKey(sessionId), JSON.stringify(attachments))
     else localStorage.removeItem(attachmentsKey(sessionId))
+    if (prevHas !== attachments.length > 0) emitDraftChange(sessionId)
   } catch {
     /* storage unavailable: the draft just isn't kept */
   }
+}
+
+export function hasDraft(sessionId: string): boolean {
+  return readDraft(sessionId).trim().length > 0 || readDraftAttachments(sessionId).length > 0
 }

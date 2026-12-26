@@ -59,6 +59,7 @@ import { WorktreeService, isWorktreeMethod } from './git/worktree-service'
 import { UsageLog } from './usage-log'
 import { UsageSnapshots } from './usage-snapshots'
 import { holdUntilDone, shouldNotify } from './notify'
+import { TaskbarAttention } from './attention'
 import { openLoginWindow } from './login-window'
 import { shouldHideOnClose, trayLabels, trayStops } from './tray'
 import { mainPlugins } from '@plugins/main'
@@ -81,6 +82,7 @@ import type { PluginInfo, SessionFeatureInfo } from '../shared/plugin-api'
 const heldNotifications = new Set<object>()
 
 let mainWindow: BrowserWindow | null = null
+const attention = new TaskbarAttention(() => mainWindow)
 /** System tray icon: exists while "keep running in the tray" is on. */
 let tray: Tray | null = null
 /** The app is really quitting (tray menu, installer, logoff): closing the window must not hide it. */
@@ -248,16 +250,23 @@ function mcpScriptPath(): string {
 /** Session titles as agy reports them, for "turn finished" notifications. */
 const titles = new Map<string, string>()
 
+function broadcastLoaded(): void {
+  if (mainWindow && !mainWindow.isDestroyed())
+    mainWindow.webContents.send(IPC.host, { type: 'loaded', ids: manager?.loadedIds() ?? [] })
+}
+
 function forward(e: ManagerEvent): void {
   work?.event(e)
   activityService?.event(e)
   host?.onManagerEvent(e)
+  attention.onEvent(e)
   if (e.type === 'update' && e.update.sessionUpdate === 'session_info_update') {
     const title = (e.update as { title?: unknown }).title
     if (typeof title === 'string') titles.set(e.sessionId, title)
   }
   notify(e)
   if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(IPC.event, e)
+  if (e.type === 'host' && e.event.kind === 'agent_exit') broadcastLoaded()
 }
 
 function uiLang(): 'zh' | 'en' {
@@ -449,9 +458,11 @@ async function doRestart(): Promise<void> {
   const oldManager = manager
   work?.interrupt()
   activityService?.resetAgent()
+  attention.resetAgent()
   host?.resetAgent()
   acp = null
   manager = null
+  broadcastLoaded()
   oldManager?.removeAllListeners('event')
   oldManager?.dispose() // unregisters its agyhost sessions from the bridge
   old?.dispose()
@@ -723,6 +734,7 @@ async function boot(settings: AppSettingsStore): Promise<void> {
             } catch {
               /* session still available */
             }
+            broadcastLoaded()
           }
           if (e.type === 'work-title') titles.set(e.sessionId, e.title)
           if (e.type === 'work-change') activityService?.notifyChange(e.sessionId)
@@ -1104,6 +1116,25 @@ async function dispatch(method: string, args: unknown[]): Promise<unknown> {
     const sessions = await manager.listSessions()
     return sessions.map((s) => ({ ...s, labels: work?.labels.get(s.sessionId) }))
   }
+  if (method === 'loadedIds') return manager.loadedIds()
+  if (method === 'closeSession') {
+    const sid = args[0]
+    if (
+      typeof sid !== 'string' ||
+      !sid ||
+      !UUID_RE.test(sid) ||
+      archived?.get(sid) ||
+      !manager.isLoaded(sid)
+    )
+      throw Error('SESSION_ID')
+    if (manager.isRunning(sid)) throw Error('SESSION_RUNNING')
+    await manager.closeSession(sid)
+    attention.forgetSession(sid)
+    activityService?.forgetSession(sid)
+    devWorkspace.dispose(sid)
+    broadcastLoaded()
+    return
+  }
   if (method === 'forkSession') {
     const [parent, turn, name] = args
     if (typeof parent !== 'string' || typeof turn !== 'number' || typeof name !== 'string')
@@ -1119,6 +1150,7 @@ async function dispatch(method: string, args: unknown[]): Promise<unknown> {
     }
     if (mainWindow && !mainWindow.isDestroyed())
       mainWindow.webContents.send(IPC.host, { type: 'sessions' })
+    broadcastLoaded()
     return branch
   }
   if (method === 'newSession') {
@@ -1140,6 +1172,7 @@ async function dispatch(method: string, args: unknown[]): Promise<unknown> {
     } catch {
       /* a failed lastOpenedAt write must not fail the session */
     }
+    broadcastLoaded()
     return init
   }
   if (method === 'loadSession' && typeof args[0] === 'string')
@@ -1163,6 +1196,7 @@ async function dispatch(method: string, args: unknown[]): Promise<unknown> {
         /* a failed lastOpenedAt write must not fail the session */
       }
     }
+    broadcastLoaded()
   }
   return result
 }
@@ -1265,9 +1299,13 @@ function createWindow(): void {
   mainWindow.on('ready-to-show', () => mainWindow?.show())
   mainWindow.on('focus', () => {
     pluginHost?.windowFocus(true)
+    attention.onFocus()
     onForeground()
   })
-  mainWindow.on('blur', () => pluginHost?.windowFocus(false))
+  mainWindow.on('blur', () => {
+    pluginHost?.windowFocus(false)
+    attention.onBlur()
+  })
   mainWindow.on('hide', () => host?.onWindowHide())
   // Closing hides the window to the tray (sessions keep running); quitting really closes it.
   mainWindow.on('close', (e) => {
@@ -1292,6 +1330,7 @@ function createWindow(): void {
   nativeTheme.on('updated', syncWindowColors)
   mainWindow.on('closed', () => {
     devWorkspace.dispose()
+    attention.dispose()
     nativeTheme.off('updated', syncWindowColors)
   })
   if (is.dev) {

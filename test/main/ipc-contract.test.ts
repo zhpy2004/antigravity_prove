@@ -6,6 +6,8 @@ test('whitelisted methods pass', () => {
     'loadSession',
     'resumeSession',
     'sessionSnapshot',
+    'closeSession',
+    'loadedIds',
     'listSessions',
     'send',
     'cancel',
