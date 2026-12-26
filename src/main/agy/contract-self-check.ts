@@ -1,14 +1,26 @@
+import { spawn as nodeSpawn } from 'node:child_process'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { stripVTControlCharacters } from 'node:util'
 import { parseAcpUsageMarkdown, parseUsage } from '../../shared/agy-cli-data'
+import { maskText } from '../mcp-mask'
 import { AcpClient } from './acp-client'
 import { AgyCli, parseMcpList, parsePluginList } from './agy-cli'
 import { isVersionAtLeast, locateAgy, MIN_AGY_VERSION, type LocatedAgy } from './locate'
 
-export type ContractCheckId = 'discovery' | 'acp' | 'acp-usage' | 'usage' | 'mcp' | 'plugins'
+export type ContractCheckId =
+  | 'discovery'
+  | 'acp'
+  | 'acp-usage'
+  | 'acp-fork'
+  | 'acp-additional-dirs'
+  | 'usage'
+  | 'mcp'
+  | 'plugins'
+  | 'changelog'
 export type ContractCheckStatus = 'pass' | 'fail' | 'skip'
-export type ContractCliCommand = 'usage' | 'mcp' | 'plugins'
+export type ContractCliCommand = 'usage' | 'mcp' | 'plugins' | 'changelog'
 
 export interface ContractCheckResult {
   id: ContractCheckId
@@ -21,6 +33,7 @@ export interface ContractCheckResult {
 
 export interface AcpProbeResult {
   agentInfo?: { name?: string; version?: string }
+  sessionId?: string
   configOptions: unknown
   tierName?: string
   canCloseSession: boolean
@@ -29,12 +42,26 @@ export interface AcpProbeResult {
   canResumeSession?: boolean
   resumed?: boolean
   resumeError?: string
+  canForkSession?: boolean
+  forkSessionId?: string
+  forkConfigOptions?: unknown
+  forkError?: string
+  forkClosed?: boolean
+  forkCloseError?: string
+  canAdditionalDirectories?: boolean
+  additionalDirsSessionId?: string
+  additionalDirsConfigOptions?: unknown
+  additionalDirsError?: string
+  additionalDirsClosed?: boolean
+  additionalDirsCloseError?: string
   usageCommandAdvertised?: boolean
   acpUsageMarkdown?: string
   acpUsageError?: string
   initMs?: number
   sessionNewMs?: number
   sessionCloseMs?: number
+  sessionForkMs?: number
+  sessionAdditionalDirsMs?: number
   sessionResumeMs?: number
   acpUsageMs?: number
 }
@@ -47,6 +74,8 @@ export interface AcpLatency {
   initMs?: number
   sessionNewMs?: number
   sessionCloseMs?: number
+  sessionForkMs?: number
+  sessionAdditionalDirsMs?: number
   sessionResumeMs?: number
   acpUsageMs?: number
 }
@@ -124,6 +153,10 @@ function errorMessage(e: unknown): string {
   return e instanceof Error ? e.message : String(e)
 }
 
+function sanitizeDiagnostic(text: string): string {
+  return maskText(stripVTControlCharacters(text)).slice(0, 300)
+}
+
 function formatLatencyBreakdown(latency: AcpLatency): string {
   const parts: string[] = []
   if (latency.initMs !== undefined) parts.push(`init ${Math.round(latency.initMs)}ms`)
@@ -132,6 +165,12 @@ function formatLatencyBreakdown(latency: AcpLatency): string {
   }
   if (latency.sessionCloseMs !== undefined) {
     parts.push(`session/close ${Math.round(latency.sessionCloseMs)}ms`)
+  }
+  if (latency.sessionForkMs !== undefined) {
+    parts.push(`session/fork ${Math.round(latency.sessionForkMs)}ms`)
+  }
+  if (latency.sessionAdditionalDirsMs !== undefined) {
+    parts.push(`session/new(additionalDirs) ${Math.round(latency.sessionAdditionalDirsMs)}ms`)
   }
   if (latency.sessionResumeMs !== undefined) {
     parts.push(`session/resume ${Math.round(latency.sessionResumeMs)}ms`)
@@ -147,14 +186,16 @@ function formatLatencyBreakdown(latency: AcpLatency): string {
 function defaultRunAcpProbe(now: () => number): (located: LocatedAgy) => Promise<AcpProbeResult> {
   return async (located) => {
     const cwd = await mkdtemp(join(tmpdir(), 'agy-contract-check-'))
+    let extraDir: string | undefined
     const client = AcpClient.spawn(located.path, ['acp', '--process-per-session'], { cwd })
     let timer: ReturnType<typeof setTimeout> | undefined
+    let timedOut = false
     try {
       const timeout = new Promise<never>((_, reject) => {
-        timer = setTimeout(
-          () => reject(new Error(`ACP probe timed out after ${ACP_PROBE_TIMEOUT_MS}ms`)),
-          ACP_PROBE_TIMEOUT_MS
-        )
+        timer = setTimeout(() => {
+          timedOut = true
+          reject(new Error(`ACP probe timed out after ${ACP_PROBE_TIMEOUT_MS}ms`))
+        }, ACP_PROBE_TIMEOUT_MS)
       })
       const run = async (): Promise<AcpProbeResult> => {
         const initStart = now()
@@ -168,6 +209,20 @@ function defaultRunAcpProbe(now: () => number): (located: LocatedAgy) => Promise
         let sessionCloseMs: number | undefined
         let closed = false
         let closeError: string | undefined
+        let sessionForkMs: number | undefined
+        const canForkSession = client.canForkSession === true
+        let forkSessionId: string | undefined
+        let forkConfigOptions: unknown
+        let forkError: string | undefined
+        let forkClosed: boolean | undefined
+        let forkCloseError: string | undefined
+        const canAdditionalDirectories = client.canAdditionalDirectories === true
+        let sessionAdditionalDirsMs: number | undefined
+        let additionalDirsSessionId: string | undefined
+        let additionalDirsConfigOptions: unknown
+        let additionalDirsError: string | undefined
+        let additionalDirsClosed: boolean | undefined
+        let additionalDirsCloseError: string | undefined
         let sessionResumeMs: number | undefined
         let resumed = false
         let resumeError: string | undefined
@@ -176,23 +231,61 @@ function defaultRunAcpProbe(now: () => number): (located: LocatedAgy) => Promise
         let acpUsageError: string | undefined
         let acpUsageMs: number | undefined
 
-        if (!init.sessionId) {
-          closeError = 'session/new did not return a sessionId'
-        } else if (!client.canCloseSession) {
-          closeError = 'agentCapabilities.sessionCapabilities.close is not advertised'
-        } else {
+        let probeOpen = Boolean(init.sessionId)
+        const closeProbe = async (): Promise<void> => {
+          if (!probeOpen || !init.sessionId || timedOut) return
+          if (!client.canCloseSession) {
+            closeError = 'agentCapabilities.sessionCapabilities.close is not advertised'
+            return
+          }
+          probeOpen = false
           const closeStart = now()
           try {
             await client.closeSession(init.sessionId)
             sessionCloseMs = now() - closeStart
             closed = true
           } catch (e) {
-            closeError = `session/close failed: ${errorMessage(e)}`
+            closeError = `session/close failed: ${sanitizeDiagnostic(errorMessage(e))}`
           }
         }
 
+        try {
+          if (!init.sessionId) {
+            closeError = 'session/new did not return a sessionId'
+          } else if (!client.canCloseSession) {
+            closeError = 'agentCapabilities.sessionCapabilities.close is not advertised'
+          } else if (canForkSession && !timedOut) {
+            const forkStart = now()
+            try {
+              const forked = await client.forkSession(init.sessionId, cwd, [], '')
+              sessionForkMs = now() - forkStart
+              forkSessionId = forked.sessionId || undefined
+              forkConfigOptions = forked.configOptions
+            } catch (e) {
+              forkError = `session/fork failed: ${sanitizeDiagnostic(errorMessage(e))}`
+            } finally {
+              if (forkSessionId && forkSessionId !== init.sessionId && !timedOut) {
+                if (!client.canCloseSession) {
+                  forkClosed = false
+                  forkCloseError = 'agentCapabilities.sessionCapabilities.close is not advertised'
+                } else {
+                  try {
+                    await client.closeSession(forkSessionId)
+                    forkClosed = true
+                  } catch (e) {
+                    forkClosed = false
+                    forkCloseError = `session/close (forked) failed: ${sanitizeDiagnostic(errorMessage(e))}`
+                  }
+                }
+              }
+            }
+          }
+        } finally {
+          await closeProbe()
+        }
+
         const canResumeSession = client.canResumeSession === true
-        if (closed && canResumeSession && init.sessionId) {
+        if (closed && canResumeSession && init.sessionId && !timedOut) {
           let commandsReceived = false
           let capturing = false
           let captured = ''
@@ -278,8 +371,39 @@ function defaultRunAcpProbe(now: () => number): (located: LocatedAgy) => Promise
           }
         }
 
+        if (canAdditionalDirectories && client.canCloseSession && !timedOut) {
+          let extraSessionId: string | undefined
+          const extraStart = now()
+          try {
+            const created = await mkdtemp(join(tmpdir(), 'agy-contract-extra-'))
+            if (timedOut) {
+              await rm(created, { recursive: true, force: true }).catch(() => {})
+              throw new Error('ACP probe timed out')
+            }
+            extraDir = created
+            const extraInit = await client.newSession(cwd, [], '', [extraDir])
+            sessionAdditionalDirsMs = now() - extraStart
+            extraSessionId = extraInit.sessionId || undefined
+            additionalDirsSessionId = extraInit.sessionId
+            additionalDirsConfigOptions = extraInit.configOptions
+          } catch (e) {
+            additionalDirsError = `session/new with additionalDirectories failed: ${sanitizeDiagnostic(errorMessage(e))}`
+          } finally {
+            if (extraSessionId && !timedOut) {
+              try {
+                await client.closeSession(extraSessionId)
+                additionalDirsClosed = true
+              } catch (e) {
+                additionalDirsClosed = false
+                additionalDirsCloseError = `session/close (additionalDirectories) failed: ${sanitizeDiagnostic(errorMessage(e))}`
+              }
+            }
+          }
+        }
+
         return {
           agentInfo: { name: info.name, version: info.version },
+          sessionId: init.sessionId,
           configOptions: init.configOptions,
           tierName: init.tierName,
           canCloseSession: client.canCloseSession,
@@ -288,12 +412,26 @@ function defaultRunAcpProbe(now: () => number): (located: LocatedAgy) => Promise
           canResumeSession,
           resumed,
           ...(resumeError ? { resumeError } : {}),
+          canForkSession,
+          ...(forkSessionId !== undefined ? { forkSessionId } : {}),
+          ...(forkConfigOptions !== undefined ? { forkConfigOptions } : {}),
+          ...(forkError ? { forkError } : {}),
+          ...(forkClosed !== undefined ? { forkClosed } : {}),
+          ...(forkCloseError ? { forkCloseError } : {}),
+          canAdditionalDirectories,
+          ...(additionalDirsSessionId !== undefined ? { additionalDirsSessionId } : {}),
+          ...(additionalDirsConfigOptions !== undefined ? { additionalDirsConfigOptions } : {}),
+          ...(additionalDirsError ? { additionalDirsError } : {}),
+          ...(additionalDirsClosed !== undefined ? { additionalDirsClosed } : {}),
+          ...(additionalDirsCloseError ? { additionalDirsCloseError } : {}),
           ...(usageCommandAdvertised !== undefined ? { usageCommandAdvertised } : {}),
           ...(acpUsageMarkdown !== undefined ? { acpUsageMarkdown } : {}),
           ...(acpUsageError ? { acpUsageError } : {}),
           initMs,
           sessionNewMs,
           ...(sessionCloseMs !== undefined ? { sessionCloseMs } : {}),
+          ...(sessionForkMs !== undefined ? { sessionForkMs } : {}),
+          ...(sessionAdditionalDirsMs !== undefined ? { sessionAdditionalDirsMs } : {}),
           ...(sessionResumeMs !== undefined ? { sessionResumeMs } : {}),
           ...(acpUsageMs !== undefined ? { acpUsageMs } : {})
         }
@@ -304,9 +442,40 @@ function defaultRunAcpProbe(now: () => number): (located: LocatedAgy) => Promise
     } finally {
       if (timer) clearTimeout(timer)
       client.dispose()
+      if (extraDir) await rm(extraDir, { recursive: true, force: true }).catch(() => {})
       await rm(cwd, { recursive: true, force: true }).catch(() => {})
     }
   }
+}
+
+async function runChangelogCheck(located: LocatedAgy, cwd: string): Promise<CliCommandResult> {
+  let exitCode: number | null = null
+  let spawnError: Error | undefined
+  let killed = false
+  const cli = new AgyCli({
+    agyPath: located.path,
+    cwd,
+    spawn: (cmd, args, opts) => {
+      const child = nodeSpawn(cmd, args, opts)
+      const origKill = child.kill.bind(child)
+      child.kill = ((...killArgs: Parameters<typeof child.kill>) => {
+        killed = true
+        return origKill(...killArgs)
+      }) as typeof child.kill
+      child.once('close', (code) => {
+        exitCode = code
+      })
+      child.once('error', (err) => {
+        spawnError = err
+      })
+      return child
+    }
+  })
+  const raw = await cli.changelog()
+  if (spawnError) return { ok: false, reason: 'failed', detail: spawnError.message }
+  if (killed) return { ok: false, reason: 'terminated' }
+  if (exitCode !== 0) return { ok: false, reason: `exit-${exitCode ?? 'null'}` }
+  return { ok: true, raw }
 }
 
 function createDefaultDeps(): ContractSelfCheckDeps {
@@ -317,6 +486,7 @@ function createDefaultDeps(): ContractSelfCheckDeps {
     runCliCommand: async (located, cmd) => {
       const cwd = await mkdtemp(join(tmpdir(), 'agy-contract-cli-'))
       try {
+        if (cmd === 'changelog') return await runChangelogCheck(located, cwd)
         const cli = new AgyCli({ agyPath: located.path, cwd })
         const res = await cli.run(cmd, { force: true })
         if (!res.ok) return { ok: false, reason: res.reason }
@@ -387,9 +557,12 @@ export async function runContractSelfCheck(
     checks.push(
       skip('acp', 'ACP initialize, session/new configOptions & session/close'),
       skip('acp-usage', 'ACP session/resume & zero-quota /usage'),
+      skip('acp-fork', 'ACP session/fork native branch'),
+      skip('acp-additional-dirs', 'ACP session/new additionalDirectories'),
       skip('usage', '/usage JSON schema'),
       skip('mcp', 'mcp list table format'),
-      skip('plugins', 'plugin list --json schema')
+      skip('plugins', 'plugin list --json schema'),
+      skip('changelog', 'agy changelog retrieval')
     )
     return { ok: false, exitCode: 1, minVersion: MIN_AGY_VERSION, checks }
   }
@@ -406,6 +579,10 @@ export async function runContractSelfCheck(
       ...(probe.initMs !== undefined ? { initMs: probe.initMs } : {}),
       ...(probe.sessionNewMs !== undefined ? { sessionNewMs: probe.sessionNewMs } : {}),
       ...(probe.sessionCloseMs !== undefined ? { sessionCloseMs: probe.sessionCloseMs } : {}),
+      ...(probe.sessionForkMs !== undefined ? { sessionForkMs: probe.sessionForkMs } : {}),
+      ...(probe.sessionAdditionalDirsMs !== undefined
+        ? { sessionAdditionalDirsMs: probe.sessionAdditionalDirsMs }
+        : {}),
       ...(probe.sessionResumeMs !== undefined ? { sessionResumeMs: probe.sessionResumeMs } : {}),
       ...(probe.acpUsageMs !== undefined ? { acpUsageMs: probe.acpUsageMs } : {})
     }
@@ -517,6 +694,148 @@ export async function runContractSelfCheck(
         status: 'pass',
         durationMs: auDuration,
         detail: `${parsed.length} group(s), ${buckets} bucket(s)`
+      })
+    }
+  }
+
+  // 2c. ACP native session/fork check (skip safely when capability is absent)
+  const forkDuration = probeResult?.sessionForkMs ?? 0
+  if (!probeResult) {
+    checks.push({
+      id: 'acp-fork',
+      label: 'ACP session/fork native branch',
+      status: 'skip',
+      durationMs: 0,
+      diagnostic: 'Skipped because ACP probe failed'
+    })
+  } else if (!probeResult.canForkSession) {
+    checks.push({
+      id: 'acp-fork',
+      label: 'ACP session/fork native branch',
+      status: 'skip',
+      durationMs: forkDuration,
+      diagnostic: 'session/fork capability not advertised by agy Core'
+    })
+  } else if (!probeResult.canCloseSession) {
+    checks.push({
+      id: 'acp-fork',
+      label: 'ACP session/fork native branch',
+      status: 'skip',
+      durationMs: forkDuration,
+      diagnostic: 'Skipped because session/close capability is not advertised'
+    })
+  } else if (probeResult.sessionId !== undefined && !isNonEmptyString(probeResult.sessionId)) {
+    checks.push({
+      id: 'acp-fork',
+      label: 'ACP session/fork native branch',
+      status: 'skip',
+      durationMs: forkDuration,
+      diagnostic: 'Skipped because source sessionId was missing'
+    })
+  } else if (probeResult.forkError) {
+    checks.push({
+      id: 'acp-fork',
+      label: 'ACP session/fork native branch',
+      status: 'fail',
+      durationMs: forkDuration,
+      diagnostic: probeResult.forkError
+    })
+  } else {
+    const forkIssues: string[] = []
+    if (!isNonEmptyString(probeResult.forkSessionId)) {
+      forkIssues.push('session/fork did not return a sessionId')
+    } else if (
+      isNonEmptyString(probeResult.sessionId) &&
+      probeResult.forkSessionId === probeResult.sessionId
+    ) {
+      forkIssues.push('session/fork returned the same sessionId as the source session')
+    } else if (probeResult.forkClosed !== true) {
+      forkIssues.push(probeResult.forkCloseError ?? 'session/close (forked) did not complete')
+    }
+    const forkShapeError = validateConfigOptions(probeResult.forkConfigOptions)
+    if (forkShapeError) forkIssues.push(forkShapeError)
+    if (forkIssues.length > 0) {
+      checks.push({
+        id: 'acp-fork',
+        label: 'ACP session/fork native branch',
+        status: 'fail',
+        durationMs: forkDuration,
+        diagnostic: forkIssues.join('; ')
+      })
+    } else {
+      const count = (probeResult.forkConfigOptions as unknown[]).length
+      checks.push({
+        id: 'acp-fork',
+        label: 'ACP session/fork native branch',
+        status: 'pass',
+        durationMs: forkDuration,
+        detail: `${count} configOption(s), distinct session closed`
+      })
+    }
+  }
+
+  // 2d. ACP Workspace Scope (additionalDirectories) check (skip safely when capability is absent)
+  const additionalDirsDuration = probeResult?.sessionAdditionalDirsMs ?? 0
+  if (!probeResult) {
+    checks.push({
+      id: 'acp-additional-dirs',
+      label: 'ACP session/new additionalDirectories',
+      status: 'skip',
+      durationMs: 0,
+      diagnostic: 'Skipped because ACP probe failed'
+    })
+  } else if (!probeResult.canAdditionalDirectories) {
+    checks.push({
+      id: 'acp-additional-dirs',
+      label: 'ACP session/new additionalDirectories',
+      status: 'skip',
+      durationMs: additionalDirsDuration,
+      diagnostic: 'additionalDirectories capability not advertised by agy Core'
+    })
+  } else if (!probeResult.canCloseSession) {
+    checks.push({
+      id: 'acp-additional-dirs',
+      label: 'ACP session/new additionalDirectories',
+      status: 'skip',
+      durationMs: additionalDirsDuration,
+      diagnostic: 'Skipped because session/close capability is not advertised'
+    })
+  } else if (probeResult.additionalDirsError) {
+    checks.push({
+      id: 'acp-additional-dirs',
+      label: 'ACP session/new additionalDirectories',
+      status: 'fail',
+      durationMs: additionalDirsDuration,
+      diagnostic: probeResult.additionalDirsError
+    })
+  } else {
+    const dirIssues: string[] = []
+    if (!isNonEmptyString(probeResult.additionalDirsSessionId)) {
+      dirIssues.push('session/new with additionalDirectories did not return a sessionId')
+    } else if (probeResult.additionalDirsClosed !== true) {
+      dirIssues.push(
+        probeResult.additionalDirsCloseError ??
+          'session/close (additionalDirectories) did not complete'
+      )
+    }
+    const dirShapeError = validateConfigOptions(probeResult.additionalDirsConfigOptions)
+    if (dirShapeError) dirIssues.push(dirShapeError)
+    if (dirIssues.length > 0) {
+      checks.push({
+        id: 'acp-additional-dirs',
+        label: 'ACP session/new additionalDirectories',
+        status: 'fail',
+        durationMs: additionalDirsDuration,
+        diagnostic: dirIssues.join('; ')
+      })
+    } else {
+      const count = (probeResult.additionalDirsConfigOptions as unknown[]).length
+      checks.push({
+        id: 'acp-additional-dirs',
+        label: 'ACP session/new additionalDirectories',
+        status: 'pass',
+        durationMs: additionalDirsDuration,
+        detail: `${count} configOption(s), session closed`
       })
     }
   }
@@ -670,8 +989,54 @@ export async function runContractSelfCheck(
     })
   }
 
+  // 6. agy changelog retrieval (must succeed even when notes contain "Authentication required")
+  const c0 = now()
+  try {
+    const res = await runCliCommand(located, 'changelog')
+    if (!res.ok) {
+      checks.push({
+        id: 'changelog',
+        label: 'agy changelog retrieval',
+        status: 'fail',
+        durationMs: now() - c0,
+        diagnostic: `agy changelog failed (${sanitizeDiagnostic(res.reason)})${res.detail ? `: ${sanitizeDiagnostic(res.detail)}` : ''}`
+      })
+    } else if (typeof res.raw !== 'string' || res.raw.trim().length === 0) {
+      checks.push({
+        id: 'changelog',
+        label: 'agy changelog retrieval',
+        status: 'fail',
+        durationMs: now() - c0,
+        diagnostic: 'agy changelog returned empty output'
+      })
+    } else {
+      const lineCount = res.raw.trim().split(/\r?\n/).length
+      const sawAuthPhrase = res.raw.includes('Authentication required')
+      checks.push({
+        id: 'changelog',
+        label: 'agy changelog retrieval',
+        status: 'pass',
+        durationMs: now() - c0,
+        detail: sawAuthPhrase
+          ? `${lineCount} line(s), contains "Authentication required" (clean)`
+          : `${lineCount} line(s)`
+      })
+    }
+  } catch (e) {
+    checks.push({
+      id: 'changelog',
+      label: 'agy changelog retrieval',
+      status: 'fail',
+      durationMs: now() - c0,
+      diagnostic: sanitizeDiagnostic(errorMessage(e))
+    })
+  }
+
   const ok = checks.every(
-    (c) => c.status === 'pass' || (c.id === 'acp-usage' && c.status === 'skip')
+    (c) =>
+      c.status === 'pass' ||
+      ((c.id === 'acp-usage' || c.id === 'acp-fork' || c.id === 'acp-additional-dirs') &&
+        c.status === 'skip')
   )
   return {
     ok,
