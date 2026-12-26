@@ -107,6 +107,9 @@
 [data-typography='on'] .code-value {
   color: color-mix(in srgb, var(--ok) 60%, var(--text));
 }
+[data-typography='on'] .code-del {
+  color: color-mix(in srgb, var(--danger) 75%, var(--text));
+}
 [data-typography='on'] .code-comment {
   color: var(--muted);
 }
