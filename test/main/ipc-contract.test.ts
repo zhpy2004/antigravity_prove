@@ -8,6 +8,8 @@ test('whitelisted methods pass', () => {
     'resumeSession',
     'setAdditionalDirectories',
     'sessionSnapshot',
+    'closeSession',
+    'loadedIds',
     'listSessions',
     'send',
     'cancel',

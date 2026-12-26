@@ -32,6 +32,8 @@ export function fakeApi(): AgyApi & { [K in keyof AgyApi]: ReturnType<typeof vi.
     resumeSession: vi.fn(async (id: string) => ({ sessionId: id, configOptions: [] })),
     setAdditionalDirectories: vi.fn(async () => 'reloaded' as const),
     sessionSnapshot: vi.fn(async () => null),
+    closeSession: vi.fn(async () => {}),
+    loadedIds: vi.fn(async () => []),
     changeConversation: vi.fn(
       async (_id: string, labels: import('../../src/shared/types').ConversationLabels) => labels
     ),

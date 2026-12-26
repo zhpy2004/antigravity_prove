@@ -15,6 +15,8 @@ const api: AgyApi = {
   resumeSession: call('resumeSession'),
   setAdditionalDirectories: call('setAdditionalDirectories'),
   sessionSnapshot: call('sessionSnapshot'),
+  closeSession: call('closeSession'),
+  loadedIds: call('loadedIds'),
   changeConversation: call('changeConversation'),
   listSessions: call('listSessions'),
   send: call('send'),

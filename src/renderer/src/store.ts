@@ -16,13 +16,15 @@ import type {
   TranscriptItem
 } from '../../shared/types'
 
-export type SessionStatus = 'running' | 'loading' | 'attention'
+export type SessionStatus = 'running' | 'needs-attention' | 'unread-done' | 'exited' | 'loading'
 
 interface State {
   views: Record<string, SessionView>
   queues: Record<string, QueuedPrompt[]>
   sessionStatuses: Record<string, SessionStatus>
-  attention: Record<string, true>
+  unreadDone: Record<string, true>
+  errored: Record<string, true>
+  loadedIds: string[]
   runningIds: string
   liveCommands: SlashCommand[] | undefined
   activeId: string | null
@@ -41,11 +43,43 @@ type Action =
   | { type: 'snapshot'; id: string; items: TranscriptItem[] }
   | { type: 'fallbackLoad'; id: string }
   | { type: 'loadFailed'; id: string; message: string; worktreeGone?: boolean }
+  | { type: 'loaded'; ids: string[] }
+  | { type: 'close'; id: string }
   | { type: 'restarting'; value: boolean }
 
-function statusOf(v: SessionView | undefined, hasAttention = false): SessionStatus | undefined {
-  if (!v) return hasAttention ? 'attention' : undefined
-  return v.running ? 'running' : v.loading ? 'loading' : hasAttention ? 'attention' : undefined
+export function needsAttention(v: SessionView): boolean {
+  return (
+    v.items?.some(
+      (it) =>
+        (it.type === 'permission' && it.resolution === undefined) ||
+        (it.type === 'ask' && it.answers === undefined && !it.deferred)
+    ) ?? false
+  )
+}
+
+export function sessionStatusOf(
+  v: SessionView | undefined,
+  flags?: { unreadDone?: boolean; errored?: boolean }
+): SessionStatus | undefined {
+  if (!v) return undefined
+  if (needsAttention(v)) return 'needs-attention'
+  if (v.exited || (!v.running && flags?.errored)) return 'exited'
+  if (v.running) return 'running'
+  if (v.loading) return 'loading'
+  if (flags?.unreadDone) return 'unread-done'
+  return undefined
+}
+
+function withoutKey<T>(map: Record<string, T>, id: string): Record<string, T> {
+  if (!Object.hasOwn(map, id)) return map
+  const next = { ...map }
+  delete next[id]
+  return next
+}
+
+function withFlag(map: Record<string, true>, id: string, on: boolean): Record<string, true> {
+  if (on) return map[id] ? map : { ...map, [id]: true }
+  return withoutKey(map, id)
 }
 
 function withViewMeta(
@@ -54,12 +88,18 @@ function withViewMeta(
   id: string,
   prev: SessionView | undefined,
   next: SessionView,
-  attention: Record<string, true> = s.attention
-): Pick<State, 'views' | 'sessionStatuses' | 'attention' | 'runningIds' | 'liveCommands'> {
+  unreadDone = s.unreadDone,
+  errored = s.errored
+): Pick<
+  State,
+  'views' | 'sessionStatuses' | 'unreadDone' | 'errored' | 'runningIds' | 'liveCommands'
+> {
   let sessionStatuses = s.sessionStatuses
-  const prevStatus = statusOf(prev, !!s.attention[id])
-  const nextStatus = statusOf(next, !!attention[id])
-  if (prevStatus !== nextStatus) {
+  const nextStatus = sessionStatusOf(next, {
+    unreadDone: unreadDone[id],
+    errored: errored[id]
+  })
+  if (s.sessionStatuses[id] !== nextStatus) {
     sessionStatuses = { ...s.sessionStatuses }
     if (nextStatus) sessionStatuses[id] = nextStatus
     else delete sessionStatuses[id]
@@ -76,7 +116,7 @@ function withViewMeta(
   if (next.commands.length && next.commands !== prev?.commands) {
     liveCommands = next.commands
   }
-  return { views, sessionStatuses, attention, runningIds, liveCommands }
+  return { views, sessionStatuses, unreadDone, errored, runningIds, liveCommands }
 }
 
 function applyOneEvent(s: State, e: ManagerEvent, now?: number): State {
@@ -85,21 +125,31 @@ function applyOneEvent(s: State, e: ManagerEvent, now?: number): State {
   const view = prev ?? emptyView(e.sessionId)
   const next =
     e.type === 'update' ? applyUpdate(view, e.update, now, e.wakeup) : applyHostEvent(view, e.event)
-  let attention = s.attention
+  let unreadDone = s.unreadDone
+  let errored = s.errored
   if (e.type === 'host') {
-    if (
-      e.sessionId !== s.activeId &&
-      (e.event.kind === 'wakeup' || (e.event.kind === 'permission' && e.event.wakeup))
-    ) {
-      if (!attention[e.sessionId]) attention = { ...attention, [e.sessionId]: true }
-    } else if (e.event.kind === 'turn_start' && attention[e.sessionId]) {
-      attention = { ...attention }
-      delete attention[e.sessionId]
+    if (e.event.kind === 'turn_start') {
+      unreadDone = withFlag(unreadDone, e.sessionId, false)
+      errored = withFlag(errored, e.sessionId, false)
+    } else if (e.event.kind === 'turn_error') {
+      unreadDone = withFlag(unreadDone, e.sessionId, false)
+      errored = withFlag(errored, e.sessionId, true)
+    } else if (e.event.kind === 'agent_exit') {
+      unreadDone = withFlag(unreadDone, e.sessionId, false)
+    } else if (e.event.kind === 'turn_end') {
+      errored = withFlag(errored, e.sessionId, false)
+      if (e.event.result.stopReason !== 'cancelled' && e.sessionId !== s.activeId && !next.exited) {
+        unreadDone = withFlag(unreadDone, e.sessionId, true)
+      }
+    } else if (e.event.kind === 'wakeup') {
+      if (e.sessionId !== s.activeId && !next.exited) {
+        unreadDone = withFlag(unreadDone, e.sessionId, true)
+      }
     }
   }
-  if (next === view && attention === s.attention) return s
+  if (next === view && unreadDone === s.unreadDone && errored === s.errored) return s
   const views = next === view ? s.views : { ...s.views, [e.sessionId]: next }
-  return { ...s, ...withViewMeta(s, views, e.sessionId, prev, next, attention) }
+  return { ...s, ...withViewMeta(s, views, e.sessionId, prev, next, unreadDone, errored) }
 }
 
 function reducer(s: State, a: Action): State {
@@ -132,16 +182,27 @@ function reducer(s: State, a: Action): State {
       }
       const open = s.open.includes(init.sessionId) ? s.open : [...s.open, init.sessionId]
       const activeId = keepActive && s.activeId ? s.activeId : init.sessionId
+      const unreadDone =
+        activeId === init.sessionId ? withFlag(s.unreadDone, init.sessionId, false) : s.unreadDone
+      const errored = withFlag(s.errored, init.sessionId, false)
       const views = { ...s.views, [init.sessionId]: view }
-      return { ...s, ...withViewMeta(s, views, init.sessionId, prev, view), open, activeId }
+      return {
+        ...s,
+        ...withViewMeta(s, views, init.sessionId, prev, view, unreadDone, errored),
+        open,
+        activeId
+      }
     }
     case 'active': {
       const target = s.views[a.id]
       if (!target) return s
-      if (!s.attention[a.id]) return { ...s, activeId: a.id }
-      const attention = { ...s.attention }
-      delete attention[a.id]
-      return { ...s, ...withViewMeta(s, s.views, a.id, target, target, attention), activeId: a.id }
+      const unreadDone = withFlag(s.unreadDone, a.id, false)
+      if (unreadDone === s.unreadDone && s.activeId === a.id) return s
+      return {
+        ...s,
+        ...withViewMeta(s, s.views, a.id, target, target, unreadDone, s.errored),
+        activeId: a.id
+      }
     }
     case 'deactivate':
       return { ...s, activeId: null }
@@ -153,11 +214,46 @@ function reducer(s: State, a: Action): State {
         tierName: prev.tierName,
         configOptions: prev.configOptions
       })
+      const errored = withFlag(s.errored, a.id, false)
       const views = { ...s.views, [a.id]: fresh }
-      return { ...s, ...withViewMeta(s, views, a.id, prev, fresh) }
+      return {
+        ...s,
+        ...withViewMeta(s, views, a.id, prev, fresh, s.unreadDone, errored)
+      }
     }
     case 'restarting':
       return { ...s, restarting: a.value }
+    case 'loaded':
+      if (s.loadedIds.length === a.ids.length && s.loadedIds.every((id, i) => id === a.ids[i]))
+        return s
+      return { ...s, loadedIds: a.ids }
+    case 'close': {
+      const views = withoutKey(s.views, a.id)
+      const queues = withoutKey(s.queues, a.id)
+      const sessionStatuses = withoutKey(s.sessionStatuses, a.id)
+      const unreadDone = withoutKey(s.unreadDone, a.id)
+      const errored = withoutKey(s.errored, a.id)
+      const open = s.open.filter((id) => id !== a.id)
+      const loadedIds = s.loadedIds.filter((id) => id !== a.id)
+      const activeId = s.activeId === a.id ? null : s.activeId
+      const runningIds = Object.values(views)
+        .filter((v) => v.running)
+        .map((v) => v.sessionId)
+        .sort()
+        .join(',')
+      return {
+        ...s,
+        views,
+        queues,
+        sessionStatuses,
+        unreadDone,
+        errored,
+        open,
+        loadedIds,
+        activeId,
+        runningIds
+      }
+    }
     case 'loading': {
       // Show the session right away; agy's history replay fills it in.
       const prev = s.views[a.id]
@@ -165,8 +261,14 @@ function reducer(s: State, a: Action): State {
         ? { ...prev, loading: true }
         : emptyView(a.id, { cwd: a.cwd, title: a.title, loading: true, source: a.source })
       const open = s.open.includes(a.id) ? s.open : [...s.open, a.id]
+      const unreadDone = withFlag(s.unreadDone, a.id, false)
       const views = { ...s.views, [a.id]: view }
-      return { ...s, ...withViewMeta(s, views, a.id, prev, view), open, activeId: a.id }
+      return {
+        ...s,
+        ...withViewMeta(s, views, a.id, prev, view, unreadDone, s.errored),
+        open,
+        activeId: a.id
+      }
     }
     case 'snapshot': {
       const prev = s.views[a.id]
@@ -208,8 +310,12 @@ function reducer(s: State, a: Action): State {
         { ...prev, loading: false, connecting: false },
         { kind: 'turn_error', message: a.message }
       )
+      const errored = withFlag(s.errored, a.id, true)
       const views = { ...s.views, [a.id]: failed }
-      return { ...s, ...withViewMeta(s, views, a.id, prev, failed) }
+      return {
+        ...s,
+        ...withViewMeta(s, views, a.id, prev, failed, s.unreadDone, errored)
+      }
     }
   }
 }
@@ -221,6 +327,7 @@ export function useSessions(
   views: Record<string, SessionView>
   queues: Record<string, QueuedPrompt[]>
   sessionStatuses: Record<string, SessionStatus>
+  loadedIds: string[]
   runningIds: string
   liveCommands: SlashCommand[] | undefined
   activeId: string | null
@@ -229,6 +336,7 @@ export function useSessions(
   setActive(id: string): void
   clearActive(): void
   openSession(init: SessionInit, cwd?: string): void
+  closeSession(id: string): Promise<void>
   restart(): Promise<void>
   selectSession(s: SessionSummary): void
 } {
@@ -236,7 +344,9 @@ export function useSessions(
     views: {},
     queues: {},
     sessionStatuses: {},
-    attention: {},
+    unreadDone: {},
+    errored: {},
+    loadedIds: [],
     runningIds: '',
     liveCommands: undefined,
     activeId: null,
@@ -254,6 +364,7 @@ export function useSessions(
   const rafRef = useRef<number | null>(null)
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const disposedRef = useRef(false)
+  const loadedBroadcastSeen = useRef(false)
 
   const cancelFrame = useCallback((): void => {
     if (rafRef.current !== null) {
@@ -305,12 +416,31 @@ export function useSessions(
     }
   }, [api, flushPending, scheduleFlush, cancelFrame])
 
+  useEffect(() => {
+    let live = true
+    api.loadedIds().then(
+      (ids) => {
+        if (!live || loadedBroadcastSeen.current) return
+        dispatch({ type: 'loaded', ids })
+      },
+      () => {
+        /* agent may still be starting; broadcast updates loadedIds once ready */
+      }
+    )
+    return () => {
+      live = false
+    }
+  }, [api])
+
   useEffect(
     () =>
       api.onHost((e) => {
         if (e.type === 'work-open') {
           flushPending()
           dispatch({ type: 'open', cwd: e.cwd, init: e.init, keepActive: true })
+        } else if (e.type === 'loaded') {
+          loadedBroadcastSeen.current = true
+          dispatch({ type: 'loaded', ids: e.ids })
         }
       }),
     [api, flushPending]
@@ -332,6 +462,14 @@ export function useSessions(
       dispatch({ type: 'open', init, cwd })
     },
     [flushPending]
+  )
+  const closeSession = useCallback(
+    async (id: string): Promise<void> => {
+      await api.closeSession(id)
+      flushPending()
+      dispatch({ type: 'close', id })
+    },
+    [api, flushPending]
   )
   /** Restart agy once, then re-load every open session (the new agent process knows none of them). */
   const restart = useCallback((): Promise<void> => {
@@ -446,5 +584,5 @@ export function useSessions(
     },
     [api, flushPending, runLoad]
   )
-  return { ...state, setActive, clearActive, openSession, restart, selectSession }
+  return { ...state, setActive, clearActive, openSession, closeSession, restart, selectSession }
 }
