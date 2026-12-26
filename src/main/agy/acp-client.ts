@@ -1,6 +1,7 @@
 import { EventEmitter } from 'node:events'
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
 import { JsonRpcPeer } from './jsonrpc'
+import { normalizeAdditionalDirectories } from '../workspace-scope-store'
 import type {
   AcpSessionUpdate,
   AgentInfo,
@@ -25,6 +26,8 @@ export class AcpClient extends EventEmitter {
   private loadSupported = false
   private closeSupported = false
   private resumeSupported = false
+  private additionalDirectoriesSupported = false
+  private forkSupported = false
   get canCloseSession(): boolean {
     return this.closeSupported
   }
@@ -33,6 +36,12 @@ export class AcpClient extends EventEmitter {
   }
   get canResumeSession(): boolean {
     return this.resumeSupported
+  }
+  get canAdditionalDirectories(): boolean {
+    return this.additionalDirectoriesSupported
+  }
+  get canForkSession(): boolean {
+    return this.forkSupported
   }
 
   private permissionHandler: PermissionHandler | null = null
@@ -96,9 +105,10 @@ export class AcpClient extends EventEmitter {
     })
     const info = toAgentInfo(r)
     this.loadSupported = info.canLoadSession === true
-    const close = r?.agentCapabilities?.sessionCapabilities?.close
-    this.closeSupported = !!close && typeof close === 'object' && !Array.isArray(close)
+    this.closeSupported = isCapObject(r?.agentCapabilities?.sessionCapabilities?.close)
     this.resumeSupported = info.canResumeSession === true
+    this.additionalDirectoriesSupported = info.canAdditionalDirectories === true
+    this.forkSupported = info.canForkSession === true
     return info
   }
 
@@ -115,14 +125,25 @@ export class AcpClient extends EventEmitter {
     await this.peer.request('authenticate', { methodId })
   }
 
+  private additionalDirsParam(
+    cwd: string,
+    additionalDirectories?: readonly string[]
+  ): { additionalDirectories?: string[] } {
+    if (!this.canAdditionalDirectories) return {}
+    const dirs = normalizeAdditionalDirectories(cwd, additionalDirectories)
+    return dirs.length > 0 ? { additionalDirectories: dirs } : {}
+  }
+
   async newSession(
     cwd: string,
     mcpServers: McpServerSpec[],
-    systemPromptAppend: string
+    systemPromptAppend: string,
+    additionalDirectories?: readonly string[]
   ): Promise<SessionInit> {
     const r = await this.peer.request<WireInit>('session/new', {
       cwd,
       mcpServers,
+      ...this.additionalDirsParam(cwd, additionalDirectories),
       _meta: metaFor(systemPromptAppend)
     })
     return toInit(r)
@@ -132,13 +153,15 @@ export class AcpClient extends EventEmitter {
     sessionId: string,
     cwd: string,
     mcpServers: McpServerSpec[],
-    systemPromptAppend: string
+    systemPromptAppend: string,
+    additionalDirectories?: readonly string[]
   ): Promise<SessionInit> {
     if (!this.canLoadSession) throw new Error('MCP_NO_LOAD')
     const r = await this.peer.request<WireInit>('session/load', {
       sessionId,
       cwd,
       mcpServers,
+      ...this.additionalDirsParam(cwd, additionalDirectories),
       _meta: metaFor(systemPromptAppend)
     })
     return toInit({ ...r, sessionId: r?.sessionId ?? sessionId })
@@ -148,16 +171,36 @@ export class AcpClient extends EventEmitter {
     sessionId: string,
     cwd: string,
     mcpServers: McpServerSpec[],
-    systemPromptAppend: string
+    systemPromptAppend: string,
+    additionalDirectories?: readonly string[]
   ): Promise<SessionInit> {
     if (!this.canResumeSession) throw new Error('SESSION_NO_RESUME')
     const r = await this.peer.request<WireInit>('session/resume', {
       sessionId,
       cwd,
       mcpServers,
+      ...this.additionalDirsParam(cwd, additionalDirectories),
       _meta: metaFor(systemPromptAppend)
     })
     return toInit({ ...r, sessionId: r?.sessionId ?? sessionId })
+  }
+
+  async forkSession(
+    sessionId: string,
+    cwd: string,
+    mcpServers: McpServerSpec[],
+    systemPromptAppend: string,
+    additionalDirectories?: readonly string[]
+  ): Promise<SessionInit> {
+    if (!this.canForkSession) throw new Error('SESSION_NO_FORK')
+    const r = await this.peer.request<WireInit>('session/fork', {
+      sessionId,
+      cwd,
+      mcpServers,
+      ...this.additionalDirsParam(cwd, additionalDirectories),
+      _meta: metaFor(systemPromptAppend)
+    })
+    return toInit(r)
   }
 
   async listSessions(): Promise<SessionSummary[]> {
@@ -245,10 +288,19 @@ function toInit(r: WireInit): SessionInit {
   }
 }
 
+function isCapObject(v: unknown): boolean {
+  return !!v && typeof v === 'object' && !Array.isArray(v)
+}
+
 interface WireInitialize {
   agentCapabilities?: {
     loadSession?: unknown
-    sessionCapabilities?: { close?: unknown; resume?: unknown }
+    sessionCapabilities?: {
+      close?: unknown
+      resume?: unknown
+      additionalDirectories?: unknown
+      fork?: unknown
+    }
     promptCapabilities?: { image?: unknown; embeddedContext?: unknown }
     auth?: { logout?: unknown }
   }
@@ -259,7 +311,7 @@ interface WireInitialize {
 /** Missing fields get safe defaults: no images, no logout, no login methods. */
 function toAgentInfo(r: WireInitialize | null): AgentInfo {
   const caps = r?.agentCapabilities
-  const resume = caps?.sessionCapabilities?.resume
+  const sessionCaps = caps?.sessionCapabilities
   const methods = Array.isArray(r?.authMethods) ? r.authMethods : []
   return {
     ...(typeof r?.agentInfo?.name === 'string' ? { name: r.agentInfo.name } : {}),
@@ -279,7 +331,9 @@ function toAgentInfo(r: WireInitialize | null): AgentInfo {
       embeddedContext: caps?.promptCapabilities?.embeddedContext === true
     },
     canLoadSession: caps?.loadSession === true,
-    canResumeSession: !!resume && typeof resume === 'object' && !Array.isArray(resume),
+    canResumeSession: isCapObject(sessionCaps?.resume),
+    canAdditionalDirectories: isCapObject(sessionCaps?.additionalDirectories),
+    canForkSession: isCapObject(sessionCaps?.fork),
     canLogout: !!caps?.auth?.logout
   }
 }

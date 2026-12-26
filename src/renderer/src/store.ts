@@ -107,6 +107,11 @@ function reducer(s: State, a: Action): State {
         configOptions: init.configOptions.length ? init.configOptions : base.configOptions,
         tierName: init.tierName ?? base.tierName,
         cwd: cwd ?? base.cwd,
+        additionalDirectories: init.additionalDirectories
+          ? init.additionalDirectories.length
+            ? [...init.additionalDirectories]
+            : undefined
+          : base.additionalDirectories,
         exited: false,
         loading: false,
         connecting: false

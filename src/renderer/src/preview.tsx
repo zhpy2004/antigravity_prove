@@ -188,6 +188,9 @@ const api: AgyApi = {
   async changeConversation(_id, labels) {
     return labels
   },
+  async setAdditionalDirectories() {
+    return 'reloaded'
+  },
   async listSessions() {
     return [
       {

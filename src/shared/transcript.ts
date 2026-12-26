@@ -209,6 +209,13 @@ export function applyHostEvent(v: SessionView, e: HostEvent): SessionView {
       }
       return { ...v, title: e.title, fork: e.fork, forkShortened: e.shortened, items }
     }
+    case 'workspace_scope':
+      return {
+        ...v,
+        additionalDirectories: e.additionalDirectories.length
+          ? [...e.additionalDirectories]
+          : undefined
+      }
     case 'turn_start':
       return {
         ...v,
@@ -323,9 +330,16 @@ export function applyHostEvent(v: SessionView, e: HostEvent): SessionView {
           }
         }
         // agy replays the whole history on session/load: start from an empty transcript.
-        const { cwd, title, tierName, configOptions, source } = v
+        const { cwd, additionalDirectories, title, tierName, configOptions, source } = v
         return {
-          ...emptyView(v.sessionId, { cwd, title, tierName, configOptions, source }),
+          ...emptyView(v.sessionId, {
+            cwd,
+            additionalDirectories,
+            title,
+            tierName,
+            configOptions,
+            source
+          }),
           loading: true,
           applying: true,
           beforeReload: v.beforeReload ?? v

@@ -61,9 +61,11 @@ function noticeText(text: string, t: Translate, resetAt?: number): string {
 }
 
 const UserMessage = memo(function UserMessage({
+  itemId,
   text,
   attachments
 }: {
+  itemId?: string
   text: string
   attachments?: Attachment[]
 }): React.JSX.Element {
@@ -149,7 +151,7 @@ const UserMessage = memo(function UserMessage({
         {parsed.body}
         {attachments && <AttachmentChips items={attachments} />}
       </div>
-      <UserMessageActions text={parsed.body.trim()} />
+      <UserMessageActions itemId={itemId} text={parsed.body.trim()} />
     </div>
   )
 })
@@ -229,7 +231,7 @@ const Item = memo(function Item({
   const { t } = useI18n()
   switch (item.type) {
     case 'user':
-      return <UserMessage text={item.text} attachments={item.attachments} />
+      return <UserMessage itemId={item.id} text={item.text} attachments={item.attachments} />
     case 'agent':
       return (
         <div className={finalDiffs ? 'msg agent turn-answer' : 'msg agent'}>

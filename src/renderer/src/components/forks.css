@@ -92,3 +92,46 @@
   font-size: 12px;
   text-align: center;
 }
+
+.fork-mode-note {
+  margin: 0 0 12px;
+  padding: 7px 10px;
+  border-radius: 7px;
+  border: 1px solid var(--border);
+  background: var(--surface-2, var(--hover));
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.fork-worktree-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+  font-size: 12.5px;
+  font-weight: 400;
+  color: var(--text);
+}
+
+.fork-worktree-check input[type='checkbox'] {
+  margin: 0;
+}
+
+.fork-resend-banner {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 6px;
+  padding: 5px 8px;
+  border-radius: 7px;
+  border: 1px solid var(--border);
+  background: var(--surface-2, var(--hover));
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.fork-resend-banner > span {
+  flex: 1;
+  min-width: 0;
+}

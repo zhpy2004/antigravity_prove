@@ -1,6 +1,6 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { ForkContext } from './fork-context'
 import type { AccountQuotaRefreshState, AgyApi } from '../../../shared/ipc-contract'
-import { folderName } from '../../../shared/paths'
 import type { QueuedPrompt, SessionView } from '../../../shared/types'
 import { Icon } from './Icon'
 import { PillMenu } from './PillMenu'
@@ -46,6 +46,8 @@ import {
 } from '../replies-store'
 import { withReplies } from '../../../shared/reply-blocks'
 import { ReplyBox, type Anchor } from './ReplyBox'
+import { WorkspaceScopeMenu } from './WorkspaceScopeMenu'
+import { appendUniqueDir } from './workspace-scope'
 
 type OpenMenu =
   null | { which: 'mode' } | { which: 'model'; focus: 'model' | 'thought' } | { which: 'more' }
@@ -98,6 +100,8 @@ export function Composer({
   // Unsent text is kept per session, so switching sessions (or restarting) doesn't lose it.
   const [text, setText] = useState(() => readDraft(sessionId))
   const { t, optionName, lang } = useI18n()
+  const fork = useContext(ForkContext)
+  const pendingResend = fork?.pendingResend?.sessionId === sessionId ? fork.pendingResend : null
   const commands = useDesktopCommands(api, sessionId, text, view.commands, lang === 'zh')
   const slash = useSlash(text, commands)
   const att = useAttachments(api, imagesAllowed, sessionId)
@@ -140,6 +144,16 @@ export function Composer({
     window.addEventListener('agy:attach-path', onAttach)
     return () => window.removeEventListener('agy:attach-path', onAttach)
   }, [sessionId, cwd, addAttachment])
+  useEffect(() => {
+    const onPrefill = (e: Event): void => {
+      const d = (e as CustomEvent<{ sessionId: string; text: string }>).detail
+      if (!d || d.sessionId !== sessionId) return
+      setText(d.text)
+      inputRef.current?.focus()
+    }
+    window.addEventListener('agy:prefill-composer', onPrefill)
+    return () => window.removeEventListener('agy:prefill-composer', onPrefill)
+  }, [sessionId])
   const [error, setError] = useState<string | null>(null)
   const [menu, setMenu] = useState<OpenMenu>(null)
   const inputRef = useRef<HTMLTextAreaElement>(null)
@@ -309,7 +323,13 @@ export function Composer({
     setText('')
     att.clear()
     setError(null)
-    ;(files.length ? api.send(sessionId, out, files) : api.send(sessionId, out)).then(
+    const action =
+      pendingResend && fork
+        ? fork.executeEditForkResend(out, files)
+        : files.length
+          ? api.send(sessionId, out, files)
+          : api.send(sessionId, out)
+    action.then(
       () => {
         track(ids, false)
         removeComments(sessionId, ids)
@@ -354,6 +374,7 @@ export function Composer({
   }
 
   const sendable = pending.comments.filter((c) => !inflight.has(c.id)).length
+  const editingReply = editing ? replies.find((x) => x.id === editing.id) : undefined
   const empty =
     !text.trim() &&
     att.items.length === 0 &&
@@ -455,24 +476,19 @@ export function Composer({
           ))}
         </ul>
       )}
-      {editing &&
-        (() => {
-          const r = replies.find((x) => x.id === editing.id)
-          if (!r) return null
-          return (
-            <ReplyBox
-              quote={r.quote}
-              initial={r.text}
-              anchor={editing.anchor}
-              onClose={() => setEditing(null)}
-              onSubmit={(next) => {
-                updateReply(sessionId, r.id, next)
-                setEditing(null)
-                inputRef.current?.focus()
-              }}
-            />
-          )
-        })()}
+      {editing && editingReply && (
+        <ReplyBox
+          quote={editingReply.quote}
+          initial={editingReply.text}
+          anchor={editing.anchor}
+          onClose={() => setEditing(null)}
+          onSubmit={(next) => {
+            updateReply(sessionId, editingReply.id, next)
+            setEditing(null)
+            inputRef.current?.focus()
+          }}
+        />
+      )}
       {refs.length > 0 && (
         <ul className="attachments references" aria-label={t('references')}>
           {refs.map((r, i) => (
@@ -500,6 +516,24 @@ export function Composer({
       )}
       {mention.open && (
         <MentionMenu items={mention.items} index={mention.index} onPick={pickMention} />
+      )}
+      {pendingResend && fork && (
+        <div className="fork-resend-banner" role="status">
+          <Icon name="branch" size={13} />
+          <span>
+            {pendingResend.baseTurn >= 1
+              ? t('editForkResendBanner', { turn: pendingResend.baseTurn })
+              : t('editForkResendFirstBanner')}
+          </span>
+          <button
+            type="button"
+            className="icon-button"
+            aria-label={t('cancel')}
+            onClick={() => fork.cancelEditForkResend()}
+          >
+            <Icon name="x" size={12} />
+          </button>
+        </div>
       )}
       <textarea
         ref={inputRef}
@@ -578,10 +612,38 @@ export function Composer({
         </div>
       )}
       <div className="composer-bar" data-testid="composer-controls">
-        <span className="pill static" data-control="folder" title={view.cwd}>
-          <Icon name="folder" size={14} />
-          <span className="label">{view.cwd ? folderName(view.cwd) : ''}</span>
-        </span>
+        {view.cwd ? (
+          <WorkspaceScopeMenu
+            primary={view.cwd}
+            extraDirs={view.additionalDirectories ?? []}
+            disabled={worktreeCleaned || connecting || view.applying}
+            onAdd={async () => {
+              const picked = await api.pickFolder()
+              if (!picked || !view.cwd) return
+              const next = appendUniqueDir(view.cwd, view.additionalDirectories ?? [], picked)
+              if (!next) return
+              try {
+                const res = await api.setAdditionalDirectories(sessionId, next)
+                if (res === 'deferred') toast({ text: t('workspaceScopeDeferred') })
+              } catch {
+                setError(t('workspaceScopeUpdateFailed'))
+              }
+            }}
+            onRemove={async (dir) => {
+              const next = (view.additionalDirectories ?? []).filter((d) => d !== dir)
+              try {
+                const res = await api.setAdditionalDirectories(sessionId, next)
+                if (res === 'deferred') toast({ text: t('workspaceScopeDeferred') })
+              } catch {
+                setError(t('workspaceScopeUpdateFailed'))
+              }
+            }}
+          />
+        ) : (
+          <span className="pill static" data-control="folder">
+            <Icon name="folder" size={14} />
+          </span>
+        )}
         <PillMenu
           control="mode"
           label={t('permissionMode')}

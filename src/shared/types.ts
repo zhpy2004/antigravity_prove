@@ -121,8 +121,9 @@ export interface SessionInit {
   /** = tier.name (kept for the composer badge). */
   tierName?: string
   tier?: Tier
+  additionalDirectories?: string[]
 }
-/** A branch inherits conversation text, never authorizations or live tool state. */
+/** A branch inherits conversation text (excerpt) or full server history (native). */
 export interface ForkTurn {
   user: string
   assistant: string
@@ -132,10 +133,12 @@ export interface ForkTurn {
 export interface ForkOrigin {
   parent: string
   turn: number
+  mode?: 'native' | 'excerpt'
 }
 export interface ForkResult {
   init: SessionInit
   cwd: string
+  mode?: 'native' | 'excerpt'
 }
 /** What agy says about itself in `initialize`. */
 export interface AgentInfo {
@@ -145,6 +148,8 @@ export interface AgentInfo {
   promptCapabilities: { image: boolean; embeddedContext: boolean }
   canLoadSession?: boolean
   canResumeSession?: boolean
+  canAdditionalDirectories?: boolean
+  canForkSession?: boolean
   canLogout: boolean
 }
 export interface ConversationLabels {
@@ -206,6 +211,7 @@ export type HostEvent =
       turns: ForkTurn[]
       shortened?: boolean
     }
+  | { kind: 'workspace_scope'; additionalDirectories: string[] }
   | { kind: 'turn_start'; text: string; attachments?: Attachment[] }
   /** An informational line in the transcript (e.g. a missing attachment); the turn goes on. */
   | { kind: 'notice'; text: string }
@@ -293,6 +299,7 @@ export interface SessionView {
   forkShortened?: boolean
   title?: string
   cwd?: string
+  additionalDirectories?: string[]
   tierName?: string
   items: TranscriptItem[]
   plan: PlanStep[]

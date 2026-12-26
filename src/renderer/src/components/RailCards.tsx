@@ -6,7 +6,9 @@ import type { SessionSummary, SessionView, ToolKind } from '../../../shared/type
 import type { AgyApi } from '../../../shared/ipc-contract'
 import { Icon } from './Icon'
 import { useI18n, type MessageKey } from '../i18n'
+import { useToast } from '../plugins/PluginProvider'
 import { usePathMenu } from './use-path-menu'
+import { appendUniqueDir } from './workspace-scope'
 
 /** Collapsible card in the session rail (same look as the Context card). */
 export function RailCard({
@@ -76,12 +78,14 @@ function CopyButton({ text, label }: { text: string; label: string }): React.JSX
 /** Where the session runs and what it runs with; values are agy's own (configOptions). */
 export function SessionCard({
   view,
+  api,
   summary = null,
   row,
   open,
   onToggle
 }: {
   view: SessionView
+  api?: AgyApi
   summary?: ChangesSummary | null
   /** The session's sidebar row: carries the worktree annotation (state and source branch). */
   row?: SessionSummary
@@ -89,6 +93,17 @@ export function SessionCard({
   onToggle?: () => void
 }): React.JSX.Element {
   const { t, optionName } = useI18n()
+  const toast = useToast()
+  const extraDirs = view.additionalDirectories ?? []
+  const updateScope = (next: string[]): void => {
+    if (!api) return
+    void api.setAdditionalDirectories(view.sessionId, next).then(
+      (res) => {
+        if (res === 'deferred') toast({ text: t('workspaceScopeDeferred') })
+      },
+      () => toast({ text: t('workspaceScopeUpdateFailed') })
+    )
+  }
   const nameOf = (id: string): string | undefined => {
     const o = view.configOptions.find((x) => x.id === id)
     if (!o) return undefined
@@ -110,6 +125,49 @@ export function SessionCard({
                 <bdi>{view.cwd}</bdi>
               </span>
               <CopyButton text={view.cwd} label={t('copyFolder')} />
+            </dd>
+          </>
+        )}
+        {extraDirs.length > 0 && (
+          <>
+            <dt>{t('additionalDirs')}</dt>
+            <dd>
+              <span className="rail-scope-inline">
+                {extraDirs.map((dir) => {
+                  const name = folderName(dir)
+                  return (
+                    <span key={dir} className="rail-scope-chip" title={dir}>
+                      <span>{name}</span>
+                      {api && (
+                        <button
+                          type="button"
+                          aria-label={t('removeAdditionalDir', { name })}
+                          onClick={() => updateScope(extraDirs.filter((d) => d !== dir))}
+                        >
+                          ×
+                        </button>
+                      )}
+                    </span>
+                  )
+                })}
+                {api && (
+                  <button
+                    type="button"
+                    className="rail-scope-plus"
+                    aria-label={t('addAdditionalDir')}
+                    title={t('addAdditionalDir')}
+                    onClick={() => {
+                      void api.pickFolder().then((picked) => {
+                        if (!picked || !view.cwd) return
+                        const next = appendUniqueDir(view.cwd, extraDirs, picked)
+                        if (next) updateScope(next)
+                      })
+                    }}
+                  >
+                    +
+                  </button>
+                )}
+              </span>
             </dd>
           </>
         )}

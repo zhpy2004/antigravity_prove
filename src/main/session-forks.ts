@@ -62,6 +62,7 @@ export class SessionForks {
     const path = join(this.dir, file)
     if (statSync(path).size > MAX_BYTES) throw Error('FORK_SIZE')
     const row: ForkRecord = JSON.parse(readFileSync(path, 'utf8'))
+    const isNative = row?.fork?.mode === 'native'
     if (
       !row ||
       typeof row.sessionId !== 'string' ||
@@ -70,9 +71,11 @@ export class SessionForks {
       typeof row.updatedAt !== 'string' ||
       typeof row.fork?.parent !== 'string' ||
       row.fork.parent === row.sessionId ||
+      (row.fork.mode !== undefined && row.fork.mode !== 'native' && row.fork.mode !== 'excerpt') ||
       !Array.isArray(row.turns) ||
-      !row.turns.length ||
-      row.turns.length !== row.fork.turn ||
+      (isNative
+        ? !Number.isSafeInteger(row.fork.turn) || row.fork.turn < 0
+        : !row.turns.length || row.turns.length !== row.fork.turn) ||
       !row.turns.every(
         (t) =>
           t &&
@@ -172,15 +175,35 @@ export class ForkHistory {
   readonly shortened: boolean
   private incoming = ''
   private last: 'agent' | 'user' | undefined
-  constructor(seed: ForkTurn[] = []) {
+  constructor(seed: ForkTurn[] = [], seedPrefix = true) {
     this.turns = seed.slice()
-    this.inherited = seed.length
-    const context = seed.length ? reference(seed) : undefined
+    this.inherited = seedPrefix ? seed.length : 0
+    const context = seedPrefix && seed.length ? reference(seed) : undefined
     this.prefix = context?.prefix ?? ''
     this.shortened = !!context?.shortened
   }
   get isBranch(): boolean {
     return this.inherited > 0
+  }
+  /** True when `turn` is the final exchange and it finished cleanly with no later turns. */
+  isTipTurn(turn: number): boolean {
+    if (!Number.isSafeInteger(turn) || turn < 1 || turn !== this.turns.length) return false
+    const end = this.turns[turn - 1]
+    return !!end?.assistant.trim() && !end.interrupted
+  }
+  latestCompletedTurn(): number {
+    for (let i = this.turns.length; i >= 1; i--) {
+      const t = this.turns[i - 1]
+      if (t?.assistant.trim() && !t.interrupted) return i
+    }
+    throw Error('FORK_TURN')
+  }
+  completedSnapshot(): ForkTurn[] {
+    const out: ForkTurn[] = []
+    for (const t of this.turns) {
+      if (t.assistant.trim() && !t.interrupted) out.push({ ...t })
+    }
+    return out
   }
   snapshot(turn: number): ForkTurn[] {
     const end = this.turns[turn - 1]
