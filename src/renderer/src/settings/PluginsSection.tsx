@@ -1,9 +1,8 @@
+import { SAFE_PLUGIN_NAME } from '../../../shared/agy-cli-data'
 import type { PluginInfo } from '../../../shared/plugin-api'
 import type { AgyApi } from '../../../shared/ipc-contract'
 import { useI18n } from '../i18n'
 import { SlotBoundary, usePlugins, useRegisteredPlugins, useToast } from '../plugins/PluginProvider'
-
-const SAFE_PLUGIN_NAME = /^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$/
 
 /** Actionable CLI review guidance for plugins whose hooks are marked `needs review`. */
 export function PluginReviewBox({ name }: { name: string }): React.JSX.Element {

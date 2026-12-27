@@ -5,6 +5,7 @@ import { SkillWidget } from './SkillWidget'
 import { FilePreviewContext, type FileTarget } from '../file-links'
 import { usePathMenu } from './use-path-menu'
 import { useI18n } from '../i18n'
+import { getPreviewScroll, setPreviewScroll } from '../session-continuity'
 import { Icon } from './Icon'
 import { Markdown } from './Markdown'
 import { drafts, draftKey } from './editor-drafts'
@@ -91,8 +92,8 @@ export function FilePreviewPane({
   const [source, setSource] = useState(!!target.line)
   const close = useRef<HTMLButtonElement>(null)
   const bodyRef = useRef<HTMLDivElement>(null)
-  const savedScrollTop = useRef(0)
   const { path, line } = target
+  const savedScrollTop = useRef(getPreviewScroll(sessionId, path))
   const [editing, edit] = useState(() => drafts.has(draftKey(sessionId, path)))
   const open = useContext(FilePreviewContext)
   const paths = usePathMenu(api, sessionId)
@@ -101,7 +102,7 @@ export function FilePreviewPane({
   const name = folderName(path)
   useLayoutEffect(() => {
     if (!hidden && bodyRef.current) bodyRef.current.scrollTop = savedScrollTop.current
-  }, [hidden])
+  }, [hidden, sessionId, path])
   useEffect(() => {
     if (!hidden && !document.activeElement?.matches('.tools-tab [role="tab"]:focus-visible'))
       close.current?.focus()
@@ -275,6 +276,7 @@ export function FilePreviewPane({
           tabIndex={0}
           onScroll={(e) => {
             savedScrollTop.current = e.currentTarget.scrollTop
+            setPreviewScroll(sessionId, path, e.currentTarget.scrollTop)
           }}
         >
           {content()}

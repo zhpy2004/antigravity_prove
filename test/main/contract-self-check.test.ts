@@ -999,3 +999,33 @@ test('default changelog runner passes "Authentication required" cleanly and fail
     diagnostic: 'agy changelog failed (terminated)'
   })
 })
+
+test('sanitizes acpUsageError, resumeError, and usage detail diagnostics', async () => {
+  const secret = 'sk-abcdefghijklmnopqrstuvwxyz123456'
+  const report = await runContractSelfCheck(
+    passingDeps({
+      runAcpProbe: async () => ({
+        configOptions: sessionNewFixture.configOptions,
+        canCloseSession: true,
+        closed: true,
+        canResumeSession: true,
+        resumed: false,
+        resumeError: `\x1b[31msession/resume failed: token=${secret}\x1b[0m`
+      }),
+      runCliCommand: async (_located, cmd) => {
+        if (cmd === 'usage') {
+          return { ok: false, reason: 'failed', detail: `\x1b[31mBearer ${secret}\x1b[0m` }
+        }
+        if (cmd === 'mcp') return { ok: true, raw: 'No MCP servers configured.\n' }
+        if (cmd === 'plugins') return { ok: true, raw: '[]' }
+        return { ok: true, raw: '1.6.3:\n· ok\n' }
+      }
+    })
+  )
+  const acpUsage = report.checks.find((c) => c.id === 'acp-usage')
+  const usage = report.checks.find((c) => c.id === 'usage')
+  expect(acpUsage?.diagnostic).not.toContain('\x1b[')
+  expect(acpUsage?.diagnostic).not.toContain(secret)
+  expect(usage?.diagnostic).not.toContain('\x1b[')
+  expect(usage?.diagnostic).not.toContain(secret)
+})

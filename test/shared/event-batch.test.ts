@@ -212,4 +212,41 @@ describe('event-batch', () => {
       expect(b.e.type === 'update' && b.e.update.status).toBe('completed')
     }
   })
+
+  test('new tool content text without rawOutput overrides prior rawOutput.output just like unbatched events', () => {
+    const batch: StampedManagerEvent[] = [
+      {
+        e: {
+          sessionId: 's1',
+          type: 'update',
+          update: {
+            sessionUpdate: 'tool_call',
+            toolCallId: 't1',
+            name: 'run_command',
+            kind: 'execute',
+            status: 'in_progress',
+            title: 'Run',
+            rawOutput: { output: 'old', exit_code: 0 }
+          }
+        },
+        now: 10
+      },
+      {
+        e: {
+          sessionId: 's1',
+          type: 'update',
+          update: {
+            sessionUpdate: 'tool_call_update',
+            toolCallId: 't1',
+            status: 'completed',
+            content: [{ type: 'text', text: 'new' }]
+          }
+        },
+        now: 20
+      }
+    ]
+    const out = coalesceManagerEvents(batch)
+    expect(out).toHaveLength(1)
+    expect(reduceAll(out)).toEqual(reduceAll(batch))
+  })
 })

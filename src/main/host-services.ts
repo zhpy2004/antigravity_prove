@@ -331,8 +331,12 @@ export class HostServices {
   }
 
   /** Drops cached file-search entries/watchers for the closed or archived session's roots. */
-  forgetSession(_sessionId: string, roots: readonly string[] = []): void {
-    if (roots.length > 0) this.fileSearch.forgetRoots(roots)
+  forgetSession(
+    _sessionId: string,
+    roots: readonly string[] = [],
+    activeRoots: readonly string[] = []
+  ): void {
+    if (roots.length > 0) this.fileSearch.forgetRoots(roots, activeRoots)
   }
 
   /** Symmetric teardown across agy Core reloads; keeps quotaProbeSessionId and cached quota. */

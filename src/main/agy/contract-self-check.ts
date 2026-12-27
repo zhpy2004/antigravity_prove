@@ -354,13 +354,13 @@ function defaultRunAcpProbe(now: () => number): (located: LocatedAgy) => Promise
                 acpUsageMs = now() - usageStart
                 acpUsageMarkdown = captured
               } catch (e) {
-                acpUsageError = `ACP /usage failed: ${errorMessage(e)}`
+                acpUsageError = `ACP /usage failed: ${sanitizeDiagnostic(errorMessage(e))}`
               } finally {
                 capturing = false
               }
             }
           } catch (e) {
-            resumeError = `session/resume failed: ${errorMessage(e)}`
+            resumeError = `session/resume failed: ${sanitizeDiagnostic(errorMessage(e))}`
           } finally {
             if (waitTimer) clearTimeout(waitTimer)
             waiters.clear()
@@ -472,7 +472,9 @@ async function runChangelogCheck(located: LocatedAgy, cwd: string): Promise<CliC
     }
   })
   const raw = await cli.changelog()
-  if (spawnError) return { ok: false, reason: 'failed', detail: spawnError.message }
+  if (spawnError) {
+    return { ok: false, reason: 'failed', detail: sanitizeDiagnostic(spawnError.message) }
+  }
   if (killed) return { ok: false, reason: 'terminated' }
   if (exitCode !== 0) return { ok: false, reason: `exit-${exitCode ?? 'null'}` }
   return { ok: true, raw }
@@ -657,7 +659,9 @@ export async function runContractSelfCheck(
       label: 'ACP session/resume & zero-quota /usage',
       status: 'fail',
       durationMs: auDuration,
-      diagnostic: probeResult.resumeError ?? 'session/resume did not succeed'
+      diagnostic: probeResult.resumeError
+        ? sanitizeDiagnostic(probeResult.resumeError)
+        : 'session/resume did not succeed'
     })
   } else if (probeResult.usageCommandAdvertised !== true) {
     checks.push({
@@ -674,7 +678,7 @@ export async function runContractSelfCheck(
       label: 'ACP session/resume & zero-quota /usage',
       status: 'fail',
       durationMs: auDuration,
-      diagnostic: probeResult.acpUsageError
+      diagnostic: sanitizeDiagnostic(probeResult.acpUsageError)
     })
   } else {
     const parsed = parseAcpUsageMarkdown(probeResult.acpUsageMarkdown ?? '', Date.now())
@@ -853,7 +857,7 @@ export async function runContractSelfCheck(
         diagnostic:
           res.reason === 'logged-out'
             ? 'agy -p "/usage" --output-format json failed (logged-out): run "agy" to sign in'
-            : `agy -p "/usage" --output-format json failed (${res.reason})${res.detail ? `: ${res.detail}` : ''}`
+            : `agy -p "/usage" --output-format json failed (${sanitizeDiagnostic(res.reason)})${res.detail ? `: ${sanitizeDiagnostic(res.detail)}` : ''}`
       })
     } else {
       const parsed = parseUsage(res.data)

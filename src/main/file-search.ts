@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process'
-import { existsSync, lstatSync, readdirSync, realpathSync, watch as fsWatch } from 'node:fs'
+import { lstatSync, readdirSync, realpathSync, watch as fsWatch } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { isAbsolute, join, relative, resolve } from 'node:path'
 import { normalizeCwd } from '../shared/paths'
@@ -31,6 +31,7 @@ const SKIP = new Set(['.git', 'node_modules', 'out', 'dist', 'build'])
 const WALK_MAX = 20_000
 const DEFAULT_TTL_MS = 30_000
 const DEFAULT_MAX_ROOTS = 32
+const DEFAULT_RUN_TIMEOUT_MS = 15_000
 const WINDOWS_DRIVE_RE = /^[A-Za-z]:/
 
 const defaultRun: Run = (cmd, args, cwd) =>
@@ -38,7 +39,13 @@ const defaultRun: Run = (cmd, args, cwd) =>
     execFile(
       cmd,
       args,
-      { cwd, env: gitEnv(), maxBuffer: 32 * 1024 * 1024, windowsHide: true },
+      {
+        cwd,
+        env: gitEnv(),
+        maxBuffer: 32 * 1024 * 1024,
+        timeout: DEFAULT_RUN_TIMEOUT_MS,
+        windowsHide: true
+      },
       (err, out) => resolvePromise(err ? null : out)
     )
   )
@@ -177,6 +184,8 @@ async function listRootFiles(root: string, run: Run): Promise<{ files: string[];
       '-C',
       root,
       '-c',
+      'core.fsmonitor=false',
+      '-c',
       'core.quotePath=false',
       'ls-files',
       '-z',
@@ -187,10 +196,13 @@ async function listRootFiles(root: string, run: Run): Promise<{ files: string[];
     tmpdir()
   )
   if (listed === null) return { files: walk(root), isGit: false }
-  const files = listed
-    .split('\0')
-    .map((l) => l.trim().replace(/\\/g, '/'))
-    .filter(isSafeRelativeEntry)
+  const files: string[] = []
+  for (const part of listed.split('\0')) {
+    const entry = part.trim().replace(/\\/g, '/')
+    if (!isSafeRelativeEntry(entry)) continue
+    files.push(entry)
+    if (files.length >= WALK_MAX) break
+  }
   return { files, isGit: true }
 }
 
@@ -255,10 +267,27 @@ export class FileSearchIndex {
   }
 
   private attachWatcher(key: string, rootReal: string, isGit: boolean): WatcherLike | null {
-    const gitIndex = isGit ? join(rootReal, '.git', 'index') : ''
-    const gitDir = isGit ? join(rootReal, '.git') : ''
-    const target =
-      isGit && existsSync(gitIndex) ? gitIndex : isGit && existsSync(gitDir) ? gitDir : rootReal
+    let target = rootReal
+    if (isGit) {
+      const gitDir = join(rootReal, '.git')
+      try {
+        const gitMeta = lstatSync(gitDir)
+        if (!gitMeta.isSymbolicLink() && (gitMeta.isDirectory() || gitMeta.isFile())) {
+          target = gitDir
+          if (gitMeta.isDirectory()) {
+            const gitIndex = join(gitDir, 'index')
+            try {
+              const indexMeta = lstatSync(gitIndex)
+              if (!indexMeta.isSymbolicLink() && indexMeta.isFile()) target = gitIndex
+            } catch {
+              /* fall back to .git directory */
+            }
+          }
+        }
+      } catch {
+        /* fall back to rootReal */
+      }
+    }
     return this.watch(target, () => {
       if (!this.disposed) this.dropEntry(key)
     })
@@ -366,10 +395,13 @@ export class FileSearchIndex {
     return out
   }
 
-  forgetRoots(roots: readonly string[]): void {
+  forgetRoots(roots: readonly string[], activeRoots: readonly string[] = []): void {
+    const active = new Set(activeRoots.map(rootKey))
     for (const root of roots) {
-      this.dropEntry(rootKey(root))
-      this.inFlight.delete(rootKey(root))
+      const key = rootKey(root)
+      if (active.has(key)) continue
+      this.dropEntry(key)
+      this.inFlight.delete(key)
     }
   }
 

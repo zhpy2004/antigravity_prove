@@ -525,7 +525,7 @@ test('concurrent changelog() calls coalesce to one process and failed runs do no
   expect(a).toBe(b)
 
   procs[0].finish('temporary error\n', 1)
-  expect(await a).toBe('temporary error\n')
+  expect(await a).toBe('')
 
   const c = cli.changelog()
   const d = cli.changelog()
@@ -536,6 +536,55 @@ test('concurrent changelog() calls coalesce to one process and failed runs do no
   expect(await d).toBe('1.6.3 notes\n')
   expect(await cli.changelog()).toBe('1.6.3 notes\n')
   expect(procs).toHaveLength(2)
+})
+
+test('changelog strips VT sequences, masks secrets, and returns empty on timeout', async () => {
+  vi.useFakeTimers()
+  const cli = make()
+  const p = cli.changelog()
+  await Promise.resolve()
+  procs[0].finish('\x1b[32m1.6.3\x1b[0m token=sk-secret-value-1234567890123456\n', 0)
+  const text = await p
+  expect(text).not.toContain('\x1b[')
+  expect(text).not.toContain('sk-secret-value-1234567890123456')
+  expect(text).toContain('1.6.3')
+
+  cli.clearCache()
+  const timed = cli.changelog()
+  await Promise.resolve()
+  procs[1].stdout.emit('data', Buffer.from('partial secret output'))
+  await vi.advanceTimersByTimeAsync(30_005)
+  expect(await timed).toBe('')
+})
+
+test('LOGIN_PROMPT matches VT-wrapped and Error:/[auth] prefixed prompts', async () => {
+  const cli = make()
+  const r1 = cli.run('usage')
+  await flush()
+  procs[0].stderr.emit(
+    'data',
+    Buffer.from('\x1b[31mError: Authentication required: login\x1b[0m\n')
+  )
+  expect(await r1).toMatchObject({ ok: false, reason: 'logged-out' })
+
+  const r2 = cli.run('credits')
+  await flush()
+  procs[1].stdout.emit(
+    'data',
+    Buffer.from('[auth] Authentication required. Please visit https://example.com\n')
+  )
+  expect(await r2).toMatchObject({ ok: false, reason: 'logged-out' })
+})
+
+test('stdout buffer is capped at 8 MiB', async () => {
+  const cli = make()
+  const p = cli.changelog()
+  await flush()
+  const chunk = 'a'.repeat(1024 * 1024)
+  for (let i = 0; i < 10; i++) procs[0].stdout.emit('data', Buffer.from(chunk))
+  procs[0].emit('close', 0)
+  const out = await p
+  expect(out.length).toBeLessThanOrEqual(8 * 1024 * 1024)
 })
 
 test('force: true never returns an older pre-trigger in-flight request and coalesces concurrent forced triggers', async () => {

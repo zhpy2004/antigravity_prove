@@ -25,6 +25,7 @@ type SpawnFn = (cmd: string, args: string[], opts: { cwd: string; windowsHide: b
 
 const MAX_PARALLEL = 4
 const TIMEOUT_MS = 30_000
+const MAX_OUTPUT_BYTES = 8 * 1024 * 1024
 const TTL: Record<AgyCliCommand, number> = {
   usage: 60_000,
   credits: 60_000,
@@ -37,7 +38,8 @@ const TTL: Record<AgyCliCommand, number> = {
 }
 const CHANGELOG_TTL = 600_000
 /** agy prints this (then a login URL, then waits 60 s) when it has no credential. */
-const LOGIN_PROMPT = /^[ \t]*Authentication required(?:\.|[ \t]+Please visit|:|$)/im
+const LOGIN_PROMPT =
+  /^[ \t]*(?:(?:Error:|\[auth\])[ \t]+)?Authentication required(?:\.|[ \t]+Please visit|:|$)/im
 
 interface RawRun {
   out: string
@@ -141,10 +143,12 @@ export class AgyCli {
     const gen = this.generation
     const p = this.slot(() => this.exec(['changelog'], this.o.cwd, { detectLogin: false }))
       .then((raw) => {
-        if (gen === this.generation && raw.code === 0) {
-          this.changelogCache = { text: raw.out, at: this.now() }
+        if (raw.code !== 0 || raw.timedOut) return ''
+        const text = maskText(stripVTControlCharacters(raw.out))
+        if (gen === this.generation) {
+          this.changelogCache = { text, at: this.now() }
         }
-        return raw.out
+        return text
       })
       .finally(() => {
         if (this.changelogInflight === p) this.changelogInflight = null
@@ -195,9 +199,15 @@ export class AgyCli {
         finish({ out, code: null, timedOut: true })
         child.kill()
       }, TIMEOUT_MS)
+      let outBytes = 0
       child.stdout?.on('data', (d) => {
-        out += d.toString()
-        if (detectLogin && LOGIN_PROMPT.test(out)) {
+        if (outBytes < MAX_OUTPUT_BYTES) {
+          const chunk = typeof d === 'string' ? Buffer.from(d) : d
+          const take = Math.min(chunk.byteLength, MAX_OUTPUT_BYTES - outBytes)
+          out += chunk.subarray(0, take).toString('utf8')
+          outBytes += take
+        }
+        if (detectLogin && LOGIN_PROMPT.test(stripVTControlCharacters(out))) {
           // Not logged in: agy would wait for a login. Never hand its URL on as data.
           finish({ out: '', code: null, loggedOut: true })
           child.kill()
@@ -205,9 +215,15 @@ export class AgyCli {
       })
       // The login prompt may come on either stream; reading stderr also drains it.
       let err = ''
+      let errBytes = 0
       child.stderr?.on('data', (d) => {
-        err += d.toString()
-        if (detectLogin && LOGIN_PROMPT.test(err)) {
+        if (errBytes < MAX_OUTPUT_BYTES) {
+          const chunk = typeof d === 'string' ? Buffer.from(d) : d
+          const take = Math.min(chunk.byteLength, MAX_OUTPUT_BYTES - errBytes)
+          err += chunk.subarray(0, take).toString('utf8')
+          errBytes += take
+        }
+        if (detectLogin && LOGIN_PROMPT.test(stripVTControlCharacters(err))) {
           finish({ out: '', code: null, loggedOut: true })
           child.kill()
         }

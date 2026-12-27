@@ -8,6 +8,9 @@ export interface ScrollState {
 const scrollStates = new Map<string, ScrollState>()
 const expandedBySession = new Map<string, Set<string>>()
 const viewedBySession = new Map<string, ReadonlySet<string>>()
+const diffScrollBySession = new Map<string, number>()
+const diffOverridesBySession = new Map<string, Record<string, boolean>>()
+const previewScrollByKey = new Map<string, number>()
 const listeners = new Map<string, Set<() => void>>()
 const EMPTY_SET: ReadonlySet<string> = new Set()
 
@@ -25,6 +28,30 @@ export function getScrollState(sessionId: string): ScrollState | undefined {
 
 export function setScrollState(sessionId: string, state: ScrollState): void {
   scrollStates.set(sessionId, state)
+}
+
+export function getDiffScroll(sessionId: string): number {
+  return diffScrollBySession.get(sessionId) ?? 0
+}
+
+export function setDiffScroll(sessionId: string, scrollTop: number): void {
+  diffScrollBySession.set(sessionId, scrollTop)
+}
+
+export function getDiffOverrides(sessionId: string): Record<string, boolean> {
+  return diffOverridesBySession.get(sessionId) ?? {}
+}
+
+export function setDiffOverrides(sessionId: string, overrides: Record<string, boolean>): void {
+  diffOverridesBySession.set(sessionId, overrides)
+}
+
+export function getPreviewScroll(sessionId: string, path: string): number {
+  return previewScrollByKey.get(listenerKey(sessionId, path)) ?? 0
+}
+
+export function setPreviewScroll(sessionId: string, path: string, scrollTop: number): void {
+  previewScrollByKey.set(listenerKey(sessionId, path), scrollTop)
 }
 
 function isExpanded(sessionId: string, key: string): boolean {
@@ -117,5 +144,8 @@ export function resetSessionContinuity(): void {
   scrollStates.clear()
   expandedBySession.clear()
   viewedBySession.clear()
+  diffScrollBySession.clear()
+  diffOverridesBySession.clear()
+  previewScrollByKey.clear()
   listeners.clear()
 }

@@ -4,7 +4,9 @@ import { readFileSync as readWidgetScript } from 'node:fs'
 import { WidgetPreview } from './widget-preview'
 import { ActivityService } from './activity-service'
 import { isValidActivityItemId } from './activity-clear-store'
+import { isAllowedInlineMime } from './attachments'
 import { UUID_RE } from './brain-activity'
+import { isSensitivePath } from './sensitive-paths'
 import { readTranscriptSnapshot } from './transcript-snapshot'
 import { WorkService, WORK_TOOLS } from './work-service'
 import type { ScheduleInput, WorkAction } from '../shared/work'
@@ -412,6 +414,9 @@ async function startAgent(): Promise<void> {
       return mcpRuntime.bind(bridge, key, cwd, spec, process.execPath, mcpScriptPath())
     },
     usageLog: usageLog ?? undefined,
+    attachmentsDir: join(app.getPath('userData'), 'attachments'),
+    onLoadStart: (id) => git?.beginLoad(id),
+    onLoadEnd: (id) => git?.endLoad(id),
     onTier: (tier) => host?.recordTier(tier),
     onCatalog: (update) => host?.recordCatalog(update),
     catalog: {
@@ -730,8 +735,13 @@ async function boot(settings: AppSettingsStore): Promise<void> {
           workspaceScope?.removeSession(id)
           archived?.delete(id)
           titles.delete(id)
+          attention.forgetSession(id)
           activityService?.forgetSession(id)
-          host?.forgetSession(id, manager?.workspaceRoots(id) ?? [])
+          host?.forgetSession(
+            id,
+            manager?.workspaceRoots(id) ?? [],
+            manager?.activeWorkspaceRoots(id) ?? []
+          )
           if (mainWindow && !mainWindow.isDestroyed())
             mainWindow.webContents.send(IPC.host, { type: 'sessions' })
         },
@@ -756,8 +766,14 @@ async function boot(settings: AppSettingsStore): Promise<void> {
         title: (id) => titles.get(id),
         archive: async (id) => {
           if (!archive || devWorkspace.running(id)) return false
+          const roots = manager?.workspaceRoots(id) ?? []
           const result = await archive.archiveSession(id)
-          if (result.ok) devWorkspace.dispose(id)
+          if (result.ok) {
+            attention.forgetSession(id)
+            activityService?.forgetSession(id)
+            host?.forgetSession(id, roots, manager?.activeWorkspaceRoots(id) ?? [])
+            devWorkspace.dispose(id)
+          }
           return result.ok
         }
       },
@@ -1075,14 +1091,14 @@ async function dispatch(method: string, args: unknown[]): Promise<unknown> {
     if (!archive) await agentReady.catch(() => {}) // created early in boot
     if (!archive) throw new Error('Not ready')
     const a = archive as unknown as Record<string, (...a: unknown[]) => unknown>
+    const sid = method === 'archiveSession' && typeof args[0] === 'string' ? args[0] : null
+    const roots = sid ? (manager?.workspaceRoots(sid) ?? []) : []
     const result = await a[method](...args)
-    if (
-      method === 'archiveSession' &&
-      (result as { ok?: boolean })?.ok &&
-      typeof args[0] === 'string'
-    ) {
-      host?.forgetSession(args[0], manager?.workspaceRoots(args[0]) ?? [])
-      devWorkspace.dispose(args[0])
+    if (sid && (result as { ok?: boolean })?.ok) {
+      attention.forgetSession(sid)
+      activityService?.forgetSession(sid)
+      host?.forgetSession(sid, roots, manager?.activeWorkspaceRoots(sid) ?? [])
+      devWorkspace.dispose(sid)
     }
     return result
   }
@@ -1163,11 +1179,13 @@ async function dispatch(method: string, args: unknown[]): Promise<unknown> {
     )
       throw Error('SESSION_ID')
     if (manager.isRunning(sid)) throw Error('SESSION_RUNNING')
+    if (manager.hasPendingAttention(sid)) throw Error('SESSION_NEEDS_ATTENTION')
     const roots = manager.workspaceRoots(sid)
+    const activeRoots = manager.activeWorkspaceRoots(sid)
     await manager.closeSession(sid)
     attention.forgetSession(sid)
     activityService?.forgetSession(sid)
-    host?.forgetSession(sid, roots)
+    host?.forgetSession(sid, roots, activeRoots)
     devWorkspace.dispose(sid)
     broadcastLoaded()
     return
@@ -1224,8 +1242,43 @@ async function dispatch(method: string, args: unknown[]): Promise<unknown> {
     args = [args[0], sanitizeFeatures(args[1]), undefined, rawDirs]
   }
   const m = manager as unknown as Record<string, (...a: unknown[]) => unknown>
-  if (method === 'send' && args[3] !== undefined && typeof args[3] !== 'boolean') {
-    throw Error('Invalid arguments')
+  if (method === 'send') {
+    if (args[3] !== undefined && typeof args[3] !== 'boolean') {
+      throw Error('Invalid arguments')
+    }
+    if (args[2] !== undefined) {
+      const sid = typeof args[0] === 'string' ? args[0] : ''
+      const cwd = sid ? manager.cwdOf(sid) : null
+      if (!Array.isArray(args[2]) || args[2].length > 50) {
+        throw Error('Invalid attachments')
+      }
+      for (const raw of args[2]) {
+        if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+          throw Error('Invalid attachments')
+        }
+        const item = raw as Record<string, unknown>
+        if (
+          typeof item.path !== 'string' ||
+          !item.path ||
+          /[\0\r\n]/.test(item.path) ||
+          typeof item.name !== 'string' ||
+          !item.name ||
+          /[\0\r\n]/.test(item.name)
+        ) {
+          throw Error('Invalid attachments')
+        }
+        if (isSensitivePath(item.path, cwd)) {
+          throw Error('Sensitive attachment path')
+        }
+        if (item.kind === 'image' || item.kind === 'audio') {
+          if (typeof item.mimeType !== 'string' || !isAllowedInlineMime(item.kind, item.mimeType)) {
+            throw Error('Invalid attachment mimeType')
+          }
+        } else if (item.kind !== 'file') {
+          throw Error('Invalid attachments')
+        }
+      }
+    }
   }
   if (method === 'resumeSession') {
     const sid = await authorizeNonArchivedSession(args[0], 'RESUME_SESSION')
@@ -1244,14 +1297,8 @@ async function dispatch(method: string, args: unknown[]): Promise<unknown> {
   }
   if (method === 'loadSession' && typeof args[0] === 'string')
     worktrees?.assertNotRemoving(args[0], typeof args[1] === 'string' ? args[1] : undefined)
-  const loadingId = method === 'loadSession' && typeof args[0] === 'string' ? args[0] : null
-  if (loadingId) git?.beginLoad(loadingId) // replayed history must not bind PRs to today's branch
-  let result: unknown
-  try {
-    result = await m[method](...args)
-  } finally {
-    if (loadingId) git?.endLoad(loadingId)
-  }
+  // SessionManager owns onLoadStart/onLoadEnd inside doAttachSession for all load/recovery paths.
+  const result = await m[method](...args)
   if ((method === 'newSession' || method === 'loadSession') && args.length > 0) {
     const sessionId = method === 'newSession' ? (result as SessionInit).sessionId : args[0]
     const cwd = method === 'newSession' ? args[0] : args[1]
@@ -1397,7 +1444,7 @@ function createWindow(): void {
   nativeTheme.on('updated', syncWindowColors)
   mainWindow.on('closed', () => {
     devWorkspace.dispose()
-    attention.dispose()
+    attention.clearWindowCues()
     nativeTheme.off('updated', syncWindowColors)
   })
   if (is.dev) {
@@ -1511,6 +1558,7 @@ app.whenReady().then(async () => {
 
 app.on('before-quit', () => {
   quitting = true
+  attention.dispose()
   activityService?.dispose()
   host?.dispose()
   devWorkspace.dispose()

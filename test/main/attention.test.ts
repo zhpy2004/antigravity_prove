@@ -201,4 +201,25 @@ describe('TaskbarAttention', () => {
     expect(win.flashFrame).toHaveBeenCalledWith(false)
     expect(win.setProgressBar).toHaveBeenCalledWith(-1)
   })
+
+  test('clearWindowCues clears taskbar cues on window close without permanently disposing attention', () => {
+    const win = makeWindow(false)
+    const attention = new TaskbarAttention(() => win)
+
+    attention.onEvent(permEvent('s1', 'p1'))
+    expect(win.flashFrame).toHaveBeenCalledWith(true)
+    win.flashFrame.mockClear()
+    win.setProgressBar.mockClear()
+
+    attention.clearWindowCues()
+    expect(win.flashFrame).toHaveBeenCalledWith(false)
+    expect(win.setProgressBar).toHaveBeenCalledWith(-1)
+
+    // Subsequent recreated window still receives attention cues.
+    win.flashFrame.mockClear()
+    win.setProgressBar.mockClear()
+    attention.onEvent(askEvent('s1', 'a2'))
+    expect(win.flashFrame).toHaveBeenCalledWith(true)
+    expect(win.setProgressBar).toHaveBeenCalledWith(1, { mode: 'paused' })
+  })
 })

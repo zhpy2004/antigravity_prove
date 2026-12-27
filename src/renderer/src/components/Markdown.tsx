@@ -219,7 +219,7 @@ export const Markdown = memo(function Markdown({
         {split ? (
           <>
             {split.completed.map((block, i) => (
-              <div key={i} className="stream-fade">
+              <div key={i}>
                 <MarkdownBlock text={block} interactive={interactive} isDoc={isDoc} />
               </div>
             ))}

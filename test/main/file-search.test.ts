@@ -235,3 +235,53 @@ test('FileSearchIndex forgetRoots closes watchers and drops caches symmetrically
   expect(spawns).toBe(2)
   idx.dispose()
 })
+
+test('FileSearchIndex passes core.fsmonitor=false, caps git ls-files at 20,000, skips symlinked .git watcher, and preserves shared active roots on forgetRoots', async () => {
+  const dir = tree(['a.ts'])
+  const gitLink = join(dir, '.git')
+  const outsideGit = tree(['index'])
+  let linkedGit = false
+  try {
+    symlinkSync(outsideGit, gitLink, 'junction')
+    linkedGit = true
+  } catch {
+    // Some Windows environments disallow junctions/symlinks.
+  }
+
+  let seenArgs: string[] = []
+  const watchedTargets: string[] = []
+  const close = vi.fn()
+  const manyEntries = Array.from({ length: 20_050 }, (_, i) => `f-${i}.ts`).join('\0')
+  const idx = new FileSearchIndex({
+    watch: (target) => {
+      watchedTargets.push(target)
+      return { close }
+    },
+    run: (_cmd, args) => {
+      seenArgs = args
+      return Promise.resolve(manyEntries)
+    }
+  })
+
+  await idx.search(dir, 'f-', { limit: 1 })
+  expect(seenArgs).toContain('core.fsmonitor=false')
+  if (linkedGit) {
+    expect(watchedTargets).toEqual([dir])
+  }
+
+  // forgetRoots keeps roots still referenced by another active session
+  idx.forgetRoots([dir], [dir])
+  expect(close).not.toHaveBeenCalled()
+  idx.forgetRoots([dir], [])
+  expect(close).toHaveBeenCalledTimes(1)
+  idx.dispose()
+
+  // Cap check: parsed entries are capped at 20,000
+  const cappedIdx = new FileSearchIndex({
+    watch: () => null,
+    run: () => Promise.resolve(manyEntries)
+  })
+  const all = await cappedIdx.search(dir, 'f-', { limit: 25_000 })
+  expect(all.length).toBeLessThanOrEqual(20_000)
+  cappedIdx.dispose()
+})

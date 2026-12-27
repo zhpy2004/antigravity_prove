@@ -328,6 +328,8 @@ export interface SessionView {
   loading?: boolean
   /** Local snapshot rendered; background session/resume is still attaching (sending paused). */
   connecting?: boolean
+  /** True when the local cold-open snapshot only contains the most recent tail of a large transcript. */
+  snapshotTruncated?: boolean
   /** Reloading to apply changed plugin features (set with `loading`). */
   applying?: boolean
   /** Restore the previous transcript if an ACP reload fails mid-replay. */

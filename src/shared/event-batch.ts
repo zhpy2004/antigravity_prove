@@ -82,16 +82,27 @@ function mergeToolUpdate(
       ? [...prev.locations, ...next.locations]
       : (next.locations ?? prev.locations)
   const content = mergeContent(prev.content, next.content)
-  const rawOutput =
-    prev.rawOutput || next.rawOutput
+  const nextHasText = Boolean(
+    next.content?.some((c) => {
+      const block = c.type === 'content' ? c.content : c
+      return block?.type === 'text' && block.text
+    })
+  )
+  const prevRaw =
+    prev.rawOutput && nextHasText && typeof next.rawOutput?.output !== 'string'
+      ? Object.fromEntries(Object.entries(prev.rawOutput).filter(([k]) => k !== 'output'))
+      : prev.rawOutput
+  const mergedRaw =
+    prevRaw || next.rawOutput
       ? {
-          ...prev.rawOutput,
+          ...prevRaw,
           ...(typeof next.rawOutput?.output === 'string' ? { output: next.rawOutput.output } : {}),
           ...(typeof next.rawOutput?.exit_code === 'number'
             ? { exit_code: next.rawOutput.exit_code }
             : {})
         }
       : undefined
+  const rawOutput = mergedRaw && Object.keys(mergedRaw).length > 0 ? mergedRaw : undefined
   return {
     sessionUpdate: prev.sessionUpdate,
     toolCallId: prev.toolCallId,

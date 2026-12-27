@@ -5,6 +5,8 @@
  * sanitized in the main process and never include raw text.
  */
 
+export const SAFE_PLUGIN_NAME = /^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$/
+
 export type AgyCliCommand =
   'usage' | 'credits' | 'config' | 'permissions' | 'hooks' | 'skills' | 'mcp' | 'plugins'
 

@@ -2,7 +2,7 @@ import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { Composer } from '../../src/renderer/src/components/Composer'
 import { Welcome } from '../../src/renderer/src/components/Welcome'
-import { applyHostEvent } from '../../src/shared/transcript'
+import { applyHostEvent, emptyView } from '../../src/shared/transcript'
 import { fakeApi, turn1View } from './helpers'
 
 function setup(api = fakeApi()) {
@@ -119,4 +119,19 @@ test('deleting inline @ token removes linked chip, and removing linked chip remo
   await userEvent.click(screen.getByRole('button', { name: 'Remove attachment: parser.ts' }))
   expect(box).toHaveValue('fix please')
   expect(screen.getByRole('button', { name: 'Remove attachment: manual.txt' })).toBeInTheDocument()
+})
+
+test('changing cwd clears stale @ mention results immediately', async () => {
+  const api = fakeApi()
+  api.searchFiles.mockImplementation(async (cwd) => (cwd === 'C:\\repo-a' ? ['only-in-a.ts'] : []))
+  const viewA = emptyView('s-a', { cwd: 'C:\\repo-a' })
+  const viewB = emptyView('s-b', { cwd: 'C:\\repo-b' })
+  const { rerender } = render(<Composer view={viewA} sessionId="s-a" api={api} queue={[]} />)
+  const box = screen.getByRole('textbox', { name: 'Message' })
+  await userEvent.type(box, '@on')
+  expect(await screen.findByText('only-in-a.ts')).toBeInTheDocument()
+
+  // Changing cwd to repo-b must never flash repo-a results
+  rerender(<Composer view={viewB} sessionId="s-a" api={api} queue={[]} />)
+  expect(screen.queryByText('only-in-a.ts')).toBeNull()
 })
