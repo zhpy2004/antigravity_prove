@@ -98,14 +98,20 @@ export function useMention(
   const match = cwd ? findMentionAtCursor(text, cursor) : null
   const q = match ? match.query : null
   const extraKey = additionalDirectories?.length ? additionalDirectories.join('\0') : ''
-  const [res, setRes] = useState<{ q: string | null; extraKey: string; items: string[] }>({
+  const [res, setRes] = useState<{
+    cwd: string
+    q: string | null
+    extraKey: string
+    items: string[]
+  }>({
+    cwd: '',
     q: null,
     extraKey: '',
     items: []
   })
-  const dismissKey = `${text}\0${cursor}`
+  const dismissKey = `${cwd ?? ''}\0${text}\0${cursor}`
   const [dismissed, setDismissed] = useState<string | null>(null)
-  const [sel, setSel] = useState({ q: '', i: 0 })
+  const [sel, setSel] = useState({ cwd: '', q: '', i: 0 })
 
   useEffect(() => {
     if (q === null || !cwd) return
@@ -114,7 +120,7 @@ export function useMention(
     const timer = setTimeout(() => {
       const req = extra ? api.searchFiles(cwd, q, extra) : api.searchFiles(cwd, q)
       req.then(
-        (items) => live && setRes({ q, extraKey, items }),
+        (items) => live && setRes({ cwd, q, extraKey, items }),
         () => {}
       )
     }, DEBOUNCE_MS)
@@ -125,16 +131,25 @@ export function useMention(
   }, [api, cwd, q, extraKey])
 
   const items =
-    q !== null && res.q === q && res.extraKey === extraKey && dismissKey !== dismissed
+    cwd &&
+    q !== null &&
+    res.cwd === cwd &&
+    res.q === q &&
+    res.extraKey === extraKey &&
+    dismissKey !== dismissed
       ? res.items
       : []
-  const index = sel.q === q ? Math.min(sel.i, Math.max(0, items.length - 1)) : 0
+  const index = sel.cwd === cwd && sel.q === q ? Math.min(sel.i, Math.max(0, items.length - 1)) : 0
   return {
     open: items.length > 0,
     items,
     index,
     move: (delta) =>
-      setSel({ q: q ?? '', i: (index + delta + items.length) % Math.max(1, items.length) }),
+      setSel({
+        cwd: cwd ?? '',
+        q: q ?? '',
+        i: (index + delta + items.length) % Math.max(1, items.length)
+      }),
     close: () => setDismissed(dismissKey),
     pick: (i) => {
       const rel = items[i]

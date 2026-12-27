@@ -3,6 +3,11 @@ import userEvent from '@testing-library/user-event'
 import { Chat } from '../../src/renderer/src/components/Chat'
 import { Composer } from '../../src/renderer/src/components/Composer'
 import { Welcome } from '../../src/renderer/src/components/Welcome'
+import {
+  hasDraft,
+  readDraftAttachments,
+  writeDraftAttachments
+} from '../../src/renderer/src/drafts'
 import { applyHostEvent, emptyView } from '../../src/shared/transcript'
 import type { QueuedPrompt } from '../../src/shared/types'
 import { fakeApi, turn1View } from './helpers'
@@ -187,4 +192,16 @@ test('welcome screen sends an empty-text audio-only message', async () => {
       { kind: 'audio', path: 'C:\\drop\\memo.aac', name: 'memo.aac', mimeType: 'audio/aac' }
     ])
   )
+})
+
+test('draft attachments persist audio clips across switches and count as a draft', () => {
+  const clip = {
+    kind: 'audio' as const,
+    path: 'C:\\drop\\voice.ogg',
+    name: 'voice.ogg',
+    mimeType: 'audio/ogg'
+  }
+  writeDraftAttachments('s-audio', [clip])
+  expect(readDraftAttachments('s-audio')).toEqual([clip])
+  expect(hasDraft('s-audio')).toBe(true)
 })

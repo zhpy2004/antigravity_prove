@@ -242,7 +242,13 @@ const Item = memo(function Item({
       return (
         <div className={finalDiffs ? 'msg agent turn-answer' : 'msg agent'}>
           <AgentText text={item.text} sessionId={sessionId} api={api} live={live} />
-          {!!finalDiffs?.length && <TurnChanges diffs={finalDiffs} />}
+          {!!finalDiffs?.length && (
+            <TurnChanges
+              diffs={finalDiffs}
+              sessionId={sessionId}
+              disclosureKey={`changes:${item.id}`}
+            />
+          )}
           <MessageActions sessionId={sessionId} text={item.text}>
             {finalDiffs && <ForkActions itemId={item.id} />}
           </MessageActions>
@@ -684,6 +690,11 @@ export const Chat = memo(function Chat({
           {view.source === 'desktop' && (
             <div className="notice desktop-note" role="note">
               {t('desktopNote')}
+            </div>
+          )}
+          {view.snapshotTruncated && (
+            <div className="notice snapshot-truncated-note" role="note">
+              {t('snapshotTruncated')}
             </div>
           )}
           {(worktreeCleaned || view.worktreeGone) && (

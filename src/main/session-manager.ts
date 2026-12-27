@@ -136,6 +136,11 @@ export interface SessionManagerDeps {
     tier?: Tier
     commands?: { name: string; description: string }[]
   }) => void
+  /** Optional stored attachments directory for realpath containment checks. */
+  attachmentsDir?: string
+  /** Optional hooks fired around `session/load` calls (including internal recovery and fallback). */
+  onLoadStart?: (sessionId: string) => void
+  onLoadEnd?: (sessionId: string) => void
   /** Plugin features: prompt snippets and agyhost tools injected per session (feature-service.ts). */
   plugins?: PluginSessionPort
   dev?: {
@@ -192,11 +197,28 @@ export interface RunningTurn {
   stop: () => void
 }
 
+const WAKEUP_QUIET_MS = 5_000
+
+function validAdditionalDirectories(cwd: string, dirs?: readonly string[]): string[] {
+  const normalized = normalizeAdditionalDirectories(cwd, dirs)
+  const out: string[] = []
+  for (const d of normalized) {
+    try {
+      out.push(validateWorkspaceDirectory(d))
+    } catch {
+      /* drop missing, non-directory, or symlink/junction entries before forwarding */
+    }
+  }
+  return out
+}
+
 interface SessionState {
   history: ForkHistory
   sessionId: string
   cwd: string
   additionalDirectories: string[]
+  /** Desired Workspace Scope dirs pending reload (mirrors nextMcp so preflight closeSession sees prev vs next). */
+  nextAdditionalDirectories?: string[]
   hostKey: string
   running: boolean
   allow: Set<string>
@@ -243,8 +265,9 @@ interface SessionState {
   needsReload?: boolean
   /** True after a load or completed turn so idle pushes are tagged as post-turn wakeups. */
   idleReady: boolean
-  /** One wakeup alert per idle burst until the next turn starts or ends. */
+  /** One wakeup alert per idle burst until the next turn starts, ends, or a quiet gap passes. */
   wakeupNotified: boolean
+  lastWakeupAt: number
 }
 
 const RECAP_MAX = 300
@@ -289,6 +312,11 @@ export class SessionManager extends EventEmitter {
         !this.reloading.has(sessionId) &&
         s.idleReady
       ) {
+        const now = Date.now()
+        if (s.wakeupNotified && s.lastWakeupAt > 0 && now - s.lastWakeupAt > WAKEUP_QUIET_MS) {
+          s.wakeupNotified = false
+        }
+        s.lastWakeupAt = now
         if (triggersWakeup && !s.wakeupNotified) {
           s.wakeupNotified = true
           this.emitHost(sessionId, { kind: 'wakeup' })
@@ -415,7 +443,7 @@ export class SessionManager extends EventEmitter {
         : source.cwd
       if (this.sessions.get(parent) !== source || this.agentGone || this.disposed)
         throw Error('FORK_SESSION')
-      const inheritedDirs = normalizeAdditionalDirectories(cwd, source.additionalDirectories)
+      const inheritedDirs = validAdditionalDirectories(cwd, source.additionalDirectories)
       const { hostKey, spec, systemPrompt } = this.prepareHost(source.features)
       try {
         const ids = this.deps.mcp?.selected(parent) ?? []
@@ -489,7 +517,7 @@ export class SessionManager extends EventEmitter {
       ? await this.deps.forkFolder(parent, source.cwd, title, opts.worktree)
       : source.cwd
     if (this.sessions.get(parent) !== source || this.agentGone) throw Error('FORK_SESSION')
-    const inheritedDirs = normalizeAdditionalDirectories(cwd, source.additionalDirectories)
+    const inheritedDirs = validAdditionalDirectories(cwd, source.additionalDirectories)
     const init = await this.createSession(
       cwd,
       undefined,
@@ -638,13 +666,19 @@ export class SessionManager extends EventEmitter {
     const features = this.deps.plugins?.resolve(sessionId) ?? {}
     const { hostKey, spec, systemPrompt } = this.prepareHost(features)
     const preserveTranscript = mode === 'resume' && isReload && !!prev
-    const additionalDirectories = normalizeAdditionalDirectories(
-      cwd,
-      prev ? prev.additionalDirectories : this.deps.workspaceScope?.get(sessionId)
-    )
+    const requestedDirs = prev
+      ? (prev.nextAdditionalDirectories ?? prev.additionalDirectories)
+      : this.deps.workspaceScope?.get(sessionId)
+    const additionalDirectories = validAdditionalDirectories(cwd, requestedDirs)
     // Track before the call: agy replays history as session/update while load is in flight.
     this.track(sessionId, cwd, hostKey, prev, features, preserveTranscript, additionalDirectories)
     let activeMode = mode
+    let loadNotified = false
+    const beginLoadOnce = (): void => {
+      if (loadNotified) return
+      loadNotified = true
+      this.deps.onLoadStart?.(sessionId)
+    }
     try {
       if (branch && !preserveTranscript && branch.fork.mode !== 'native') this.seedBranch(branch)
       const ids = prev?.nextMcp ?? this.deps.mcp?.selected(sessionId) ?? []
@@ -693,8 +727,9 @@ export class SessionManager extends EventEmitter {
                 additionalDirectories
               )
             : this.deps.acp.resumeSession(sessionId, cwd, servers, systemPrompt)
-        const callLoad = (): Promise<SessionInit> =>
-          additionalDirectories.length
+        const callLoad = (): Promise<SessionInit> => {
+          beginLoadOnce()
+          return additionalDirectories.length
             ? this.deps.acp.loadSession(
                 sessionId,
                 cwd,
@@ -703,6 +738,7 @@ export class SessionManager extends EventEmitter {
                 additionalDirectories
               )
             : this.deps.acp.loadSession(sessionId, cwd, servers, systemPrompt)
+        }
         const reload = (): Promise<SessionInit> => {
           if (activeMode === 'resume' && this.deps.acp.canLoadSession === false) {
             return callResume()
@@ -753,6 +789,14 @@ export class SessionManager extends EventEmitter {
           issues.set(id, code)
         }
       }) ?? start([]))
+      if (
+        this.sessions.get(sessionId)?.hostKey !== hostKey ||
+        this.sessions.get(sessionId)?.closed
+      ) {
+        this.deps.bridge.unregisterSession(hostKey)
+        this.byHostKey.delete(hostKey)
+        throw new Error('SESSION_CLOSED')
+      }
       if (durationsPromise) {
         const durations = await durationsPromise
         if (durations.some((d) => d !== undefined)) {
@@ -766,6 +810,7 @@ export class SessionManager extends EventEmitter {
         tracked.config = configOptions
         tracked.idleReady = true
         tracked.wakeupNotified = false
+        tracked.lastWakeupAt = 0
       }
       this.noteTier(init)
       this.noteCatalog({
@@ -786,9 +831,13 @@ export class SessionManager extends EventEmitter {
     } catch (e) {
       this.deps.bridge.unregisterSession(hostKey)
       this.byHostKey.delete(hostKey)
-      if (prev) this.sessions.set(sessionId, prev)
-      else this.sessions.delete(sessionId)
+      if (this.sessions.get(sessionId)?.hostKey === hostKey) {
+        if (prev) this.sessions.set(sessionId, prev)
+        else this.sessions.delete(sessionId)
+      }
       throw e
+    } finally {
+      if (loadNotified) this.deps.onLoadEnd?.(sessionId)
     }
   }
 
@@ -803,10 +852,12 @@ export class SessionManager extends EventEmitter {
   ): Promise<'reloaded' | 'deferred'> {
     const s = this.state(sessionId)
     if (this.loads.has(sessionId) || this.reloading.has(sessionId)) throw new Error('MCP_BUSY')
-    const prev = s.additionalDirectories
+    const prevApplied = s.additionalDirectories
+    const prevNext = s.nextAdditionalDirectories
+    const prevStored = this.deps.workspaceScope?.get(sessionId) ?? prevApplied
     const keyOf = (p: string): string =>
       process.platform === 'win32' || /^[A-Za-z]:\\/.test(p) ? p.toLowerCase() : p
-    const prevKeys = new Set(prev.map((d) => keyOf(d)))
+    const prevKeys = new Set([...prevApplied, ...(prevNext ?? [])].map((d) => keyOf(d)))
     const validated: string[] = []
     for (const raw of dirs) {
       if (typeof raw !== 'string') throw new Error('WORKSPACE_DIR_INVALID')
@@ -821,20 +872,23 @@ export class SessionManager extends EventEmitter {
       if (prevKeys.has(keyOf(candidate))) validated.push(candidate)
       else validated.push(validateWorkspaceDirectory(trimmed))
     }
-    const next = normalizeAdditionalDirectories(s.cwd, validated)
+    const next = validAdditionalDirectories(s.cwd, validated)
     this.deps.workspaceScope?.set(sessionId, next)
-    s.additionalDirectories = next
+    s.nextAdditionalDirectories = next
     this.emitHost(sessionId, { kind: 'workspace_scope', additionalDirectories: next })
     try {
       return await this.reloadSession(sessionId)
     } catch (e) {
-      s.additionalDirectories = prev
+      s.nextAdditionalDirectories = prevNext
       try {
-        this.deps.workspaceScope?.set(sessionId, prev)
+        this.deps.workspaceScope?.set(sessionId, prevStored)
       } catch {
         /* rollback is best-effort */
       }
-      this.emitHost(sessionId, { kind: 'workspace_scope', additionalDirectories: prev })
+      this.emitHost(sessionId, {
+        kind: 'workspace_scope',
+        additionalDirectories: prevNext ?? prevApplied
+      })
       throw e
     }
   }
@@ -1021,11 +1075,27 @@ export class SessionManager extends EventEmitter {
     return this.sessions.get(sessionId)?.running === true
   }
 
+  /** Whether the session has unresolved permission or ask cards waiting on user action. */
+  hasPendingAttention(sessionId: string): boolean {
+    const s = this.sessions.get(sessionId)
+    return Boolean(s && (s.pendingPerms.size > 0 || s.pendingAsks.size > 0))
+  }
+
   /** Primary cwd plus attached Workspace Scope directories for a loaded session. */
   workspaceRoots(sessionId: string): string[] {
     const s = this.sessions.get(sessionId)
     if (!s) return []
     return [s.cwd, ...s.additionalDirectories]
+  }
+
+  /** Union of workspace roots held by all loaded sessions except `excludeSessionId`. */
+  activeWorkspaceRoots(excludeSessionId?: string): string[] {
+    const out: string[] = []
+    for (const s of this.sessions.values()) {
+      if (s.sessionId === excludeSessionId) continue
+      out.push(s.cwd, ...s.additionalDirectories)
+    }
+    return out
   }
 
   /** Whether there are zero open/loading/reloading sessions (hence zero running turns or pending prompts). */
@@ -1035,6 +1105,7 @@ export class SessionManager extends EventEmitter {
 
   /** Remove a session from tracking, unregister its bridge key, and best-effort close it in agy. */
   async closeSession(sessionId: string): Promise<void> {
+    if (this.loads.has(sessionId) || this.reloading.has(sessionId)) throw new Error('MCP_BUSY')
     const s = this.sessions.get(sessionId)
     if (!s) return
     this.sessions.delete(sessionId)
@@ -1111,6 +1182,7 @@ export class SessionManager extends EventEmitter {
       }
       this.closeStaleWorker(current)
       current.needsReload = true
+      if (!this.canReloadSession()) throw err
       const r = await this.reloadWhenIdle(sessionId)
       if (r !== 'reloaded') throw err
       this.emitHost(sessionId, { kind: 'notice', text: 'WORKER_RECOVERED' })
@@ -1176,12 +1248,14 @@ export class SessionManager extends EventEmitter {
           }
           reloaded = true
           const ownsReload = !this.reloading.has(init.sessionId)
-          this.emitHost(
-            init.sessionId,
-            reloadMode === 'resume'
-              ? { kind: 'reload', phase: 'start', mode: 'resume' }
-              : { kind: 'reload', phase: 'start' }
-          )
+          if (ownsReload) {
+            this.emitHost(
+              init.sessionId,
+              reloadMode === 'resume'
+                ? { kind: 'reload', phase: 'start', mode: 'resume' }
+                : { kind: 'reload', phase: 'start' }
+            )
+          }
           emittedReloadStart = ownsReload
           let fresh: SessionInit
           try {
@@ -1273,6 +1347,12 @@ export class SessionManager extends EventEmitter {
   cancel(sessionId: string): void {
     const s = this.sessions.get(sessionId)
     if (!s) return
+    if (this.reloading.has(sessionId) && !s.running) {
+      s.cancelRequested = true
+      s.sendNowId = null
+      this.settlePending(s)
+      return
+    }
     if (s.running) {
       const first = !s.cancelRequested
       s.cancelRequested = true
@@ -1572,7 +1652,8 @@ export class SessionManager extends EventEmitter {
       features,
       reloadPending: false,
       idleReady: false,
-      wakeupNotified: false
+      wakeupNotified: false,
+      lastWakeupAt: 0
     })
     this.byHostKey.set(hostKey, sessionId)
   }
@@ -1594,6 +1675,7 @@ export class SessionManager extends EventEmitter {
     s.cancelRequested = false
     s.idleReady = false
     s.wakeupNotified = false
+    s.lastWakeupAt = 0
     s.fromQueue = fromQueue
     s.sawUpdate = false
     s.turn = { startedAt: Date.now() }
@@ -1604,7 +1686,8 @@ export class SessionManager extends EventEmitter {
     s.turnIsUsageCmd = DIRECT_USAGE_CMD.test(text) && attachments.length === 0 && prompt === text
     s.turnUsageText = ''
     const { blocks, missing } = toPromptBlocks(prompt, attachments, undefined, {
-      audioAllowed: this.deps.acp.canPromptAudio === true
+      audioAllowed: this.deps.acp.canPromptAudio === true,
+      attachmentsDir: this.deps.attachmentsDir
     })
     this.emitHost(s.sessionId, {
       kind: 'turn_start',
@@ -1631,6 +1714,7 @@ export class SessionManager extends EventEmitter {
         s.running = false
         s.idleReady = true
         s.wakeupNotified = false
+        s.lastWakeupAt = 0
         s.sendNowId = null
         this.settlePending(s)
         if (err?.message === 'agent exited') {
@@ -1723,21 +1807,24 @@ export class SessionManager extends EventEmitter {
     try {
       const init = await this.loadSession(sessionId, cwd)
       this.reloading.delete(sessionId)
-      if (this.disposed) return
+      if (this.disposed || this.agentGone) return
+      const fresh = this.sessions.get(sessionId)
+      const cancelled = s.cancelRequested || fresh?.cancelRequested === true
       this.emitHost(sessionId, {
         kind: 'reload',
         phase: 'done',
         configOptions: init.configOptions
       })
       this.restoreDeferredAsks(sessionId)
-      const fresh = this.sessions.get(sessionId)
-      if (!fresh || fresh.closed || fresh.running || this.agentGone) {
+      if (cancelled) {
         if (fromQueue) this.safeQueue(sessionId, () => this.deps.queue.unshift(fromQueue))
-        if (!this.agentGone) {
-          const message = 'Session unavailable after reload'
-          if (!isUsageCmd) this.logTurn(s, 'error', false)
-          this.emitHost(sessionId, { kind: 'turn_error', message })
-        }
+        return
+      }
+      if (!fresh || fresh.closed || fresh.running) {
+        if (fromQueue) this.safeQueue(sessionId, () => this.deps.queue.unshift(fromQueue))
+        const message = 'Session unavailable after reload'
+        if (!isUsageCmd) this.logTurn(s, 'error', false)
+        this.emitHost(sessionId, { kind: 'turn_error', message })
         return
       }
       this.emitHost(sessionId, { kind: 'notice', text: 'WORKER_RECOVERED' })
@@ -1841,6 +1928,7 @@ export class SessionManager extends EventEmitter {
     s.running = false
     s.idleReady = true
     s.wakeupNotified = false
+    s.lastWakeupAt = 0
     this.settlePending(s)
     const sanitizedUsage =
       isUsageCmd && result.stopReason === 'end_turn' && !s.cancelRequested && rawUsageText
@@ -1907,6 +1995,7 @@ export class SessionManager extends EventEmitter {
       return 'deferred'
     }
     const live = s.features
+    const liveDirs = s.additionalDirectories
     const useResume =
       (!s.needsReload || this.deps.acp.canLoadSession === false) &&
       this.deps.acp.canResumeSession === true
@@ -1946,6 +2035,15 @@ export class SessionManager extends EventEmitter {
           (id) => s.mounted.includes(id) !== target.includes(id)
         )
         s.nextMcp = undefined
+      }
+      if (s.nextAdditionalDirectories !== undefined) {
+        s.nextAdditionalDirectories = undefined
+        try {
+          this.deps.workspaceScope?.set(sessionId, liveDirs)
+        } catch {
+          /* rollback is best-effort */
+        }
+        this.emitHost(sessionId, { kind: 'workspace_scope', additionalDirectories: liveDirs })
       }
       try {
         // Otherwise the failed switch would silently apply on some later load.
@@ -2025,8 +2123,12 @@ export class SessionManager extends EventEmitter {
       return decision.outcome
     }
     const requestKey = randomUUID()
-    const wakeup = !s.running && !this.loads.has(p.sessionId) && !this.reloading.has(p.sessionId)
-    if (wakeup) s.wakeupNotified = true
+    const wakeup =
+      !s.running && !this.loads.has(p.sessionId) && !this.reloading.has(p.sessionId) && s.idleReady
+    if (wakeup) {
+      s.wakeupNotified = true
+      s.lastWakeupAt = Date.now()
+    }
     const outcome = new Promise<PermissionOutcome>((resolve) =>
       s.pendingPerms.set(requestKey, { params: p, resolve })
     )

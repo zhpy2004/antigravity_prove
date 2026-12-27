@@ -203,3 +203,67 @@ test('user-message Edit and fork resend prefills composer with non-destructive s
   expect(onOpen).toHaveBeenCalledWith({ sessionId: 'resend-child', configOptions: [] }, 'C:\\w')
   expect(api.send).toHaveBeenCalledWith('resend-child', 'Second question refined')
 })
+
+test('ForkDialog treats an earlier reply followed by an unanswered user turn as excerpt fallback and shows isolated-worktree scope when checkbox is checked', async () => {
+  const api = fakeApi()
+  const user = userEvent.setup()
+
+  // Turn 1 has agent reply, Turn 2 has only a user message (failed/interrupted)
+  const interruptedView = emptyView('main', {
+    cwd: 'C:\\w',
+    running: false,
+    items: [
+      { type: 'user', id: 'u1', text: 'First' },
+      { type: 'agent', id: 'a1', text: 'Reply 1' },
+      { type: 'user', id: 'u2', text: 'Interrupted prompt' }
+    ]
+  })
+  const { unmount } = render(
+    <ForkProvider
+      api={api}
+      view={interruptedView}
+      rows={[{ sessionId: 'main', title: 'Report', cwd: 'C:\\w' }]}
+      select={vi.fn()}
+      onOpen={vi.fn()}
+      onCreated={vi.fn()}
+      canForkNative
+      inRepo
+    >
+      <Chat api={api} view={interruptedView} />
+    </ForkProvider>
+  )
+  await user.click(screen.getByRole('button', { name: 'Fork from here' }))
+  expect(
+    screen.getByText(/Summary-based fork using text excerpts from the first 1 turns/i)
+  ).toBeInTheDocument()
+  expect(screen.queryByRole('checkbox', { name: 'Create a new Git worktree' })).toBeNull()
+  unmount()
+
+  // Native tip fork with inRepo + unchecked -> shared; checked -> isolated worktree text
+  const tipView = emptyView('main2', {
+    cwd: 'C:\\w',
+    running: false,
+    items: [
+      { type: 'user', id: 'u1', text: 'First' },
+      { type: 'agent', id: 'a1', text: 'Reply 1' }
+    ]
+  })
+  render(
+    <ForkProvider
+      api={api}
+      view={tipView}
+      rows={[{ sessionId: 'main2', title: 'Tip', cwd: 'C:\\w' }]}
+      select={vi.fn()}
+      onOpen={vi.fn()}
+      onCreated={vi.fn()}
+      canForkNative
+      inRepo
+    >
+      <Chat api={api} view={tipView} />
+    </ForkProvider>
+  )
+  await user.click(screen.getByRole('button', { name: 'Fork from here' }))
+  expect(screen.getByText(/Both conversations share files/i)).toBeInTheDocument()
+  await user.click(screen.getByRole('checkbox', { name: 'Create a new Git worktree' }))
+  expect(screen.getByText(/A new worktree starts from the current branch/i)).toBeInTheDocument()
+})

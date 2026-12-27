@@ -1,15 +1,24 @@
-import { memo, useContext, useMemo, useState } from 'react'
+import { memo, useContext, useMemo } from 'react'
 import type { ToolItem } from '../../../shared/types'
 import { OpenDiffContext } from '../file-links'
 import { useI18n } from '../i18n'
+import { useDisclosureState } from '../session-continuity'
 import { CollapsiblePanel } from './CollapsiblePanel'
 import { Diff } from './Diff'
 import { Icon } from './Icon'
 import { summarizeChanges } from './turn-changes'
 
 export const TurnChanges = memo(
-  function TurnChanges({ diffs }: { diffs: ToolItem['diffs'] }): React.JSX.Element | null {
-    const [open, setOpen] = useState(false)
+  function TurnChanges({
+    diffs,
+    sessionId,
+    disclosureKey
+  }: {
+    diffs: ToolItem['diffs']
+    sessionId?: string
+    disclosureKey?: string
+  }): React.JSX.Element | null {
+    const [open, toggleOpen] = useDisclosureState(sessionId, disclosureKey ?? 'changes')
     const { t } = useI18n()
     const onOpenDiff = useContext(OpenDiffContext)
     const { files, totals, edits } = useMemo(() => summarizeChanges(diffs), [diffs])
@@ -24,12 +33,7 @@ export const TurnChanges = memo(
       )
     return (
       <div className="turn-changes">
-        <button
-          type="button"
-          className="changes-toggle"
-          aria-expanded={open}
-          onClick={() => setOpen(!open)}
-        >
+        <button type="button" className="changes-toggle" aria-expanded={open} onClick={toggleOpen}>
           <Icon name="pencil" size={16} />
           <span>{t(files === 1 ? 'activityChangedOne' : 'activityChanged', { count: files })}</span>
           {totals && (

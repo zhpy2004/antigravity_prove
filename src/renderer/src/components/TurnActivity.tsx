@@ -192,7 +192,14 @@ export const TurnActivity = memo(function TurnActivity({
         if (row.kind === 'item')
           return render(row.item, row.finalDiffs, onOpenActivity, row.turnDurationMs)
         if (row.kind === 'changes')
-          return <TurnChanges key={`changes:${row.id}`} diffs={row.diffs} />
+          return (
+            <TurnChanges
+              key={`changes:${row.id}`}
+              diffs={row.diffs}
+              sessionId={sessionId}
+              disclosureKey={`changes:${row.id}`}
+            />
+          )
         if (row.kind === 'wakeup') {
           return (
             <div key={`wakeup:${row.id}`} className="wakeup-divider" role="separator">

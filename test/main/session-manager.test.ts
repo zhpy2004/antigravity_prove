@@ -1049,3 +1049,88 @@ test('closeSession releases worker state via session/close and unregisters bridg
   await manager.closeSession(sessionId)
   expect(closeSpy).toHaveBeenCalledTimes(1)
 })
+
+test('setConfig worker recovery rethrows original error when neither load nor resume is supported', async () => {
+  const { sessionId } = await manager.newSession('C:\\w')
+  Object.defineProperty(acp, 'canLoadSession', { get: () => false, configurable: true })
+  Object.defineProperty(acp, 'canResumeSession', { get: () => false, configurable: true })
+  vi.spyOn(acp, 'setConfigOption').mockRejectedValueOnce(
+    new RpcError(`Session not found: ${sessionId}`, -32603)
+  )
+  await expect(manager.setConfig(sessionId, 'model', 'gemini-x')).rejects.toThrow(
+    `Session not found: ${sessionId}`
+  )
+})
+
+test('cancel during recoverTurn prevents auto-resend and does not emit duplicate reload start', async () => {
+  const loadCalls: string[] = []
+  const onLoadStart = vi.fn((id: string) => loadCalls.push(`start:${id}`))
+  const onLoadEnd = vi.fn((id: string) => loadCalls.push(`end:${id}`))
+  manager.dispose()
+  manager = new SessionManager({
+    acp,
+    bridge,
+    queue,
+    onLoadStart,
+    onLoadEnd,
+    nodeExecPath: process.execPath,
+    mcpScriptPath: MCP_SCRIPT
+  })
+  manager.on('event', (e: ManagerEvent) => events.push(e))
+
+  const { sessionId } = await manager.newSession('C:\\w')
+  const origLoad = acp.loadSession.bind(acp)
+  let releaseLoad!: () => void
+  const loadGate = new Promise<void>((r) => {
+    releaseLoad = r
+  })
+  vi.spyOn(acp, 'prompt').mockRejectedValueOnce(
+    new RpcError(`Session not found: ${sessionId}`, -32603)
+  )
+  vi.spyOn(acp, 'loadSession').mockImplementationOnce(async (...args) => {
+    await loadGate
+    return origLoad(...args)
+  })
+  const promptAfter = vi.spyOn(acp, 'prompt')
+
+  manager.send(sessionId, 'first attempt')
+  await waitFor(() => hostEvents('reload').some((e) => e.phase === 'start'))
+  manager.cancel(sessionId)
+  releaseLoad()
+  await waitFor(() => hostEvents('reload').some((e) => e.phase === 'done'))
+  await new Promise((r) => setTimeout(r, 30))
+
+  // Should NOT have auto-resent after cancel during recovery load.
+  expect(promptAfter).toHaveBeenCalledTimes(1)
+  expect(loadCalls).toEqual([`start:${sessionId}`, `end:${sessionId}`])
+})
+
+test('second independent background wakeup after quiet gap emits another wakeup cue', async () => {
+  const { sessionId } = await manager.newSession('C:\\w')
+  manager.send(sessionId, 'ok')
+  await waitFor(() => hostEvents('turn_end').length === 1)
+
+  const realNow = Date.now
+  let fakeNow = realNow()
+  const spy = vi.spyOn(Date, 'now').mockImplementation(() => fakeNow)
+  try {
+    acp.emit('update', sessionId, {
+      sessionUpdate: 'agent_message_chunk',
+      content: { type: 'text', text: 'first burst' }
+    })
+    acp.emit('update', sessionId, {
+      sessionUpdate: 'agent_message_chunk',
+      content: { type: 'text', text: ' same burst' }
+    })
+    expect(hostEvents('wakeup')).toHaveLength(1)
+
+    fakeNow += 6_000
+    acp.emit('update', sessionId, {
+      sessionUpdate: 'agent_message_chunk',
+      content: { type: 'text', text: 'second burst' }
+    })
+    expect(hostEvents('wakeup')).toHaveLength(2)
+  } finally {
+    spy.mockRestore()
+  }
+})

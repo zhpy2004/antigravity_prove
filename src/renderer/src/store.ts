@@ -40,7 +40,7 @@ type Action =
   | { type: 'deactivate' } // back to the welcome screen
   | { type: 'reset'; id: string } // about to re-load: agy will replay the whole history
   | { type: 'loading'; id: string; cwd: string; title?: string; source?: 'desktop' | 'app' }
-  | { type: 'snapshot'; id: string; items: TranscriptItem[] }
+  | { type: 'snapshot'; id: string; items: TranscriptItem[]; truncated?: boolean }
   | { type: 'fallbackLoad'; id: string }
   | { type: 'loadFailed'; id: string; message: string; worktreeGone?: boolean }
   | { type: 'loaded'; ids: string[] }
@@ -212,7 +212,8 @@ function reducer(s: State, a: Action): State {
       const fresh = emptyView(a.id, {
         cwd: prev.cwd,
         tierName: prev.tierName,
-        configOptions: prev.configOptions
+        configOptions: prev.configOptions,
+        snapshotTruncated: false
       })
       const errored = withFlag(s.errored, a.id, false)
       const views = { ...s.views, [a.id]: fresh }
@@ -277,7 +278,8 @@ function reducer(s: State, a: Action): State {
         ...prev,
         items: a.items,
         loading: false,
-        connecting: true
+        connecting: true,
+        snapshotTruncated: a.truncated === true
       }
       const views = { ...s.views, [a.id]: view }
       return { ...s, ...withViewMeta(s, views, a.id, prev, view) }
@@ -292,7 +294,8 @@ function reducer(s: State, a: Action): State {
           source: prev.source
         }),
         loading: true,
-        connecting: false
+        connecting: false,
+        snapshotTruncated: false
       }
       const views = { ...s.views, [a.id]: view }
       return { ...s, ...withViewMeta(s, views, a.id, prev, view) }
@@ -365,6 +368,12 @@ export function useSessions(
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const disposedRef = useRef(false)
   const loadedBroadcastSeen = useRef(false)
+  const sessionEpochRef = useRef(new Map<string, number>())
+  const bumpEpoch = useCallback((id: string): number => {
+    const next = (sessionEpochRef.current.get(id) ?? 0) + 1
+    sessionEpochRef.current.set(id, next)
+    return next
+  }, [])
 
   const cancelFrame = useCallback((): void => {
     if (rafRef.current !== null) {
@@ -465,11 +474,12 @@ export function useSessions(
   )
   const closeSession = useCallback(
     async (id: string): Promise<void> => {
+      bumpEpoch(id)
       await api.closeSession(id)
       flushPending()
       dispatch({ type: 'close', id })
     },
-    [api, flushPending]
+    [api, bumpEpoch, flushPending]
   )
   /** Restart agy once, then re-load every open session (the new agent process knows none of them). */
   const restart = useCallback((): Promise<void> => {
@@ -516,13 +526,16 @@ export function useSessions(
     return inFlight.current
   }, [api, flushPending])
   const runLoad = useCallback(
-    (summary: SessionSummary, id: string, cwd: string): void => {
+    (summary: SessionSummary, id: string, cwd: string, epoch: number): void => {
+      const alive = (): boolean => !disposedRef.current && sessionEpochRef.current.get(id) === epoch
       api.loadSession(id, cwd).then(
         (init) => {
+          if (!alive()) return
           flushPending()
           dispatch({ type: 'open', init, cwd, keepActive: latest.current.activeId !== id })
         },
         (e: unknown) => {
+          if (!alive()) return
           flushPending()
           dispatch({
             type: 'loadFailed',
@@ -545,27 +558,32 @@ export function useSessions(
         return
       }
       const cwd = summary.cwd ?? ''
+      const epoch = bumpEpoch(id)
+      const alive = (): boolean => !disposedRef.current && sessionEpochRef.current.get(id) === epoch
       dispatch({ type: 'loading', id, cwd, title: summary.title, source: summary.source })
       if (canResumeRef.current !== true) {
-        runLoad(summary, id, cwd)
+        runLoad(summary, id, cwd, epoch)
         return
       }
       void api
         .sessionSnapshot(id)
         .catch(() => null)
         .then((snap) => {
+          if (!alive()) return
           if (!snap || snap.items.length === 0) {
-            runLoad(summary, id, cwd)
+            runLoad(summary, id, cwd, epoch)
             return
           }
           flushPending()
-          dispatch({ type: 'snapshot', id, items: snap.items })
+          dispatch({ type: 'snapshot', id, items: snap.items, truncated: snap.truncated })
           api.resumeSession(id, cwd).then(
             (init) => {
+              if (!alive()) return
               flushPending()
               dispatch({ type: 'open', init, cwd, keepActive: latest.current.activeId !== id })
             },
             (e: unknown) => {
+              if (!alive()) return
               flushPending()
               if (summary.worktree === 'removed') {
                 dispatch({
@@ -577,12 +595,12 @@ export function useSessions(
                 return
               }
               dispatch({ type: 'fallbackLoad', id })
-              runLoad(summary, id, cwd)
+              runLoad(summary, id, cwd, epoch)
             }
           )
         })
     },
-    [api, flushPending, runLoad]
+    [api, bumpEpoch, flushPending, runLoad]
   )
   return { ...state, setActive, clearActive, openSession, closeSession, restart, selectSession }
 }

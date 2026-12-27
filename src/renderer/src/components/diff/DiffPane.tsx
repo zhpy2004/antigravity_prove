@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { AppSettings } from '../../../../shared/app-settings'
 import type {
   ChangesSummary,
@@ -14,7 +14,13 @@ import { requestSubmitComments, useComments } from '../../comments-store'
 import { useGitDiff, type PrState } from '../../git-store'
 import { useI18n, type MessageKey } from '../../i18n'
 import { isEditableOrModal } from '../../keyboard-guard'
-import { useViewedFiles } from '../../session-continuity'
+import {
+  getDiffOverrides,
+  getDiffScroll,
+  setDiffOverrides,
+  setDiffScroll,
+  useViewedFiles
+} from '../../session-continuity'
 import { CommentCard } from './CommentBox'
 import { DiffFileBlock } from './DiffFileBlock'
 import { DiffToolbar } from './DiffToolbar'
@@ -177,7 +183,21 @@ export function DiffPane({
     [focusPath, entries, repoRoot]
   )
   // Per-file choices; a file with none follows the defaults (large ones start closed).
-  const [overrides, setOverrides] = useState<Record<string, boolean>>({})
+  const [overrides, setOverridesState] = useState<Record<string, boolean>>(() =>
+    getDiffOverrides(sessionId)
+  )
+  const setOverrides = useCallback(
+    (
+      update: Record<string, boolean> | ((prev: Record<string, boolean>) => Record<string, boolean>)
+    ): void => {
+      setOverridesState((prev) => {
+        const next = typeof update === 'function' ? update(prev) : update
+        setDiffOverrides(sessionId, next)
+        return next
+      })
+    },
+    [sessionId]
+  )
   const isOpen = (e: Entry): boolean =>
     overrides[e.stat.path] ?? (e.stat.path === resolvedFocusPath || !(many || e.big))
   const setAll = (open: boolean): void =>
@@ -234,14 +254,14 @@ export function DiffPane({
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [hidden, sessionId, stepTargets])
+  }, [hidden, sessionId, setOverrides, stepTargets])
 
   // Bring the asked-for file into view (once per request, when its block exists).
   const listRef = useRef<HTMLDivElement>(null)
-  const savedScrollTop = useRef(0)
+  const savedScrollTop = useRef(getDiffScroll(sessionId))
   useLayoutEffect(() => {
     if (!hidden && listRef.current) listRef.current.scrollTop = savedScrollTop.current
-  }, [hidden])
+  }, [hidden, sessionId])
   const scrolled = useRef<string | null>(null)
   useEffect(() => {
     if (hidden || !resolvedFocusPath) return
@@ -381,6 +401,7 @@ export function DiffPane({
         ref={listRef}
         onScroll={(e) => {
           savedScrollTop.current = e.currentTarget.scrollTop
+          setDiffScroll(sessionId, e.currentTarget.scrollTop)
         }}
       >
         {orphans.length > 0 && (

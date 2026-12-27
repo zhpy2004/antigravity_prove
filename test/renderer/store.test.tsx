@@ -489,3 +489,39 @@ test('hasDraft detects text or attachment drafts and notifies only on empty/non-
     window.removeEventListener(DRAFT_CHANGE_EVENT, onChange)
   }
 })
+
+test('closeSession during in-flight selectSession snapshot prevents reopening the session', async () => {
+  const api = fakeApi()
+  let resolveSnap!: (v: {
+    sessionId: string
+    items: { type: 'user'; id: string; text: string }[]
+    truncated: boolean
+  }) => void
+  api.sessionSnapshot.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        resolveSnap = resolve
+      })
+  )
+  api.closeSession.mockResolvedValueOnce(undefined)
+  const { result } = renderHook(() => useSessions(api, true))
+
+  act(() => {
+    result.current.selectSession({ sessionId: 's-race', cwd: 'C:\\repo', title: 'Race' })
+  })
+  await act(async () => {
+    await result.current.closeSession('s-race')
+  })
+  await act(async () => {
+    resolveSnap({
+      sessionId: 's-race',
+      items: [{ type: 'user', id: 'u1', text: 'ghost' }],
+      truncated: false
+    })
+    await Promise.resolve()
+    await Promise.resolve()
+  })
+  expect(api.resumeSession).not.toHaveBeenCalled()
+  expect(api.loadSession).not.toHaveBeenCalled()
+  expect(result.current.open).not.toContain('s-race')
+})

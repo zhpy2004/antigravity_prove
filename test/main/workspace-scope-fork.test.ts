@@ -257,3 +257,59 @@ test('routes whole-session and tip forks to native session/fork with worktree + 
   expect(forced.mode).toBe('excerpt')
   expect(forks.get(forced.init.sessionId)?.fork).toEqual({ parent, turn: 2 })
 })
+
+test('removing a Workspace Scope directory with no MCP/feature changes calls closeSession strictly before resumeSession', async () => {
+  const primary = makeTemp('ws-ord-primary-')
+  const extraA = makeTemp('ws-ord-a-')
+  const extraB = makeTemp('ws-ord-b-')
+  const { sessionId } = await manager.newSession(primary, undefined, undefined, [extraA, extraB])
+
+  const callOrder: string[] = []
+  const origClose = acp.closeSession.bind(acp)
+  const origResume = acp.resumeSession.bind(acp)
+  const closeSpy = vi.spyOn(acp, 'closeSession').mockImplementation(async (id) => {
+    callOrder.push('close')
+    return origClose(id)
+  })
+  const resumeSpy = vi
+    .spyOn(acp, 'resumeSession')
+    .mockImplementation(async (id, cwd, servers, sys, dirs) => {
+      callOrder.push('resume')
+      return origResume(id, cwd, servers, sys, dirs)
+    })
+
+  await expect(manager.setAdditionalDirectories(sessionId, [extraA])).resolves.toBe('reloaded')
+  expect(callOrder).toEqual(['close', 'resume'])
+  closeSpy.mockRestore()
+  resumeSpy.mockRestore()
+})
+
+test('deferred setAdditionalDirectories rolls back cleanly if turn-end reload fails', async () => {
+  const primary = makeTemp('ws-def-primary-')
+  const extraA = makeTemp('ws-def-a-')
+  const extraB = makeTemp('ws-def-b-')
+  const { sessionId } = await manager.newSession(primary, undefined, undefined, [extraA])
+
+  // Start a hanging turn so setAdditionalDirectories defers until turn end.
+  manager.send(sessionId, 'hang')
+  await waitFor(() => manager.isRunning(sessionId))
+  await expect(manager.setAdditionalDirectories(sessionId, [extraA, extraB])).resolves.toBe(
+    'deferred'
+  )
+  expect(scope.get(sessionId)).toEqual([extraA, extraB])
+
+  const resumeSpy = vi.spyOn(acp, 'resumeSession').mockRejectedValueOnce(new Error('reload-boom'))
+  const loadSpy = vi.spyOn(acp, 'loadSession').mockRejectedValueOnce(new Error('load-boom'))
+  manager.cancel(sessionId)
+  await waitFor(() => !manager.isRunning(sessionId))
+  await waitFor(() => hostEvents('reload').some((e) => e.phase === 'failed'))
+
+  expect(scope.get(sessionId)).toEqual([extraA])
+  expect(manager.workspaceRoots(sessionId)).toEqual([primary, extraA])
+  expect(hostEvents('workspace_scope').at(-1)).toEqual({
+    kind: 'workspace_scope',
+    additionalDirectories: [extraA]
+  })
+  resumeSpy.mockRestore()
+  loadSpy.mockRestore()
+})

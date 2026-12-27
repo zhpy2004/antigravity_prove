@@ -171,3 +171,32 @@ test('resume-mode hot reload keeps visible transcript and displays applying stat
   expect(screen.getByText('Keep me visible')).toBeInTheDocument()
   expect(screen.queryByText('Applying settings…')).toBeNull()
 })
+
+test('cold-open truncated snapshot displays a subtle truncation notice even after session/resume completes', async () => {
+  const sidTrunc = '88034738-98fb-4242-9a37-74cd79f2d118'
+  const api = fakeApi()
+  api.agentInfo.mockResolvedValue({
+    info: {
+      name: 'agy',
+      version: '1.6.3',
+      authMethods: [],
+      promptCapabilities: { image: true, embeddedContext: true },
+      canLoadSession: true,
+      canResumeSession: true,
+      canLogout: false
+    },
+    loggedOut: false
+  })
+  api.listSessions.mockResolvedValue([{ sessionId: sidTrunc, title: 'LongHist', cwd: 'C:\\proj' }])
+  api.sessionSnapshot.mockResolvedValue({
+    sessionId: sidTrunc,
+    items: [{ type: 'user', id: 'snap-u-0', text: 'Latest tail' }],
+    truncated: true
+  })
+  api.resumeSession.mockResolvedValue({ sessionId: sidTrunc, configOptions: [] })
+
+  render(<App api={api} />)
+  await userEvent.click(await screen.findByRole('button', { name: 'LongHist' }))
+  expect(await screen.findByText('Latest tail')).toBeInTheDocument()
+  expect(screen.getByText(/Showing only the most recent portion/i)).toBeInTheDocument()
+})

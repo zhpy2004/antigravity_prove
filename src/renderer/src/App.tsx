@@ -311,7 +311,7 @@ function Shell({ api, host }: { api: AgyApi; host: HostState }): React.JSX.Eleme
     setSection('usage')
     setPage('settings')
   }, [])
-  const { closeSession: closeSessionWorker, loadedIds: loadedSessionIds } = s
+  const { closeSession: closeSessionWorker, loadedIds: loadedSessionIds, sessionStatuses } = s
   const pickPreviewFile = useCallback((): void => {
     void api.pickFiles().then((paths) => {
       const first = paths[0]
@@ -381,7 +381,11 @@ function Shell({ api, host }: { api: AgyApi; host: HostState }): React.JSX.Eleme
         terms: 'rail panel 右栏 折叠 展开',
         run: () => (tool ? showFiles() : toggleRail())
       })
-      if (loadedSessionIds.includes(view.sessionId) && !view.running) {
+      if (
+        loadedSessionIds.includes(view.sessionId) &&
+        !view.running &&
+        sessionStatuses[view.sessionId] !== 'needs-attention'
+      ) {
         actions.push({
           id: 'action:close-session',
           group: actionGroup,
@@ -579,6 +583,7 @@ function Shell({ api, host }: { api: AgyApi; host: HostState }): React.JSX.Eleme
     rows,
     saveSettings,
     selectSession,
+    sessionStatuses,
     setActive,
     setSidebarOpen,
     showFiles,
@@ -645,6 +650,11 @@ function Shell({ api, host }: { api: AgyApi; host: HostState }): React.JSX.Eleme
     closeDiff
   ])
 
+  const scheduleValue = useMemo(
+    () => ({ dock, rows, select: s.selectSession }),
+    [dock, rows, s.selectSession]
+  )
+
   return (
     <PluginProvider
       api={api}
@@ -652,7 +662,7 @@ function Shell({ api, host }: { api: AgyApi; host: HostState }): React.JSX.Eleme
       activeSession={activeSession}
       openSettings={openPluginSettings}
     >
-      <ScheduleContext.Provider value={{ dock, rows, select: s.selectSession }}>
+      <ScheduleContext.Provider value={scheduleValue}>
         <ForkProvider
           api={api}
           view={view}

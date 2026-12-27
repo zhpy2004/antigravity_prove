@@ -273,4 +273,52 @@ describe('SessionManager with attachments', () => {
     expect(prompts()).toHaveLength(before)
     expect(manager.isRunning(sessionId)).toBe(false)
   })
+
+  test('saveAttachment strips MIME parameters, allowlists safe MIME/ext, and enforces decoded byte cap', () => {
+    const d = mkdtempSync(join(tmpdir(), 'att-sec-'))
+    const clip = Buffer.from('OggS-audio')
+    const saved = saveAttachment(d, 'voice.ogg', 'audio/ogg; codecs=opus', clip.toString('base64'))
+    expect(saved).toMatchObject({ kind: 'audio', mimeType: 'audio/ogg' })
+    expect(saved.path).toMatch(/\.ogg$/)
+
+    // Never fall back to dangerous extensions or NTFS ADS
+    const ps1 = saveAttachment(d, 'evil.ps1', 'text/plain', Buffer.from('x').toString('base64'))
+    expect(ps1.path).toMatch(/\.bin$/)
+    const ads = saveAttachment(
+      d,
+      'note.txt:stream',
+      'application/octet-stream',
+      Buffer.from('x').toString('base64')
+    )
+    expect(ads.path).toMatch(/\.bin$/)
+
+    // Reject unsupported image/audio MIME types instead of trusting filename extension
+    expect(() =>
+      saveAttachment(d, 'x.ps1', 'audio/x-evil', Buffer.from('x').toString('base64'))
+    ).toThrow()
+    expect(() =>
+      saveAttachment(d, 'x.svg', 'image/svg+xml', Buffer.from('<svg/>').toString('base64'))
+    ).toThrow()
+
+    // Enforce decoded byte cap (20 MiB)
+    const tooBig = Buffer.alloc(20 * 1024 * 1024 + 1).toString('base64')
+    expect(() => saveAttachment(d, 'huge.png', 'image/png', tooBig)).toThrow()
+  })
+
+  test('toPromptBlocks rejects symlinked images safely', () => {
+    const d = mkdtempSync(join(tmpdir(), 'att-img-link-'))
+    const target = join(d, 'real.png')
+    writeFileSync(target, PNG)
+    const link = join(d, 'link.png')
+    try {
+      symlinkSync(target, link)
+    } catch {
+      return
+    }
+    const { blocks, missing } = toPromptBlocks('', [
+      { kind: 'image', path: link, name: 'link.png', mimeType: 'image/png' }
+    ])
+    expect(blocks).toEqual([])
+    expect(missing).toEqual(['link.png'])
+  })
 })

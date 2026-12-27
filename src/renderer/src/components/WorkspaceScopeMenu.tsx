@@ -59,7 +59,7 @@ export function WorkspaceScopeMenu({
         className="pill"
         data-control="folder"
         aria-label={t('folderLabel', { name: primaryName })}
-        aria-haspopup="menu"
+        aria-haspopup="dialog"
         aria-expanded={open}
         title={extraDirs.length > 0 ? [primary, ...extraDirs].join('\n') : primary}
         disabled={disabled}
@@ -70,7 +70,7 @@ export function WorkspaceScopeMenu({
         <Icon name="chevronDown" size={12} />
       </button>
       {open && (
-        <div className="scope-popover" role="group" aria-label={t('workspaceScopeLabel')}>
+        <div className="scope-popover" role="dialog" aria-label={t('workspaceScopeLabel')}>
           <div className="scope-popover-title">{t('workspaceScopeLabel')}</div>
           <div className="scope-item" title={primary}>
             <Icon name="folder" size={13} />

@@ -9,7 +9,7 @@ function isAttachment(v: unknown): v is Attachment {
   const item = v as Record<string, unknown>
   if (typeof item.path !== 'string' || typeof item.name !== 'string') return false
   if (item.kind === 'file') return true
-  return item.kind === 'image' && typeof item.mimeType === 'string'
+  return (item.kind === 'image' || item.kind === 'audio') && typeof item.mimeType === 'string'
 }
 
 export const DRAFT_CHANGE_EVENT = 'agy:draft-change'

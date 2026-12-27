@@ -15,7 +15,6 @@ const DEVICE_PREFIX_RE = /^\\\\[.?]\\/
 export const WORKSPACE_SCOPE_UNREADABLE = 'WORKSPACE_SCOPE_UNREADABLE'
 
 export interface WorkspaceScopeStoreIo {
-  existsSync?: (p: string) => boolean
   statSync?: (p: string) => { size: number }
   readFileSync: (p: string, enc: BufferEncoding) => string
   writeFileSync: (p: string, data: string, enc: BufferEncoding) => void

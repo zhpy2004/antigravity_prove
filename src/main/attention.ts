@@ -61,6 +61,12 @@ export class TaskbarAttention {
     this.clearCues()
   }
 
+  /** Clear taskbar cues when the current window closes without disposing for future recreated windows. */
+  clearWindowCues(): void {
+    if (this.disposed) return
+    this.clearCues()
+  }
+
   dispose(): void {
     if (this.disposed) return
     this.disposed = true

@@ -1,7 +1,7 @@
 import { skillDraft } from './skill-catalog'
 import { useEffect, useRef, useState } from 'react'
 import type { AgyApi } from '../../../shared/ipc-contract'
-import type { AgyPluginInfo } from '../../../shared/agy-cli-data'
+import { SAFE_PLUGIN_NAME, type AgyPluginInfo } from '../../../shared/agy-cli-data'
 import type {
   ExtensionAction,
   Scope,
@@ -101,9 +101,14 @@ export function ExtensionActions({
               ? '文件已被修改，请重新打开。'
               : 'File changed. Reopen it.'
             : reviewMatch
-              ? zh
-                ? `插件包含待审查钩子，请先在终端运行：agy plugins review ${reviewMatch[1] ?? plugin?.name ?? '<name>'}`
-                : `This plugin has hooks awaiting review. Run: agy plugins review ${reviewMatch[1] ?? plugin?.name ?? '<name>'}`
+              ? (() => {
+                  const fallback =
+                    plugin?.name && SAFE_PLUGIN_NAME.test(plugin.name) ? plugin.name : '<name>'
+                  const cmdName = reviewMatch[1] ?? fallback
+                  return zh
+                    ? `插件包含待审查钩子，请先在终端运行：agy plugins review ${cmdName}`
+                    : `This plugin has hooks awaiting review. Run: agy plugins review ${cmdName}`
+                })()
               : msg.includes('EXT_PLUGIN')
                 ? zh
                   ? 'agy 操作失败，请检查来源、清单和网络。'
