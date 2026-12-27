@@ -5,6 +5,7 @@ import { SkillWidget } from './SkillWidget'
 import { FilePreviewContext, type FileTarget } from '../file-links'
 import { usePathMenu } from './use-path-menu'
 import { useI18n } from '../i18n'
+import { getPreviewScroll, setPreviewScroll } from '../session-continuity'
 import { Icon } from './Icon'
 import { Markdown } from './Markdown'
 import { drafts, draftKey } from './editor-drafts'
@@ -69,7 +70,8 @@ export function FilePreviewPane({
   target,
   narrow,
   onClose,
-  onFiles
+  onFiles,
+  hidden = false
 }: {
   api: AgyApi
   sessionId: string
@@ -77,6 +79,7 @@ export function FilePreviewPane({
   narrow: boolean
   onClose: () => void
   onFiles: () => void
+  hidden?: boolean
 }): React.JSX.Element {
   const { t, lang } = useI18n()
   const [result, setResult] = useState<FilePreview | null>(null)
@@ -88,16 +91,23 @@ export function FilePreviewPane({
   const [expanded, setExpanded] = useState(false)
   const [source, setSource] = useState(!!target.line)
   const close = useRef<HTMLButtonElement>(null)
+  const bodyRef = useRef<HTMLDivElement>(null)
   const { path, line } = target
+  const savedScrollTop = useRef(getPreviewScroll(sessionId, path))
   const [editing, edit] = useState(() => drafts.has(draftKey(sessionId, path)))
   const open = useContext(FilePreviewContext)
   const paths = usePathMenu(api, sessionId)
   const parent = result?.kind === 'directory' ? result.parent : target.parent
   const exploreLabel = t(result?.kind === 'directory' ? 'openInExplorer' : 'revealInFolder')
   const name = folderName(path)
+  useLayoutEffect(() => {
+    if (!hidden && bodyRef.current) bodyRef.current.scrollTop = savedScrollTop.current
+  }, [hidden, sessionId, path])
   useEffect(() => {
-    if (!document.activeElement?.matches('.tools-tab [role="tab"]:focus-visible'))
+    if (!hidden && !document.activeElement?.matches('.tools-tab [role="tab"]:focus-visible'))
       close.current?.focus()
+  }, [hidden, path])
+  useEffect(() => {
     let stale = false
     api.previewFile(sessionId, path).then(
       (data) => {
@@ -114,6 +124,7 @@ export function FilePreviewPane({
 
   // Handle Esc before Composer's window listener can cancel a running agent.
   useEffect(() => {
+    if (hidden) return
     const escape = (event: KeyboardEvent): void => {
       if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing) return
       event.preventDefault()
@@ -122,7 +133,7 @@ export function FilePreviewPane({
     }
     document.addEventListener('keydown', escape)
     return () => document.removeEventListener('keydown', escape)
-  }, [expanded, narrow, onClose])
+  }, [hidden, expanded, narrow, onClose])
 
   const sizeLabel = t(expanded ? 'previewShrink' : 'previewExpand')
   const closeLabel = t(narrow ? 'previewBack' : 'previewClose')
@@ -182,6 +193,7 @@ export function FilePreviewPane({
   return (
     <aside
       className={'file-preview' + (expanded || narrow ? ' full' : '')}
+      hidden={hidden}
       aria-label={t('filePreview')}
       onContextMenu={(e) => paths.context(e, path)}
     >
@@ -257,7 +269,16 @@ export function FilePreviewPane({
           }}
         />
       ) : (
-        <div className="preview-body" key={String(source)} tabIndex={0}>
+        <div
+          className="preview-body"
+          key={String(source)}
+          ref={bodyRef}
+          tabIndex={0}
+          onScroll={(e) => {
+            savedScrollTop.current = e.currentTarget.scrollTop
+            setPreviewScroll(sessionId, path, e.currentTarget.scrollTop)
+          }}
+        >
           {content()}
         </div>
       )}

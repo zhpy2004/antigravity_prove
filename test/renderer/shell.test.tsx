@@ -50,12 +50,12 @@ test('+ New does nothing when the folder picker is cancelled', async () => {
   expect(api.newSession).not.toHaveBeenCalled()
 })
 
-test('+ New creates a session in the picked folder (also via Ctrl+N)', async () => {
+test('+ New creates a session in the picked folder', async () => {
   const api = fakeApi()
   api.pickFolder.mockResolvedValue('C:\\proj')
   const onOpen = vi.fn()
   render(<Sidebar api={api} activeId={null} onOpen={onOpen} />)
-  await userEvent.keyboard('{Control>}n{/Control}')
+  await userEvent.click(screen.getByRole('button', { name: 'New session' }))
   await waitFor(() => expect(api.newSession).toHaveBeenCalledWith('C:\\proj'))
   await waitFor(() =>
     expect(onOpen).toHaveBeenCalledWith(expect.objectContaining({ sessionId: 'new' }), 'C:\\proj')
@@ -79,11 +79,11 @@ test('title bar: session title, and the rail toggle shows/hides the Context card
   await openOne()
   const bar = screen.getByRole('banner')
   expect(bar).toHaveTextContent('Probe')
-  expect(screen.getByText(/^Context/)).toBeInTheDocument()
-  await userEvent.click(within(bar).getByRole('button', { name: 'Hide session rail' }))
   expect(screen.queryByText(/^Context/)).toBeNull()
   await userEvent.click(within(bar).getByRole('button', { name: 'Show session rail' }))
   expect(screen.getByText(/^Context/)).toBeInTheDocument()
+  await userEvent.click(within(bar).getByRole('button', { name: 'Hide session rail' }))
+  expect(screen.queryByText(/^Context/)).toBeNull()
 })
 
 test('title bar: sidebar toggle, also on Ctrl+B', async () => {

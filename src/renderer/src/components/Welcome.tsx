@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { RepoState, BranchList, WorktreeStep } from '../../../shared/git-types'
 import type { AccountQuotaRefreshState, AgyApi } from '../../../shared/ipc-contract'
 import { folderName, normalizeCwd } from '../../../shared/paths'
@@ -16,15 +16,18 @@ import { UsageOverview } from './UsageOverview'
 import { SlashMenu } from './SlashMenu'
 import { useSlash, type SlashCommand } from '../slash'
 import { useAttachments } from '../attachments'
+import { audioMimeForName } from '../../../shared/attachments'
 import { AttachmentChips } from './AttachmentTray'
 import { DropVeil } from './FileDrop'
 import { useFileDrop } from '../file-drop'
 import { MentionMenu } from './MentionMenu'
-import { useMention } from '../mention'
+import { hasMentionToken, removeMentionToken, useMention } from '../mention'
 import type { AgyCliResult } from '../../../shared/agy-cli-data'
 import { useI18n, type MessageKey } from '../i18n'
 import { writeDraft } from '../drafts'
 import { WorktreeControls, WorktreeProgress } from './WorktreeControls'
+import { WorkspaceScopeMenu } from './WorkspaceScopeMenu'
+import { appendUniqueDir, dirKey } from './workspace-scope'
 
 const LAST_FOLDER = 'welcome.lastFolder'
 
@@ -134,6 +137,7 @@ export function Welcome({
   usage,
   commands = [],
   imagesAllowed = true,
+  audioAllowed = false,
   worktreePrefs = {},
   onOpenUsage,
   quotaRefreshState,
@@ -154,6 +158,7 @@ export function Welcome({
   /** The last slash-command list a session received (no session exists here yet). */
   commands?: SlashCommand[]
   imagesAllowed?: boolean
+  audioAllowed?: boolean
   /** Remembered Worktree switch per repo root (settings.git.worktreeByRepo). */
   worktreePrefs?: Record<string, { on: boolean; source?: string }>
   /** "View all" on the usage card: open the usage page in settings. */
@@ -166,6 +171,7 @@ export function Welcome({
   const [folder, setFolder] = useState<string | null>(
     () => initialFolder ?? readStorage(LAST_FOLDER)
   )
+  const [extraDirs, setExtraDirs] = useState<string[]>([])
   const [localChoice, setLocalChoice] = useState<Record<string, string>>(() => defaults ?? {})
   const choice = onDefaultsChange ? (defaults ?? {}) : localChoice
   const [menu, setMenu] = useState<null | 'mode' | 'model' | 'more'>(null)
@@ -175,14 +181,43 @@ export function Welcome({
   const [skillChoice, setSkillChoice] = useState<Record<string, boolean>>({})
   const skillOn = (key: string, fallback: boolean): boolean => skillChoice[key] ?? fallback
   const [text, setText] = useState('')
+  const [cursor, setCursor] = useState(0)
+  const pendingCaretRef = useRef<number | null>(null)
+  const mentionLinksRef = useRef<{ token: string; path: string }[]>([])
   const slash = useSlash(text, commands)
-  const att = useAttachments(api, imagesAllowed)
-  const mention = useMention(api, folder ?? undefined, text)
+  const att = useAttachments(api, imagesAllowed, undefined, audioAllowed)
+  const mention = useMention(api, folder ?? undefined, text, cursor, extraDirs)
   const pickMention = (i: number): void => {
     const r = mention.pick(i)
     if (!r) return
+    pendingCaretRef.current = r.cursor
     setText(r.text)
+    setCursor(r.cursor)
+    mentionLinksRef.current.push({ token: r.token, path: r.attachment.path })
     att.add(r.attachment)
+  }
+  const handleTextChange = (next: string, nextCursor: number): void => {
+    setText(next)
+    setCursor(nextCursor)
+    const kept: { token: string; path: string }[] = []
+    for (const link of mentionLinksRef.current) {
+      if (hasMentionToken(next, link.token)) kept.push(link)
+      else att.removeFirst((a) => a.kind === 'file' && a.path === link.path)
+    }
+    mentionLinksRef.current = kept
+  }
+  const handleRemoveAttachment = (index: number): void => {
+    const item = att.items[index]
+    att.remove(index)
+    if (!item || item.kind !== 'file') return
+    const linkIdx = mentionLinksRef.current.findIndex((l) => l.path === item.path)
+    if (linkIdx < 0) return
+    const [link] = mentionLinksRef.current.splice(linkIdx, 1)
+    setText((cur) => {
+      const next = removeMentionToken(cur, link.token)
+      setCursor((c) => Math.min(c, next.length))
+      return next
+    })
   }
   const [busy, setBusy] = useState(false)
   // The first message while agy makes the session (see start()).
@@ -193,6 +228,12 @@ export function Welcome({
   }, [text])
   const [error, setError] = useState<string | null>(null)
   const inputRef = useRef<HTMLTextAreaElement>(null)
+  useLayoutEffect(() => {
+    if (pendingCaretRef.current === null || !inputRef.current) return
+    const pos = pendingCaretRef.current
+    pendingCaretRef.current = null
+    inputRef.current.setSelectionRange(pos, pos)
+  }, [text])
   const boxRef = useRef<HTMLDivElement>(null)
   // Files dragged over this box show a veil and are attached when dropped.
   const dropZone = useFileDrop(
@@ -279,8 +320,16 @@ export function Welcome({
 
   const applyFolder = (path: string): void => {
     setFolder(path)
+    setExtraDirs((prev) => prev.filter((d) => dirKey(d) !== dirKey(path)))
     writeStorage(LAST_FOLDER, path)
     inputRef.current?.focus()
+  }
+
+  const addExtraDir = async (): Promise<void> => {
+    if (!folder) return
+    const picked = await api.pickFolder()
+    if (!picked) return
+    setExtraDirs((prev) => appendUniqueDir(folder, prev, picked) ?? prev)
   }
 
   const { t, optionName, lang } = useI18n()
@@ -389,9 +438,16 @@ export function Welcome({
         setLaunch((l) => l && { ...l, step: 'session' })
       }
       const features = Object.fromEntries(skills.features.map((f) => [f.key, skillOn(f.key, f.on)]))
-      const created = skills.features.length
-        ? await api.newSession(sessionCwd, features)
-        : await api.newSession(sessionCwd)
+      const created =
+        extraDirs.length > 0
+          ? await api.newSession(
+              sessionCwd,
+              skills.features.length ? features : undefined,
+              extraDirs
+            )
+          : skills.features.length
+            ? await api.newSession(sessionCwd, features)
+            : await api.newSession(sessionCwd)
       lap('session/new')
       setLaunch((l) => l && { ...l, step: 'config' })
       if (worktreeId) {
@@ -490,10 +546,14 @@ export function Welcome({
             <SlashMenu
               items={slash.items}
               index={slash.index}
-              onPick={(i) => setText(`/${slash.items[i].name} `)}
+              onPick={(i) => {
+                const next = `/${slash.items[i].name} `
+                setText(next)
+                setCursor(next.length)
+              }}
             />
           )}
-          <AttachmentChips items={att.items} onRemove={att.remove} />
+          <AttachmentChips items={att.items} onRemove={handleRemoveAttachment} />
           {mention.open && (
             <MentionMenu items={mention.items} index={mention.index} onPick={pickMention} />
           )}
@@ -502,7 +562,15 @@ export function Welcome({
             autoFocus
             onPaste={(e) => {
               const files = [...(e.clipboardData?.files ?? [])]
-              if (!files.some((f) => f.type.startsWith('image/'))) return
+              if (
+                !files.some(
+                  (f) =>
+                    f.type.startsWith('image/') ||
+                    f.type.startsWith('audio/') ||
+                    audioMimeForName(f.name) !== undefined
+                )
+              )
+                return
               e.preventDefault()
               void att.addPasted(files)
             }}
@@ -511,7 +579,12 @@ export function Welcome({
             value={text}
             rows={3}
             disabled={busy && !launch}
-            onChange={(e) => setText(e.target.value)}
+            onChange={(e) =>
+              handleTextChange(e.target.value, e.target.selectionStart ?? e.target.value.length)
+            }
+            onClick={(e) => setCursor(e.currentTarget.selectionStart ?? text.length)}
+            onSelect={(e) => setCursor(e.currentTarget.selectionStart ?? text.length)}
+            onKeyUp={(e) => setCursor(e.currentTarget.selectionStart ?? text.length)}
             onKeyDown={(e) => {
               if (mention.open && !e.nativeEvent.isComposing) {
                 if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
@@ -587,19 +660,28 @@ export function Welcome({
             />
           )}
           <div className="composer-bar">
-            <button
-              type="button"
-              className="pill"
-              aria-label={
-                folder ? t('folderLabel', { name: folderName(folder) }) : t('chooseFolder')
-              }
-              title={folder ?? t('chooseFolderTip')}
-              onClick={() => void choose()}
-            >
-              <Icon name="folder" size={14} />
-              <span className="label">{folder ? folderName(folder) : t('chooseFolder')}</span>
-              <Icon name="chevronDown" size={12} />
-            </button>
+            {folder ? (
+              <WorkspaceScopeMenu
+                primary={folder}
+                extraDirs={extraDirs}
+                disabled={busy}
+                onPickPrimary={() => void choose()}
+                onAdd={addExtraDir}
+                onRemove={(dir) => setExtraDirs((prev) => prev.filter((d) => d !== dir))}
+              />
+            ) : (
+              <button
+                type="button"
+                className="pill"
+                aria-label={t('chooseFolder')}
+                title={t('chooseFolderTip')}
+                onClick={() => void choose()}
+              >
+                <Icon name="folder" size={14} />
+                <span className="label">{t('chooseFolder')}</span>
+                <Icon name="chevronDown" size={12} />
+              </button>
+            )}
             {(mode || skills.features.length > 0) && (
               <PillMenu
                 control="mode"
@@ -608,6 +690,7 @@ export function Welcome({
                 tone={mode && valueOf('mode') !== 'default' ? valueOf('mode') : undefined}
                 open={menu === 'mode'}
                 onOpenChange={(o) => setMenu(o ? 'mode' : null)}
+                onAfterPick={() => inputRef.current?.focus()}
                 groups={[
                   ...(mode
                     ? [
@@ -649,6 +732,7 @@ export function Welcome({
                 icon="sparkle"
                 open={menu === 'model'}
                 onOpenChange={(o) => setMenu(o ? 'model' : null)}
+                onAfterPick={() => inputRef.current?.focus()}
                 groups={[
                   {
                     id: 'model',
@@ -679,6 +763,7 @@ export function Welcome({
               valueOf={(o) => valueOf(o.id) ?? o.currentValue}
               open={menu === 'more'}
               onOpenChange={(o) => setMenu(o ? 'more' : null)}
+              onAfterPick={() => inputRef.current?.focus()}
               onPick={(id, value) => pick(id)(value)}
             />
             <button

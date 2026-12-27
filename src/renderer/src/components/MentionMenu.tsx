@@ -19,6 +19,7 @@ export function MentionMenu({
           role="option"
           aria-selected={i === index}
           className={`slash-item${i === index ? ' on' : ''}`}
+          title={f}
           onMouseDown={(e) => {
             e.preventDefault()
             onPick(i)

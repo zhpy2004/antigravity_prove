@@ -19,8 +19,12 @@ export function AttachmentChips({
       {items.map((a, i) => {
         const thumb = a.kind === 'image' ? thumbFor(a.path) : undefined
         return (
-          <li key={`${a.path}-${i}`} className="attachment" title={a.path}>
-            {thumb ? <img src={thumb} alt={a.name} /> : <Icon name="file" size={14} />}
+          <li key={`${a.path}-${i}`} className="attachment" data-kind={a.kind} title={a.path}>
+            {thumb ? (
+              <img src={thumb} alt={a.name} />
+            ) : (
+              <Icon name={a.kind === 'audio' ? 'audio' : 'file'} size={14} />
+            )}
             <span className="attachment-name">{a.name}</span>
             {onRemove && (
               <button

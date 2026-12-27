@@ -27,11 +27,11 @@ test('empty input does not send', async () => {
   expect(api.send).not.toHaveBeenCalled()
 })
 
-test('Esc cancels only while running', async () => {
+test('double-Esc cancels only while running', async () => {
   const api = fakeApi()
   const idle = turn1View()
   const { rerender } = render(<Composer view={idle} sessionId="s1" api={api} queue={[]} />)
-  await userEvent.type(input(), '{Escape}')
+  await userEvent.type(input(), '{Escape}{Escape}')
   expect(api.cancel).not.toHaveBeenCalled()
   rerender(
     <Composer
@@ -41,6 +41,8 @@ test('Esc cancels only while running', async () => {
       queue={[]}
     />
   )
+  await userEvent.type(input(), '{Escape}')
+  expect(api.cancel).not.toHaveBeenCalled()
   await userEvent.type(input(), '{Escape}')
   expect(api.cancel).toHaveBeenCalledWith('s1')
 })

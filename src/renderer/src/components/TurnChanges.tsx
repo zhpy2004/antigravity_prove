@@ -1,24 +1,39 @@
-import { memo, useMemo, useState } from 'react'
+import { memo, useContext, useMemo } from 'react'
 import type { ToolItem } from '../../../shared/types'
+import { OpenDiffContext } from '../file-links'
 import { useI18n } from '../i18n'
+import { useDisclosureState } from '../session-continuity'
+import { CollapsiblePanel } from './CollapsiblePanel'
 import { Diff } from './Diff'
 import { Icon } from './Icon'
 import { summarizeChanges } from './turn-changes'
 
 export const TurnChanges = memo(
-  function TurnChanges({ diffs }: { diffs: ToolItem['diffs'] }): React.JSX.Element | null {
-    const [open, setOpen] = useState(false)
+  function TurnChanges({
+    diffs,
+    sessionId,
+    disclosureKey
+  }: {
+    diffs: ToolItem['diffs']
+    sessionId?: string
+    disclosureKey?: string
+  }): React.JSX.Element | null {
+    const [open, toggleOpen] = useDisclosureState(sessionId, disclosureKey ?? 'changes')
     const { t } = useI18n()
+    const onOpenDiff = useContext(OpenDiffContext)
     const { files, totals, edits } = useMemo(() => summarizeChanges(diffs), [diffs])
     if (!files) return null
+    const pathHeader = (path: string): React.JSX.Element =>
+      onOpenDiff ? (
+        <button type="button" className="diff-path diff-path-btn" onClick={() => onOpenDiff(path)}>
+          {path}
+        </button>
+      ) : (
+        <div className="diff-path">{path}</div>
+      )
     return (
       <div className="turn-changes">
-        <button
-          type="button"
-          className="changes-toggle"
-          aria-expanded={open}
-          onClick={() => setOpen(!open)}
-        >
+        <button type="button" className="changes-toggle" aria-expanded={open} onClick={toggleOpen}>
           <Icon name="pencil" size={16} />
           <span>{t(files === 1 ? 'activityChangedOne' : 'activityChanged', { count: files })}</span>
           {totals && (
@@ -31,13 +46,13 @@ export const TurnChanges = memo(
               <span>−{totals.removed}</span>
             </span>
           )}
-          <Icon name={open ? 'chevronDown' : 'chevronRight'} size={14} />
+          <Icon name="chevronRight" size={14} className="disc-chev" />
         </button>
-        {open &&
-          edits.map(({ edit, changes }, i) =>
+        <CollapsiblePanel open={open}>
+          {edits.map(({ edit, changes }, i) =>
             changes?.length ? (
               <div className="diff" key={i}>
-                <div className="diff-path">{edit.path}</div>
+                {pathHeader(edit.path)}
                 <pre className="diff-body">
                   {changes.map((line, n) => (
                     <span key={n} className={`diff-line ${line.kind}`}>
@@ -46,10 +61,16 @@ export const TurnChanges = memo(
                   ))}
                 </pre>
               </div>
+            ) : onOpenDiff ? (
+              <div className="diff" key={i}>
+                {pathHeader(edit.path)}
+                <Diff {...edit} showPath={false} />
+              </div>
             ) : (
               <Diff key={i} {...edit} />
             )
           )}
+        </CollapsiblePanel>
       </div>
     )
   },

@@ -1,4 +1,4 @@
-import { act, fireEvent, render } from '@testing-library/react'
+import { fireEvent, render } from '@testing-library/react'
 import { vi } from 'vitest'
 import { applyHostEvent, applyUpdate, emptyView } from '../../src/shared/transcript'
 import type { SessionView } from '../../src/shared/types'
@@ -26,25 +26,27 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
-test('a streaming reply eases a new batch in instead of pasting it at once', () => {
-  const api = fakeApi()
-  const { rerender } = render(<Chat view={viewWith(REPLY, true)} api={api} />)
-  expect(shownReply().length).toBeLessThan(REPLY.length)
-  act(() => void vi.advanceTimersByTime(400))
-  expect(shownReply()).toBe(REPLY)
+test('a streaming reply renders each coalesced batch immediately without a 16ms re-parse loop', () => {
+  const intervalSpy = vi.spyOn(globalThis, 'setInterval')
+  try {
+    const api = fakeApi()
+    const { rerender } = render(<Chat view={viewWith(REPLY, true)} api={api} />)
+    expect(shownReply()).toBe(REPLY)
+    expect(intervalSpy.mock.calls.some(([, ms]) => ms === 16)).toBe(false)
 
-  const more = `${REPLY} Next I will update the README.`
-  rerender(<Chat view={viewWith(more, true)} api={api} />)
-  expect(shownReply().length).toBeLessThan(more.length)
-  expect(shownReply().startsWith(REPLY)).toBe(true)
-  act(() => void vi.advanceTimersByTime(400))
-  expect(shownReply()).toBe(more)
+    const more = `${REPLY} Next I will update the README.`
+    rerender(<Chat view={viewWith(more, true)} api={api} />)
+    expect(shownReply()).toBe(more)
+    expect(intervalSpy.mock.calls.some(([, ms]) => ms === 16)).toBe(false)
+  } finally {
+    intervalSpy.mockRestore()
+  }
 })
 
-test('when the turn ends the whole reply shows at once', () => {
+test('when the turn ends the whole reply stays visible in full', () => {
   const api = fakeApi()
   const { rerender } = render(<Chat view={viewWith(REPLY, true)} api={api} />)
-  expect(shownReply().length).toBeLessThan(REPLY.length)
+  expect(shownReply()).toBe(REPLY)
   rerender(<Chat view={viewWith(REPLY, false)} api={api} />)
   expect(shownReply()).toBe(REPLY)
 })

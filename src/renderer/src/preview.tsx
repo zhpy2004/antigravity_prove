@@ -185,8 +185,15 @@ let previewSettings: AppSettings = {
 }
 
 const api: AgyApi = {
+  closeSession: () => Promise.resolve(),
+  async loadedIds() {
+    return [SID]
+  },
   async changeConversation(_id, labels) {
     return labels
+  },
+  async setAdditionalDirectories() {
+    return 'reloaded'
   },
   async listSessions() {
     return [
@@ -242,6 +249,16 @@ const api: AgyApi = {
       configOptions: previewOptions,
       tierName: 'Antigravity Starter Quota'
     } as SessionInit
+  },
+  async resumeSession(id) {
+    return {
+      sessionId: id,
+      configOptions: previewOptions,
+      tierName: 'Antigravity Starter Quota'
+    } as SessionInit
+  },
+  async sessionSnapshot() {
+    return null
   },
   async newSession() {
     return {

@@ -86,6 +86,11 @@ export type PermissionOutcome =
 export interface PromptResult {
   stopReason: 'end_turn' | 'max_tokens' | 'max_turn_requests' | 'refusal' | 'cancelled'
   usage?: Record<string, number>
+  _meta?: {
+    antigravity?: {
+      turnUsage?: Record<string, unknown>
+    }
+  }
 }
 /** The subscription tier agy reports in session/new|load `_meta.antigravity.tier`. */
 export interface Tier {
@@ -121,8 +126,9 @@ export interface SessionInit {
   /** = tier.name (kept for the composer badge). */
   tierName?: string
   tier?: Tier
+  additionalDirectories?: string[]
 }
-/** A branch inherits conversation text, never authorizations or live tool state. */
+/** A branch inherits conversation text (excerpt) or full server history (native). */
 export interface ForkTurn {
   user: string
   assistant: string
@@ -132,18 +138,23 @@ export interface ForkTurn {
 export interface ForkOrigin {
   parent: string
   turn: number
+  mode?: 'native' | 'excerpt'
 }
 export interface ForkResult {
   init: SessionInit
   cwd: string
+  mode?: 'native' | 'excerpt'
 }
 /** What agy says about itself in `initialize`. */
 export interface AgentInfo {
   name?: string
   version?: string
   authMethods: { id: string; name: string; description?: string }[]
-  promptCapabilities: { image: boolean; embeddedContext: boolean }
+  promptCapabilities: { image: boolean; audio?: boolean; embeddedContext: boolean }
   canLoadSession?: boolean
+  canResumeSession?: boolean
+  canAdditionalDirectories?: boolean
+  canForkSession?: boolean
   canLogout: boolean
 }
 export interface ConversationLabels {
@@ -205,6 +216,7 @@ export type HostEvent =
       turns: ForkTurn[]
       shortened?: boolean
     }
+  | { kind: 'workspace_scope'; additionalDirectories: string[] }
   | { kind: 'turn_start'; text: string; attachments?: Attachment[] }
   /** An informational line in the transcript (e.g. a missing attachment); the turn goes on. */
   | { kind: 'notice'; text: string }
@@ -223,14 +235,21 @@ export type HostEvent =
   | { kind: 'ask_resolved'; askId: string; answers: AskAnswers | 'cancelled' }
   /** Not answered within the in-turn wait: the turn goes on without it, the card stays open. */
   | { kind: 'ask_deferred'; askId: string }
-  | { kind: 'permission'; requestKey: string; params: PermissionView; autoApproved?: true }
+  | {
+      kind: 'permission'
+      requestKey: string
+      params: PermissionView
+      autoApproved?: true
+      wakeup?: true
+    }
   | { kind: 'permission_resolved'; requestKey: string; resolution: PermissionResolution }
+  | { kind: 'wakeup' }
   | { kind: 'agent_exit'; code: number | null }
   | { kind: 'turn_error'; message: string } // session/prompt failed with an RPC error (agent still alive)
   /** The session is reloaded so agy gets the new plugin features (start → done | failed). */
-  | { kind: 'reload'; phase: 'start' }
+  | { kind: 'reload'; phase: 'start'; mode?: 'resume' | 'load' }
   | { kind: 'reload'; phase: 'done'; configOptions: ConfigOption[] }
-  | { kind: 'reload'; phase: 'failed'; message: string }
+  | { kind: 'reload'; phase: 'failed'; message: string; silent?: true }
 
 export interface ToolItem {
   type: 'tool'
@@ -251,6 +270,7 @@ export interface ToolItem {
   startedAt?: number
   exitCode?: number
   rawInput?: unknown
+  wakeup?: true
 }
 export type TranscriptItem =
   // `echo` (user items only): live echo of a host-sent prompt seen so far, so it is not shown twice.
@@ -263,6 +283,7 @@ export type TranscriptItem =
       durationMs?: number
       /** user items: images / files sent with the message (shown by the host). */
       attachments?: Attachment[]
+      wakeup?: true
     }
   | ToolItem
   | {
@@ -270,6 +291,7 @@ export type TranscriptItem =
       id: string
       params: PermissionView
       resolution?: PermissionResolution
+      wakeup?: true
     }
   | {
       type: 'ask'
@@ -281,12 +303,18 @@ export type TranscriptItem =
     }
   /** resetAt: when agy's quota resets (epoch ms), parsed from a quota error. */
   | { type: 'notice'; id: string; text: string; resetAt?: number }
+export interface TranscriptSnapshot {
+  sessionId: string
+  items: TranscriptItem[]
+  truncated: boolean
+}
 export interface SessionView {
   sessionId: string
   fork?: ForkOrigin
   forkShortened?: boolean
   title?: string
   cwd?: string
+  additionalDirectories?: string[]
   tierName?: string
   items: TranscriptItem[]
   plan: PlanStep[]
@@ -298,6 +326,10 @@ export interface SessionView {
   exited: boolean
   /** session/load in flight: agy is still replaying history into this view. */
   loading?: boolean
+  /** Local snapshot rendered; background session/resume is still attaching (sending paused). */
+  connecting?: boolean
+  /** True when the local cold-open snapshot only contains the most recent tail of a large transcript. */
+  snapshotTruncated?: boolean
   /** Reloading to apply changed plugin features (set with `loading`). */
   applying?: boolean
   /** Restore the previous transcript if an ACP reload fails mid-replay. */
@@ -318,22 +350,24 @@ export interface QueuedPrompt {
   attachments?: Attachment[]
 }
 
-/** A file sent with a message. Images go inline; other files as links agy reads itself. */
+/** A file sent with a message. Images and bounded audio go inline; other files as links agy reads itself. */
 export type Attachment =
   | { kind: 'image'; path: string; name: string; mimeType: string }
+  | { kind: 'audio'; path: string; name: string; mimeType: string }
   | { kind: 'file'; path: string; name: string }
 
 /** ACP session/prompt content blocks this app sends. */
 export type PromptBlock =
   | { type: 'text'; text: string }
   | { type: 'image'; data: string; mimeType: string }
+  | { type: 'audio'; data: string; mimeType: string }
   | { type: 'resource_link'; uri: string; name: string }
 export type QueueOp =
   | { kind: 'edit'; id: string; text: string }
   | { kind: 'remove'; id: string }
   | { kind: 'move'; id: string; toIndex: number }
 export type ManagerEvent = { sessionId: string } & (
-  | { type: 'update'; update: AcpSessionUpdate }
+  | { type: 'update'; update: AcpSessionUpdate; wakeup?: true }
   | { type: 'host'; event: HostEvent }
   | { type: 'queue'; items: QueuedPrompt[] }
 )

@@ -45,6 +45,7 @@ export function WorkspaceTools({
   catalogOptions,
   onDiff,
   onActivate,
+  hidden = false,
   children
 }: {
   dock: Dock
@@ -52,6 +53,7 @@ export function WorkspaceTools({
   catalogOptions?: ConfigOption[]
   onDiff: (path?: string) => void
   onActivate: (id: string) => void
+  hidden?: boolean
   children: ReactNode
 }): React.JSX.Element {
   const { state, act, error, zh } = useWorkspace(d)
@@ -116,14 +118,14 @@ export function WorkspaceTools({
     return () => resize.disconnect()
   }, [selected])
   useEffect(() => {
-    if (!menu) return
+    if (!menu || hidden) return
     const outside = (e: PointerEvent): void => {
       if (!header.current?.contains(e.target as Node)) setMenuState(undefined)
     }
     document.addEventListener('pointerdown', outside)
     header.current?.querySelector<HTMLElement>('[role=menuitem]')?.focus()
     return () => document.removeEventListener('pointerdown', outside)
-  }, [menu])
+  }, [menu, hidden])
   const add = async (kind: Pane, shell?: ShellName): Promise<void> => {
     setMenu(undefined)
     if (kind === 'file') {
@@ -176,6 +178,7 @@ export function WorkspaceTools({
     <aside
       aria-label={zh ? '工作区工具' : 'Workspace tools'}
       className={'workspace-tools' + (l.big ? ' tools-large' : '')}
+      hidden={hidden}
       style={{ width: l.width ?? '44vw' }}
     >
       <div

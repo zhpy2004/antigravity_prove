@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { AppSettings } from '../../../../shared/app-settings'
 import type {
   ChangesSummary,
@@ -13,13 +13,19 @@ import type { SessionView } from '../../../../shared/types'
 import { requestSubmitComments, useComments } from '../../comments-store'
 import { useGitDiff, type PrState } from '../../git-store'
 import { useI18n, type MessageKey } from '../../i18n'
+import { isEditableOrModal } from '../../keyboard-guard'
+import {
+  getDiffOverrides,
+  getDiffScroll,
+  setDiffOverrides,
+  setDiffScroll,
+  useViewedFiles
+} from '../../session-continuity'
 import { CommentCard } from './CommentBox'
 import { DiffFileBlock } from './DiffFileBlock'
 import { DiffToolbar } from './DiffToolbar'
 import { PrButton } from './PrButton'
-import { CHAT_MIN, PANE_MIN, clampPaneWidth } from './pane-width'
 
-const KEY_STEP = 16
 const BIG_LINES = 3000
 const BIG_BYTES = 1024 * 1024
 const MANY_FILES = 100
@@ -30,6 +36,33 @@ interface Entry {
   stat: FileStat
   file?: DiffFile
   big: boolean
+}
+
+interface StepTarget {
+  path: string
+  hunkIndex: number | null
+}
+
+function resolveFocusPath(
+  focusPath: string | undefined,
+  entries: Entry[],
+  root: string | undefined
+): string | undefined {
+  if (!focusPath) return undefined
+  if (entries.some((e) => e.stat.path === focusPath)) return focusPath
+  const slash = focusPath.replace(/\\/g, '/')
+  if (entries.some((e) => e.stat.path === slash)) return slash
+  if (root) {
+    const base = root.replace(/\\/g, '/').replace(/\/+$/, '')
+    const win = /^[a-z]:\//i.test(base)
+    const prefix = (win ? base.toLowerCase() : base) + '/'
+    const candidate = win ? slash.toLowerCase() : slash
+    if (candidate.startsWith(prefix)) {
+      const rel = slash.slice(prefix.length)
+      if (entries.some((e) => e.stat.path === rel)) return rel
+    }
+  }
+  return undefined
 }
 
 function toEntries(stats: FileStat[], files: DiffFile[]): Entry[] {
@@ -64,7 +97,8 @@ export function DiffPane({
   settings,
   onSettings,
   pr,
-  branchPrefix = 'agy'
+  branchPrefix = 'agy',
+  hidden = false
 }: {
   api: AgyApi
   view: SessionView
@@ -81,6 +115,7 @@ export function DiffPane({
   pr?: { state: PrState | null }
   /** Prefix of branch names the agent creates (settings.git.branchPrefix). */
   branchPrefix?: string
+  hidden?: boolean
 }): React.JSX.Element {
   const { t } = useI18n()
   const [scope, setScope] = useState<GitScope>('all')
@@ -101,7 +136,7 @@ export function DiffPane({
     () => JSON.stringify([summary, compareVersion]),
     [summary, compareVersion]
   )
-  const { result, files, loading, error } = useGitDiff(api, view, req, refreshKey)
+  const { result, files, loading, error } = useGitDiff(api, view, req, refreshKey, !hidden)
 
   const entries = useMemo(
     () => (scope === 'commit' && !commit ? [] : toEntries(result?.files ?? [], files)),
@@ -111,6 +146,11 @@ export function DiffPane({
 
   // Pending comments, matched to the diff after every refresh.
   const sessionId = view.sessionId
+  const [viewedFiles, toggleViewed] = useViewedFiles(sessionId)
+  const viewedCount = useMemo(
+    () => entries.reduce((n, e) => n + (viewedFiles.has(e.stat.path) ? 1 : 0), 0),
+    [entries, viewedFiles]
+  )
   const { comments, byPath, add, update, remove, reanchorAll } = useComments(sessionId)
   const lineActions = useMemo(
     () => ({ sessionId, add, update, remove }),
@@ -137,75 +177,115 @@ export function DiffPane({
   }, [notice])
   const fail = (m: MessageKey): void => setNotice(m)
 
+  const repoRoot = result?.repo.kind === 'repo' ? result.repo.root : undefined
+  const resolvedFocusPath = useMemo(
+    () => resolveFocusPath(focusPath, entries, repoRoot),
+    [focusPath, entries, repoRoot]
+  )
   // Per-file choices; a file with none follows the defaults (large ones start closed).
-  const [overrides, setOverrides] = useState<Record<string, boolean>>({})
+  const [overrides, setOverridesState] = useState<Record<string, boolean>>(() =>
+    getDiffOverrides(sessionId)
+  )
+  const setOverrides = useCallback(
+    (
+      update: Record<string, boolean> | ((prev: Record<string, boolean>) => Record<string, boolean>)
+    ): void => {
+      setOverridesState((prev) => {
+        const next = typeof update === 'function' ? update(prev) : update
+        setDiffOverrides(sessionId, next)
+        return next
+      })
+    },
+    [sessionId]
+  )
   const isOpen = (e: Entry): boolean =>
-    overrides[e.stat.path] ?? (e.stat.path === focusPath || !(many || e.big))
+    overrides[e.stat.path] ?? (e.stat.path === resolvedFocusPath || !(many || e.big))
   const setAll = (open: boolean): void =>
     setOverrides(Object.fromEntries(entries.map((e) => [e.stat.path, open])))
 
+  const stepTargets = useMemo<StepTarget[]>(
+    () =>
+      entries.flatMap((e): StepTarget[] =>
+        e.file && e.file.hunks.length > 0
+          ? e.file.hunks.map((_, hunkIndex) => ({ path: e.stat.path, hunkIndex }))
+          : [{ path: e.stat.path, hunkIndex: null }]
+      ),
+    [entries]
+  )
+  const [activeStep, setActiveStep] = useState<{
+    sessionId: string
+    path: string
+    hunkIndex: number | null
+    seq: number
+  } | null>(null)
+  const currentStep = activeStep?.sessionId === sessionId ? activeStep : null
+  const currentStepRef = useRef(currentStep)
+  useEffect(() => {
+    currentStepRef.current = currentStep
+  }, [currentStep])
+  useEffect(() => {
+    if (hidden || stepTargets.length === 0) return
+    const onKeyDown = (e: KeyboardEvent): void => {
+      if (e.defaultPrevented || e.isComposing || e.ctrlKey || e.metaKey || e.altKey) return
+      if (e.key !== 'j' && e.key !== 'k') return
+      if (isEditableOrModal(e.target)) return
+      e.preventDefault()
+      const delta = e.key === 'j' ? 1 : -1
+      const prev = currentStepRef.current
+      const cur = prev
+        ? stepTargets.findIndex((t) => t.path === prev.path && t.hunkIndex === prev.hunkIndex)
+        : -1
+      const nextIndex =
+        cur === -1
+          ? delta > 0
+            ? 0
+            : stepTargets.length - 1
+          : (cur + delta + stepTargets.length) % stepTargets.length
+      const next = stepTargets[nextIndex]
+      const updated = {
+        sessionId,
+        path: next.path,
+        hunkIndex: next.hunkIndex,
+        seq: (prev?.seq ?? 0) + 1
+      }
+      currentStepRef.current = updated
+      setOverrides((o) => (o[next.path] === true ? o : { ...o, [next.path]: true }))
+      setActiveStep(updated)
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [hidden, sessionId, setOverrides, stepTargets])
+
   // Bring the asked-for file into view (once per request, when its block exists).
   const listRef = useRef<HTMLDivElement>(null)
+  const savedScrollTop = useRef(getDiffScroll(sessionId))
+  useLayoutEffect(() => {
+    if (!hidden && listRef.current) listRef.current.scrollTop = savedScrollTop.current
+  }, [hidden, sessionId])
   const scrolled = useRef<string | null>(null)
-  const hasFocus = !!focusPath && entries.some((e) => e.stat.path === focusPath)
   useEffect(() => {
-    if (!focusPath || !hasFocus) return
-    const token = `${focusSeq ?? 0}:${focusPath}`
+    if (hidden || !resolvedFocusPath) return
+    const token = `${focusSeq ?? 0}:${resolvedFocusPath}`
     if (scrolled.current === token) return
     const el = [...(listRef.current?.querySelectorAll<HTMLElement>('[data-path]') ?? [])].find(
-      (n) => n.dataset.path === focusPath
+      (n) => n.dataset.path === resolvedFocusPath
     )
     if (!el) return
     scrolled.current = token
     el.scrollIntoView?.({ block: 'start' })
-  }, [focusPath, focusSeq, hasFocus])
-
-  // Width: dragged locally, written to settings once when the drag ends.
-  const paneRef = useRef<HTMLElement>(null)
-  const [drag, setDrag] = useState<{ w: number; active: boolean } | null>(null)
-  const dragStart = useRef<{ x: number; w: number; max: number; last: number } | null>(null)
-  if (drag && !drag.active && settings.paneWidth === drag.w) setDrag(null)
-  const maxWidth = (): number => {
-    const parent = paneRef.current?.parentElement
-    if (!parent) return Infinity
-    let others = 0
-    for (const c of parent.children)
-      if (c !== paneRef.current && !c.classList.contains('main'))
-        others += (c as HTMLElement).offsetWidth
-    return parent.clientWidth - others - CHAT_MIN
-  }
-  // What the window leaves for the pane; re-measured when it resizes.
-  const [room, setRoom] = useState(Infinity)
-  useLayoutEffect(() => {
-    const measure = (): void => setRoom(maxWidth())
-    measure()
-    window.addEventListener('resize', measure)
-    return () => window.removeEventListener('resize', measure)
-  }, [])
-  const width = clampPaneWidth(drag?.w ?? settings.paneWidth, room)
-  // An unmount in the middle of a drag must not leave the cursor lock on the page.
-  useEffect(() => () => document.body.classList.remove('resizing'), [])
-  const save = (w: number): void => {
-    if (w !== settings.paneWidth) onSettings({ ...settings, paneWidth: w })
-  }
-  const onSeparatorKey = (e: React.KeyboardEvent): void => {
-    const step = e.shiftKey ? KEY_STEP * 3 : KEY_STEP
-    // The pane grows to the left.
-    if (e.key === 'ArrowLeft') save(clampPaneWidth(width + step, maxWidth()))
-    else if (e.key === 'ArrowRight') save(clampPaneWidth(width - step, maxWidth()))
-    else return
-    e.preventDefault()
-  }
-  const endDrag = (e: React.PointerEvent<HTMLDivElement>): void => {
-    const s = dragStart.current
-    if (!s) return
-    dragStart.current = null
-    e.currentTarget.releasePointerCapture?.(e.pointerId)
-    document.body.classList.remove('resizing')
-    const w = s.last
-    setDrag({ w, active: false })
-    save(w)
-  }
+  }, [hidden, resolvedFocusPath, focusSeq])
+  useEffect(() => {
+    if (hidden || !currentStep || !listRef.current) return
+    const el =
+      currentStep.hunkIndex !== null
+        ? [...listRef.current.querySelectorAll<HTMLElement>('[data-hunk-key]')].find(
+            (n) => n.dataset.hunkKey === `${currentStep.path}#${currentStep.hunkIndex}`
+          )
+        : [...listRef.current.querySelectorAll<HTMLElement>('[data-path]')].find(
+            (n) => n.dataset.path === currentStep.path
+          )
+    el?.scrollIntoView?.({ block: 'nearest' })
+  }, [hidden, currentStep])
 
   const base = result?.base ?? summary?.base
   const commits = result?.commits ?? NO_COMMITS
@@ -246,6 +326,14 @@ export function DiffPane({
         outdated={byPath.get(e.stat.path)?.outdated ?? NO_COMMENTS}
         actions={lineActions}
         big={e.big}
+        active={currentStep?.path === e.stat.path}
+        activeHunkIndex={
+          currentStep?.path === e.stat.path && currentStep.hunkIndex !== null
+            ? currentStep.hunkIndex
+            : undefined
+        }
+        viewed={viewedFiles.has(e.stat.path)}
+        onToggleViewed={() => toggleViewed(e.stat.path)}
         expanded={isOpen(e)}
         onFail={fail}
         onToggle={() => setOverrides((o) => ({ ...o, [e.stat.path]: !isOpen(e) }))}
@@ -255,44 +343,18 @@ export function DiffPane({
   return (
     <section
       className="diff-pane"
-      ref={paneRef}
+      hidden={hidden}
       role="region"
       aria-label={t('diffPane')}
       aria-busy={loading}
-      style={{ width }}
       onKeyDown={(e) => {
         // Ctrl+Enter anywhere in the pane sends the pending comments now.
-        if (e.key !== 'Enter' || !(e.ctrlKey || e.metaKey) || e.defaultPrevented) return
+        if (hidden || e.key !== 'Enter' || !(e.ctrlKey || e.metaKey) || e.defaultPrevented) return
         if (e.nativeEvent.isComposing || comments.length === 0) return
         e.preventDefault()
         requestSubmitComments(sessionId)
       }}
     >
-      <div
-        className="diff-resize"
-        role="separator"
-        aria-label={t('resizeDiff')}
-        aria-orientation="vertical"
-        aria-valuenow={width}
-        aria-valuemin={PANE_MIN}
-        tabIndex={0}
-        onKeyDown={onSeparatorKey}
-        onPointerDown={(e) => {
-          dragStart.current = { x: e.clientX, w: width, max: maxWidth(), last: width }
-          e.currentTarget.setPointerCapture?.(e.pointerId)
-          document.body.classList.add('resizing')
-          setDrag({ w: width, active: true })
-        }}
-        onPointerMove={(e) => {
-          const s = dragStart.current
-          if (!s) return
-          s.last = clampPaneWidth(s.w + s.x - e.clientX, s.max)
-          setDrag({ w: s.last, active: true })
-        }}
-        onPointerUp={endDrag}
-        onPointerCancel={endDrag}
-        onLostPointerCapture={endDrag}
-      />
       <DiffToolbar
         api={api}
         cwd={view.cwd}
@@ -317,7 +379,12 @@ export function DiffPane({
         }
       />
       {entries.length > 0 && (
-        <div className="diff-count">{t('diffFiles', { n: entries.length })}</div>
+        <div className="diff-count">
+          <span>{t('diffFiles', { n: entries.length })}</span>
+          <span className="diff-progress">
+            {t('diffViewedProgress', { done: viewedCount, total: entries.length })}
+          </span>
+        </div>
       )}
       {error && result && (
         <div className="diff-note diff-stale" role="status">
@@ -329,7 +396,14 @@ export function DiffPane({
           {t(notice)}
         </div>
       )}
-      <div className="diff-files" ref={listRef}>
+      <div
+        className="diff-files"
+        ref={listRef}
+        onScroll={(e) => {
+          savedScrollTop.current = e.currentTarget.scrollTop
+          setDiffScroll(sessionId, e.currentTarget.scrollTop)
+        }}
+      >
         {orphans.length > 0 && (
           <section className="dp-orphans" aria-label={t('orphanComments')}>
             <div className="dp-orphans-title">{t('orphanComments')}</div>

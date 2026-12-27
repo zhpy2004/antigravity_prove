@@ -39,7 +39,8 @@ import type {
   RuntimeCatalog,
   SessionInit,
   ForkResult,
-  SessionSummary
+  SessionSummary,
+  TranscriptSnapshot
 } from './types'
 
 export type CatalogSurface = 'welcome' | 'settings' | 'session'
@@ -68,6 +69,8 @@ export type HostBroadcast =
   | { type: 'version-notice'; notice: AgyVersionNotice | null }
   /** A system notification was clicked: bring that session to front. */
   | { type: 'activate'; sessionId: string }
+  /** Updated list of session IDs currently loaded in agy Core memory. */
+  | { type: 'loaded'; ids: string[] }
   /** Google login in its own window: waiting, then done / failed (window closed) / timeout. */
   | { type: 'login'; state: 'waiting' | 'done' | 'failed' | 'timeout' }
   /** The agent created a PR in this session; it is bound to the session and branch. */
@@ -121,6 +124,11 @@ export type AgyMethod =
   | 'newSession'
   | 'forkSession'
   | 'loadSession'
+  | 'resumeSession'
+  | 'setAdditionalDirectories'
+  | 'sessionSnapshot'
+  | 'closeSession'
+  | 'loadedIds'
   | 'changeConversation'
   | 'listSessions'
   | 'send'
@@ -196,6 +204,11 @@ const METHODS: ReadonlySet<string> = new Set<AgyMethod>([
   'newSession',
   'forkSession',
   'loadSession',
+  'resumeSession',
+  'setAdditionalDirectories',
+  'sessionSnapshot',
+  'closeSession',
+  'loadedIds',
   'changeConversation',
   'listSessions',
   'send',
@@ -275,12 +288,33 @@ export function isAgyMethod(x: unknown): x is AgyMethod {
 
 export interface AgyApi {
   /** `features`: the welcome page's plugin toggles for the new session (feature key → on). */
-  newSession(cwd: string, features?: Record<string, boolean>): Promise<SessionInit>
-  forkSession(parent: string, turn: number, name: string): Promise<ForkResult>
+  newSession(
+    cwd: string,
+    features?: Record<string, boolean>,
+    additionalDirectories?: string[]
+  ): Promise<SessionInit>
+  forkSession(
+    parent: string,
+    turn: number | null,
+    name: string,
+    opts?: { mode?: 'auto' | 'excerpt'; worktree?: boolean }
+  ): Promise<ForkResult>
   loadSession(id: string, cwd: string): Promise<SessionInit>
+  resumeSession(id: string, cwd: string): Promise<SessionInit>
+  setAdditionalDirectories(id: string, dirs: string[]): Promise<'reloaded' | 'deferred'>
+  sessionSnapshot(id: string): Promise<TranscriptSnapshot | null>
+  /** Closes an idle loaded session worker without deleting or archiving the conversation. */
+  closeSession(sessionId: string): Promise<void>
+  /** Returns IDs of sessions currently loaded in agy Core memory. */
+  loadedIds(): Promise<string[]>
   changeConversation(sessionId: string, labels: ConversationLabels): Promise<ConversationLabels>
   listSessions(): Promise<SessionSummary[]>
-  send(id: string, text: string, attachments?: Attachment[]): Promise<'sent' | 'queued'>
+  send(
+    id: string,
+    text: string,
+    attachments?: Attachment[],
+    interrupt?: boolean
+  ): Promise<'sent' | 'queued'>
   cancel(id: string): Promise<void>
   sendNow(id: string, queueId: string): Promise<void>
   resolvePermission(
@@ -330,8 +364,8 @@ export interface AgyApi {
   saveAttachment(name: string, mimeType: string, base64: string): Promise<Attachment>
   /** Native multi-file picker; [] when cancelled. */
   pickFiles(): Promise<string[]>
-  /** Relative paths under `cwd` matching `query` (for `@` references). */
-  searchFiles(cwd: string, query: string): Promise<string[]>
+  /** Relative paths under `cwd` (and normalized absolute paths under Workspace Scope dirs) matching `query`. */
+  searchFiles(cwd: string, query: string, additionalDirectories?: string[]): Promise<string[]>
   /** Opens agy's own login window (`agy acp --login`) and waits for the login. */
   loginWithGoogle(): Promise<void>
   /** Everything changed in `cwd` since the fork point from the session's compare branch. */

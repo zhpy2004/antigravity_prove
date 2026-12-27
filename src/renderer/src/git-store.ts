@@ -140,7 +140,8 @@ export function useGitDiff(
   api: AgyApi,
   view: SessionView | undefined,
   req: DiffRequest,
-  refreshKey: unknown
+  refreshKey: unknown,
+  active = true
 ): { result: DiffResult | null; files: DiffFile[]; loading: boolean; error: string | null } {
   const sessionId = view?.sessionId
   const cwd = view?.cwd
@@ -160,7 +161,7 @@ ${cwd}`
   const seq = useRef(0)
 
   useEffect(() => {
-    if (!sessionId || !cwd || !key) return
+    if (!active || !sessionId || !cwd || !key) return
     const n = ++seq.current
     const asked = { reqKey, refreshKey }
     api.gitDiff(sessionId, cwd, JSON.parse(reqKey) as DiffRequest).then(
@@ -180,7 +181,7 @@ ${cwd}`
         setState((s) => ({ key, result: s?.key === key ? s.result : null, error, for: asked }))
       }
     )
-  }, [api, sessionId, cwd, key, reqKey, refreshKey])
+  }, [active, api, sessionId, cwd, key, reqKey, refreshKey])
 
   const mine = state && state.key === key ? state : null
   const result = mine?.result ?? null

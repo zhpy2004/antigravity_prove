@@ -180,6 +180,84 @@ test('a login prompt is reported as logged out', async () => {
   expect(r.text).not.toMatch(/accounts\.google\.com/)
 })
 
+test.each(['skills', 'hooks', 'config'] as const)(
+  'authenticated %s payload containing "Authentication required" does not trigger logged-out',
+  async (cmd) => {
+    const cli = make()
+    const run = cli.run(cmd)
+    await flush()
+    const payload = JSON.stringify(
+      {
+        command: {
+          data: [
+            {
+              name: 'auth-check',
+              description:
+                'Handles "Authentication required" and Authentication required. Please visit docs.'
+            }
+          ]
+        },
+        response: 'Note: Authentication required: see skill docs'
+      },
+      null,
+      2
+    )
+    procs[0].finish(payload)
+    expect(procs[0].killed).toBe(false)
+    expect(await run).toMatchObject({
+      ok: true,
+      command: cmd,
+      text: 'Note: Authentication required: see skill docs'
+    })
+  }
+)
+
+test('genuine line-start login prompts after warnings, across chunks, or on stderr trigger logged-out', async () => {
+  const cli = make()
+
+  // Split across stdout chunks after a warning line.
+  const runStdout = cli.run('skills')
+  await flush()
+  procs[0].stdout.emit('data', Buffer.from('warning: token missing\nAuthentication '))
+  expect(procs[0].killed).toBe(false)
+  procs[0].stdout.emit(
+    'data',
+    Buffer.from(
+      'required. Please visit the URL to log in:\n  https://accounts.google.com/o/oauth2/auth?x=1\n'
+    )
+  )
+  const r1 = await runStdout
+  expect(procs[0].killed).toBe(true)
+  expect(r1).toMatchObject({ ok: false, reason: 'logged-out' })
+  expect(r1.text).not.toMatch(/accounts\.google\.com/)
+
+  // Indented colon prompt on stderr after warning lines.
+  const runStderr = cli.run('hooks')
+  await flush()
+  procs[1].stderr.emit(
+    'data',
+    Buffer.from(
+      'warning: retry failed\n  Authentication required: run agy login\n  https://accounts.google.com/o/oauth2/auth?x=2\n'
+    )
+  )
+  const r2 = await runStderr
+  expect(procs[1].killed).toBe(true)
+  expect(r2).toMatchObject({ ok: false, reason: 'logged-out' })
+  expect(r2.text).not.toMatch(/accounts\.google\.com/)
+
+  // Newline-terminated line-start prompt.
+  const runNewline = cli.run('config')
+  await flush()
+  procs[2].stdout.emit(
+    'data',
+    Buffer.from('Authentication required\nhttps://accounts.google.com/o/oauth2/auth?x=3\n')
+  )
+  const r3 = await runNewline
+  expect(procs[2].killed).toBe(true)
+  expect(r3).toMatchObject({ ok: false, reason: 'logged-out' })
+  expect(r3.text).not.toMatch(/accounts\.google\.com/)
+})
+
 test('unparsed output falls back to text', async () => {
   const cli = make()
   const run = cli.run('hooks')
@@ -208,6 +286,17 @@ test('changelog runs `agy changelog` and returns its text', async () => {
   expect(procs[0].args).toEqual(['changelog'])
   procs[0].finish('· line one\n· line two\n')
   expect(await run).toBe('· line one\n· line two\n')
+})
+
+test('changelog returns full text containing "Authentication required" without killing the process', async () => {
+  const cli = make()
+  const run = cli.changelog()
+  await flush()
+  const notes =
+    '1.6.2:\n· line one\n· fixed "Authentication required" error on startup\nAuthentication required. Please visit docs.\n'
+  procs[0].finish(notes)
+  expect(procs[0].killed).toBe(false)
+  expect(await run).toBe(notes)
 })
 
 test('MCP inventory uses list and strips the command column before caching', async () => {
@@ -244,6 +333,39 @@ test('plugin inventory only keeps display fields', async () => {
     text: ''
   })
   expect(JSON.stringify(await p)).not.toContain('SECRET')
+})
+
+test('plugin inventory detects needs review status without leaking extra fields', async () => {
+  const cli = make()
+  const p = cli.run('plugins')
+  procs[0].finish(
+    JSON.stringify([
+      {
+        name: 'lint-guard',
+        enabled: false,
+        status: 'needs review',
+        path: 'SECRET',
+        hooks: ['pre']
+      },
+      { name: 'hook-a', enabled: false, needsReview: true, token: 'SECRET' },
+      { name: 'hook-b', enabled: false, needs_review: true },
+      { name: 'hook-c', enabled: false, reviewRequired: true },
+      { name: 'clean-p', enabled: true, status: 'active' }
+    ])
+  )
+  const res = await p
+  expect(res).toMatchObject({
+    ok: true,
+    data: [
+      { name: 'lint-guard', enabled: false, hooks: ['pre'], needsReview: true },
+      { name: 'hook-a', enabled: false, needsReview: true },
+      { name: 'hook-b', enabled: false, needsReview: true },
+      { name: 'hook-c', enabled: false, needsReview: true },
+      { name: 'clean-p', enabled: true }
+    ]
+  })
+  expect(JSON.stringify(res)).not.toContain('SECRET')
+  expect((res.ok && Array.isArray(res.data) && res.data[4]) || {}).not.toHaveProperty('needsReview')
 })
 
 test.each(['mcp', 'plugins'] as const)(
@@ -375,16 +497,94 @@ test('clearCache prevents stale in-flight changelog() from poisoning changelogCa
   cli.setAgyPath('C:\\new\\agy.exe')
   cli.clearCache()
 
-  procs[0].finish('stale 1.6.0 notes\n')
-  await staleLog
-
   const freshLog = cli.changelog()
   await flush()
   expect(procs).toHaveLength(2)
   expect(procs[1].cmd).toBe('C:\\new\\agy.exe')
+
+  // Stale completion arriving after clearCache must neither poison cache nor drop fresh inflight.
+  procs[0].finish('stale 1.6.0 notes\n')
+  await staleLog
+
+  const joinedFresh = cli.changelog()
+  await flush()
+  expect(procs).toHaveLength(2)
+
   procs[1].finish('fresh 1.6.1 notes\n')
   expect(await freshLog).toBe('fresh 1.6.1 notes\n')
+  expect(await joinedFresh).toBe('fresh 1.6.1 notes\n')
   expect(await cli.changelog()).toBe('fresh 1.6.1 notes\n')
+})
+
+test('concurrent changelog() calls coalesce to one process and failed runs do not stay cached', async () => {
+  const cli = make()
+  const a = cli.changelog()
+  const b = cli.changelog()
+  await flush()
+  expect(procs).toHaveLength(1)
+  expect(a).toBe(b)
+
+  procs[0].finish('temporary error\n', 1)
+  expect(await a).toBe('')
+
+  const c = cli.changelog()
+  const d = cli.changelog()
+  await flush()
+  expect(procs).toHaveLength(2)
+  procs[1].finish('1.6.3 notes\n')
+  expect(await c).toBe('1.6.3 notes\n')
+  expect(await d).toBe('1.6.3 notes\n')
+  expect(await cli.changelog()).toBe('1.6.3 notes\n')
+  expect(procs).toHaveLength(2)
+})
+
+test('changelog strips VT sequences, masks secrets, and returns empty on timeout', async () => {
+  vi.useFakeTimers()
+  const cli = make()
+  const p = cli.changelog()
+  await Promise.resolve()
+  procs[0].finish('\x1b[32m1.6.3\x1b[0m token=sk-secret-value-1234567890123456\n', 0)
+  const text = await p
+  expect(text).not.toContain('\x1b[')
+  expect(text).not.toContain('sk-secret-value-1234567890123456')
+  expect(text).toContain('1.6.3')
+
+  cli.clearCache()
+  const timed = cli.changelog()
+  await Promise.resolve()
+  procs[1].stdout.emit('data', Buffer.from('partial secret output'))
+  await vi.advanceTimersByTimeAsync(30_005)
+  expect(await timed).toBe('')
+})
+
+test('LOGIN_PROMPT matches VT-wrapped and Error:/[auth] prefixed prompts', async () => {
+  const cli = make()
+  const r1 = cli.run('usage')
+  await flush()
+  procs[0].stderr.emit(
+    'data',
+    Buffer.from('\x1b[31mError: Authentication required: login\x1b[0m\n')
+  )
+  expect(await r1).toMatchObject({ ok: false, reason: 'logged-out' })
+
+  const r2 = cli.run('credits')
+  await flush()
+  procs[1].stdout.emit(
+    'data',
+    Buffer.from('[auth] Authentication required. Please visit https://example.com\n')
+  )
+  expect(await r2).toMatchObject({ ok: false, reason: 'logged-out' })
+})
+
+test('stdout buffer is capped at 8 MiB', async () => {
+  const cli = make()
+  const p = cli.changelog()
+  await flush()
+  const chunk = 'a'.repeat(1024 * 1024)
+  for (let i = 0; i < 10; i++) procs[0].stdout.emit('data', Buffer.from(chunk))
+  procs[0].emit('close', 0)
+  const out = await p
+  expect(out.length).toBeLessThanOrEqual(8 * 1024 * 1024)
 })
 
 test('force: true never returns an older pre-trigger in-flight request and coalesces concurrent forced triggers', async () => {

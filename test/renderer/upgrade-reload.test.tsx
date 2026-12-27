@@ -1,6 +1,8 @@
 import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import App from '../../src/renderer/src/App'
+import { ChangelogDialog } from '../../src/renderer/src/components/ChangelogDialog'
+import { I18nProvider } from '../../src/renderer/src/I18nProvider'
 import { DEFAULT_SETTINGS } from '../../src/shared/app-settings'
 import type { HostBroadcast } from '../../src/shared/ipc-contract'
 import { fakeApi } from './helpers'
@@ -134,4 +136,46 @@ test('ChangelogDialog restores focus to main container when both trigger and sid
   await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
   expect(document.activeElement).not.toBe(document.body)
   expect(screen.getByRole('main')).toHaveFocus()
+})
+
+test('ChangelogDialog shows .cl-notice when patch heading is missing while showing latest notes', async () => {
+  const api = fakeApi()
+  api.agyChangelog.mockResolvedValue(
+    '1.6.2:\n· Added native session/fork\n\n1.6.30:\n· Unrelated\n'
+  )
+  const { unmount } = render(
+    <ChangelogDialog api={api} version="1.6.3" trigger={null} onClose={() => {}} />
+  )
+  const notice = await screen.findByText(
+    'Patch version 1.6.3 has no standalone section yet; showing the latest available release notes below.'
+  )
+  expect(notice.closest('.cl-notice')).toHaveAttribute('role', 'status')
+  expect(screen.getByText(/Added native session\/fork/)).toBeInTheDocument()
+  unmount()
+
+  render(
+    <I18nProvider initial="zh">
+      <ChangelogDialog api={api} version="1.6.3" trigger={null} onClose={() => {}} />
+    </I18nProvider>
+  )
+  expect(
+    await screen.findByText('补丁版本 1.6.3 暂无独立小节，以下展示最新可用变更日志。')
+  ).toBeInTheDocument()
+  expect(screen.getByText(/Added native session\/fork/)).toBeInTheDocument()
+})
+
+test('ChangelogDialog hides .cl-notice when patch heading exists or notes are empty', async () => {
+  const api = fakeApi()
+  api.agyChangelog.mockResolvedValue('1.6.3:\n· Patch notes\n')
+  const { unmount } = render(
+    <ChangelogDialog api={api} version="1.6.3" trigger={null} onClose={() => {}} />
+  )
+  expect(await screen.findByText(/Patch notes/)).toBeInTheDocument()
+  expect(document.querySelector('.cl-notice')).toBeNull()
+  unmount()
+
+  api.agyChangelog.mockResolvedValue('')
+  render(<ChangelogDialog api={api} version="1.6.3" trigger={null} onClose={() => {}} />)
+  expect(await screen.findByText(/agy could not be asked right now/)).toBeInTheDocument()
+  expect(document.querySelector('.cl-notice')).toBeNull()
 })

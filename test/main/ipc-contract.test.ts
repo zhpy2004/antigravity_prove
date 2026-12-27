@@ -3,7 +3,13 @@ import { IPC, isAgyMethod } from '../../src/shared/ipc-contract'
 test('whitelisted methods pass', () => {
   for (const m of [
     'newSession',
+    'forkSession',
     'loadSession',
+    'resumeSession',
+    'setAdditionalDirectories',
+    'sessionSnapshot',
+    'closeSession',
+    'loadedIds',
     'listSessions',
     'send',
     'cancel',

@@ -4,7 +4,10 @@ import { readFileSync as readWidgetScript } from 'node:fs'
 import { WidgetPreview } from './widget-preview'
 import { ActivityService } from './activity-service'
 import { isValidActivityItemId } from './activity-clear-store'
+import { isAllowedInlineMime } from './attachments'
 import { UUID_RE } from './brain-activity'
+import { isSensitivePath } from './sensitive-paths'
+import { readTranscriptSnapshot } from './transcript-snapshot'
 import { WorkService, WORK_TOOLS } from './work-service'
 import type { ScheduleInput, WorkAction } from '../shared/work'
 import { describeSchedule, nextTime, scheduleTime } from '../shared/schedule-rules'
@@ -48,6 +51,7 @@ import {
 } from './session-catalog'
 import { SessionArchive, isArchiveMethod } from './session-archive'
 import { SessionConfigStore } from './session-config'
+import { MAX_ADDITIONAL_DIRS, WorkspaceScopeStore } from './workspace-scope-store'
 import { AgyCli } from './agy/agy-cli'
 import { AppSettingsStore } from './app-settings'
 import type { AppSettings, Look } from '../shared/app-settings'
@@ -58,6 +62,7 @@ import { WorktreeService, isWorktreeMethod } from './git/worktree-service'
 import { UsageLog } from './usage-log'
 import { UsageSnapshots } from './usage-snapshots'
 import { holdUntilDone, shouldNotify } from './notify'
+import { TaskbarAttention } from './attention'
 import { openLoginWindow } from './login-window'
 import { shouldHideOnClose, trayLabels, trayStops } from './tray'
 import { mainPlugins } from '@plugins/main'
@@ -80,6 +85,7 @@ import type { PluginInfo, SessionFeatureInfo } from '../shared/plugin-api'
 const heldNotifications = new Set<object>()
 
 let mainWindow: BrowserWindow | null = null
+const attention = new TaskbarAttention(() => mainWindow)
 /** System tray icon: exists while "keep running in the tray" is on. */
 let tray: Tray | null = null
 /** The app is really quitting (tray menu, installer, logoff): closing the window must not hide it. */
@@ -215,6 +221,7 @@ let queue: PromptQueue | null = null
 let ownSessions: OwnSessions | null = null
 let sessionForks: SessionForks | null = null
 let sessionConfig: SessionConfigStore | null = null
+let workspaceScope: WorkspaceScopeStore | null = null
 /** Preferences, agy's read-only commands, agent info (see host-services.ts). */
 let host: HostServices | null = null
 let appSettings: AppSettingsStore | null = null
@@ -247,16 +254,23 @@ function mcpScriptPath(): string {
 /** Session titles as agy reports them, for "turn finished" notifications. */
 const titles = new Map<string, string>()
 
+function broadcastLoaded(): void {
+  if (mainWindow && !mainWindow.isDestroyed())
+    mainWindow.webContents.send(IPC.host, { type: 'loaded', ids: manager?.loadedIds() ?? [] })
+}
+
 function forward(e: ManagerEvent): void {
   work?.event(e)
   activityService?.event(e)
   host?.onManagerEvent(e)
+  attention.onEvent(e)
   if (e.type === 'update' && e.update.sessionUpdate === 'session_info_update') {
     const title = (e.update as { title?: unknown }).title
     if (typeof title === 'string') titles.set(e.sessionId, title)
   }
   notify(e)
   if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(IPC.event, e)
+  if (e.type === 'host' && e.event.kind === 'agent_exit') broadcastLoaded()
 }
 
 function uiLang(): 'zh' | 'en' {
@@ -342,9 +356,10 @@ async function startAgent(): Promise<void> {
   const m = new SessionManager({
     home: app.getPath('home'),
     forks: sessionForks ?? undefined,
-    forkFolder: async (parent, cwd, title) => {
+    workspaceScope: workspaceScope ?? undefined,
+    forkFolder: async (parent, cwd, title, createNew) => {
       if (!worktrees || archived?.get(parent)) throw Error('FORK_SESSION')
-      return worktrees.forkFolder(parent, cwd, title)
+      return worktrees.forkFolder(parent, cwd, title, createNew)
     },
     acp: client,
     bridge,
@@ -399,6 +414,9 @@ async function startAgent(): Promise<void> {
       return mcpRuntime.bind(bridge, key, cwd, spec, process.execPath, mcpScriptPath())
     },
     usageLog: usageLog ?? undefined,
+    attachmentsDir: join(app.getPath('userData'), 'attachments'),
+    onLoadStart: (id) => git?.beginLoad(id),
+    onLoadEnd: (id) => git?.endLoad(id),
     onTier: (tier) => host?.recordTier(tier),
     onCatalog: (update) => host?.recordCatalog(update),
     catalog: {
@@ -448,9 +466,11 @@ async function doRestart(): Promise<void> {
   const oldManager = manager
   work?.interrupt()
   activityService?.resetAgent()
+  attention.resetAgent()
   host?.resetAgent()
   acp = null
   manager = null
+  broadcastLoaded()
   oldManager?.removeAllListeners('event')
   oldManager?.dispose() // unregisters its agyhost sessions from the bridge
   old?.dispose()
@@ -473,9 +493,15 @@ async function boot(settings: AppSettingsStore): Promise<void> {
   ownSessions = new OwnSessions(join(app.getPath('userData'), 'own-sessions.json'))
   sessionForks = new SessionForks(join(app.getPath('userData'), 'session-forks'))
   sessionConfig = new SessionConfigStore(join(app.getPath('userData'), 'session-config.json'))
+  workspaceScope = new WorkspaceScopeStore(join(app.getPath('userData'), 'workspace-scope.json'))
   usageLog = new UsageLog(join(app.getPath('userData'), 'usage-log.jsonl'))
   try {
-    ownSessions.adopt([...usageLog.sessionIds(), ...sessionConfig.ids(), ...sessionForks.ids()])
+    ownSessions.adopt([
+      ...usageLog.sessionIds(),
+      ...sessionConfig.ids(),
+      ...sessionForks.ids(),
+      ...workspaceScope.ids()
+    ])
   } catch {
     /* only affects which older sessions the sidebar lists */
   }
@@ -706,9 +732,16 @@ async function boot(settings: AppSettingsStore): Promise<void> {
           !!archived?.get(id) && !!ownSessions?.ids().has(id) && !devWorkspace.running(id),
         deleted: (id) => {
           sessionForks?.remove(id)
+          workspaceScope?.removeSession(id)
           archived?.delete(id)
           titles.delete(id)
+          attention.forgetSession(id)
           activityService?.forgetSession(id)
+          host?.forgetSession(
+            id,
+            manager?.workspaceRoots(id) ?? [],
+            manager?.activeWorkspaceRoots(id) ?? []
+          )
           if (mainWindow && !mainWindow.isDestroyed())
             mainWindow.webContents.send(IPC.host, { type: 'sessions' })
         },
@@ -722,6 +755,7 @@ async function boot(settings: AppSettingsStore): Promise<void> {
             } catch {
               /* session still available */
             }
+            broadcastLoaded()
           }
           if (e.type === 'work-title') titles.set(e.sessionId, e.title)
           if (e.type === 'work-change') activityService?.notifyChange(e.sessionId)
@@ -732,8 +766,14 @@ async function boot(settings: AppSettingsStore): Promise<void> {
         title: (id) => titles.get(id),
         archive: async (id) => {
           if (!archive || devWorkspace.running(id)) return false
+          const roots = manager?.workspaceRoots(id) ?? []
           const result = await archive.archiveSession(id)
-          if (result.ok) devWorkspace.dispose(id)
+          if (result.ok) {
+            attention.forgetSession(id)
+            activityService?.forgetSession(id)
+            host?.forgetSession(id, roots, manager?.activeWorkspaceRoots(id) ?? [])
+            devWorkspace.dispose(id)
+          }
           return result.ok
         }
       },
@@ -872,7 +912,28 @@ async function authorizeActivitySession(sid: unknown): Promise<string> {
   throw Error('ACTIVITY_SESSION')
 }
 
+async function authorizeNonArchivedSession(sid: unknown, errorCode: string): Promise<string> {
+  if (typeof sid !== 'string' || !UUID_RE.test(sid)) throw Error(errorCode)
+  if (!archived || restarting) await agentReady.catch(() => {})
+  if (archived?.get(sid)) throw Error(errorCode)
+  if (ownSessions?.ids().has(sid) || manager?.isLoaded(sid)) return sid
+  if (!manager) await agentReady.catch(() => {})
+  if (archived?.get(sid)) throw Error(errorCode)
+  if (
+    manager?.isLoaded(sid) ||
+    ownSessions?.ids().has(sid) ||
+    (manager && (await manager.listSessions().catch(() => [])).some((s) => s.sessionId === sid))
+  ) {
+    return sid
+  }
+  throw Error(errorCode)
+}
+
 async function dispatch(method: string, args: unknown[]): Promise<unknown> {
+  if (method === 'sessionSnapshot') {
+    const sid = await authorizeNonArchivedSession(args[0], 'SNAPSHOT_SESSION')
+    return readTranscriptSnapshot(app.getPath('home'), sid)
+  }
   if (method === 'work') {
     if (!work) await agentReady
     if (!work || typeof args[0] !== 'string') throw Error('WORK_OFFLINE')
@@ -997,6 +1058,17 @@ async function dispatch(method: string, args: unknown[]): Promise<unknown> {
     delete patch.quotaProbeSessionId
     args = [patch]
   }
+  if (method === 'searchFiles') {
+    const [cwd, query, extra] = args
+    if (typeof cwd !== 'string' || typeof query !== 'string') throw Error('WORKSPACE_DIR_INVALID')
+    if (
+      extra !== undefined &&
+      (!Array.isArray(extra) ||
+        extra.length > MAX_ADDITIONAL_DIRS ||
+        !extra.every((d): d is string => typeof d === 'string'))
+    )
+      throw Error('WORKSPACE_DIR_INVALID')
+  }
   if (isHostMethod(method)) {
     if (!host) await agentReady.catch(() => {}) // created early in boot
     if (!host) throw new Error('Not ready')
@@ -1019,13 +1091,15 @@ async function dispatch(method: string, args: unknown[]): Promise<unknown> {
     if (!archive) await agentReady.catch(() => {}) // created early in boot
     if (!archive) throw new Error('Not ready')
     const a = archive as unknown as Record<string, (...a: unknown[]) => unknown>
+    const sid = method === 'archiveSession' && typeof args[0] === 'string' ? args[0] : null
+    const roots = sid ? (manager?.workspaceRoots(sid) ?? []) : []
     const result = await a[method](...args)
-    if (
-      method === 'archiveSession' &&
-      (result as { ok?: boolean })?.ok &&
-      typeof args[0] === 'string'
-    )
-      devWorkspace.dispose(args[0])
+    if (sid && (result as { ok?: boolean })?.ok) {
+      attention.forgetSession(sid)
+      activityService?.forgetSession(sid)
+      host?.forgetSession(sid, roots, manager?.activeWorkspaceRoots(sid) ?? [])
+      devWorkspace.dispose(sid)
+    }
     return result
   }
   if (
@@ -1082,11 +1156,64 @@ async function dispatch(method: string, args: unknown[]): Promise<unknown> {
     const sessions = await manager.listSessions()
     return sessions.map((s) => ({ ...s, labels: work?.labels.get(s.sessionId) }))
   }
+  if (method === 'setAdditionalDirectories') {
+    const sid = await authorizeNonArchivedSession(args[0], 'WORKSPACE_SCOPE_SESSION')
+    const dirs = args[1]
+    if (
+      !Array.isArray(dirs) ||
+      dirs.length > MAX_ADDITIONAL_DIRS ||
+      !dirs.every((d): d is string => typeof d === 'string')
+    )
+      throw Error('WORKSPACE_DIR_INVALID')
+    return manager.setAdditionalDirectories(sid, dirs)
+  }
+  if (method === 'loadedIds') return manager.loadedIds()
+  if (method === 'closeSession') {
+    const sid = args[0]
+    if (
+      typeof sid !== 'string' ||
+      !sid ||
+      !UUID_RE.test(sid) ||
+      archived?.get(sid) ||
+      !manager.isLoaded(sid)
+    )
+      throw Error('SESSION_ID')
+    if (manager.isRunning(sid)) throw Error('SESSION_RUNNING')
+    if (manager.hasPendingAttention(sid)) throw Error('SESSION_NEEDS_ATTENTION')
+    const roots = manager.workspaceRoots(sid)
+    const activeRoots = manager.activeWorkspaceRoots(sid)
+    await manager.closeSession(sid)
+    attention.forgetSession(sid)
+    activityService?.forgetSession(sid)
+    host?.forgetSession(sid, roots, activeRoots)
+    devWorkspace.dispose(sid)
+    broadcastLoaded()
+    return
+  }
   if (method === 'forkSession') {
-    const [parent, turn, name] = args
-    if (typeof parent !== 'string' || typeof turn !== 'number' || typeof name !== 'string')
+    const parent = await authorizeNonArchivedSession(args[0], 'FORK_SESSION')
+    const turn = args[1]
+    const name = args[2]
+    const rawOpts = args[3]
+    if (
+      (turn !== null && (typeof turn !== 'number' || !Number.isSafeInteger(turn) || turn < 1)) ||
+      typeof name !== 'string'
+    )
       throw Error('FORK_INPUT')
-    const branch = await manager.forkSession(parent, turn, name)
+    let opts: { mode?: 'auto' | 'excerpt'; worktree?: boolean } | undefined
+    if (rawOpts !== undefined) {
+      if (typeof rawOpts !== 'object' || rawOpts === null || Array.isArray(rawOpts))
+        throw Error('FORK_INPUT')
+      const o = rawOpts as Record<string, unknown>
+      if (o.mode !== undefined && o.mode !== 'auto' && o.mode !== 'excerpt')
+        throw Error('FORK_INPUT')
+      if (o.worktree !== undefined && typeof o.worktree !== 'boolean') throw Error('FORK_INPUT')
+      opts = {
+        ...(o.mode !== undefined ? { mode: o.mode } : {}),
+        ...(o.worktree !== undefined ? { worktree: o.worktree } : {})
+      }
+    }
+    const branch = await manager.forkSession(parent, turn, name, opts)
     const id = branch.init.sessionId
     git?.noteSession(id, branch.cwd)
     titles.set(id, name.trim())
@@ -1097,25 +1224,81 @@ async function dispatch(method: string, args: unknown[]): Promise<unknown> {
     }
     if (mainWindow && !mainWindow.isDestroyed())
       mainWindow.webContents.send(IPC.host, { type: 'sessions' })
+    broadcastLoaded()
     return branch
   }
   if (method === 'newSession') {
     await upgradeWatcher?.check().catch(() => {})
     await agentReady
     if (!manager) throw new Error('Agent is not running')
-    args = [args[0], sanitizeFeatures(args[1])]
+    const rawDirs = args[2]
+    if (
+      rawDirs !== undefined &&
+      (!Array.isArray(rawDirs) ||
+        rawDirs.length > MAX_ADDITIONAL_DIRS ||
+        !rawDirs.every((d): d is string => typeof d === 'string'))
+    )
+      throw Error('WORKSPACE_DIR_INVALID')
+    args = [args[0], sanitizeFeatures(args[1]), undefined, rawDirs]
   }
   const m = manager as unknown as Record<string, (...a: unknown[]) => unknown>
+  if (method === 'send') {
+    if (args[3] !== undefined && typeof args[3] !== 'boolean') {
+      throw Error('Invalid arguments')
+    }
+    if (args[2] !== undefined) {
+      const sid = typeof args[0] === 'string' ? args[0] : ''
+      const cwd = sid ? manager.cwdOf(sid) : null
+      if (!Array.isArray(args[2]) || args[2].length > 50) {
+        throw Error('Invalid attachments')
+      }
+      for (const raw of args[2]) {
+        if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+          throw Error('Invalid attachments')
+        }
+        const item = raw as Record<string, unknown>
+        if (
+          typeof item.path !== 'string' ||
+          !item.path ||
+          /[\0\r\n]/.test(item.path) ||
+          typeof item.name !== 'string' ||
+          !item.name ||
+          /[\0\r\n]/.test(item.name)
+        ) {
+          throw Error('Invalid attachments')
+        }
+        if (isSensitivePath(item.path, cwd)) {
+          throw Error('Sensitive attachment path')
+        }
+        if (item.kind === 'image' || item.kind === 'audio') {
+          if (typeof item.mimeType !== 'string' || !isAllowedInlineMime(item.kind, item.mimeType)) {
+            throw Error('Invalid attachment mimeType')
+          }
+        } else if (item.kind !== 'file') {
+          throw Error('Invalid attachments')
+        }
+      }
+    }
+  }
+  if (method === 'resumeSession') {
+    const sid = await authorizeNonArchivedSession(args[0], 'RESUME_SESSION')
+    const cwd = args[1]
+    if (typeof cwd !== 'string') throw Error('RESUME_INPUT')
+    worktrees?.assertNotRemoving(sid, cwd)
+    const init = await manager.resumeSession(sid, cwd)
+    git?.noteSession(sid, cwd)
+    try {
+      worktrees?.touch(cwd, undefined, sid)
+    } catch {
+      /* a failed lastOpenedAt write must not fail the session */
+    }
+    broadcastLoaded()
+    return init
+  }
   if (method === 'loadSession' && typeof args[0] === 'string')
     worktrees?.assertNotRemoving(args[0], typeof args[1] === 'string' ? args[1] : undefined)
-  const loadingId = method === 'loadSession' && typeof args[0] === 'string' ? args[0] : null
-  if (loadingId) git?.beginLoad(loadingId) // replayed history must not bind PRs to today's branch
-  let result: unknown
-  try {
-    result = await m[method](...args)
-  } finally {
-    if (loadingId) git?.endLoad(loadingId)
-  }
+  // SessionManager owns onLoadStart/onLoadEnd inside doAttachSession for all load/recovery paths.
+  const result = await m[method](...args)
   if ((method === 'newSession' || method === 'loadSession') && args.length > 0) {
     const sessionId = method === 'newSession' ? (result as SessionInit).sessionId : args[0]
     const cwd = method === 'newSession' ? args[0] : args[1]
@@ -1127,6 +1310,7 @@ async function dispatch(method: string, args: unknown[]): Promise<unknown> {
         /* a failed lastOpenedAt write must not fail the session */
       }
     }
+    broadcastLoaded()
   }
   return result
 }
@@ -1229,9 +1413,13 @@ function createWindow(): void {
   mainWindow.on('ready-to-show', () => mainWindow?.show())
   mainWindow.on('focus', () => {
     pluginHost?.windowFocus(true)
+    attention.onFocus()
     onForeground()
   })
-  mainWindow.on('blur', () => pluginHost?.windowFocus(false))
+  mainWindow.on('blur', () => {
+    pluginHost?.windowFocus(false)
+    attention.onBlur()
+  })
   mainWindow.on('hide', () => host?.onWindowHide())
   // Closing hides the window to the tray (sessions keep running); quitting really closes it.
   mainWindow.on('close', (e) => {
@@ -1256,6 +1444,7 @@ function createWindow(): void {
   nativeTheme.on('updated', syncWindowColors)
   mainWindow.on('closed', () => {
     devWorkspace.dispose()
+    attention.clearWindowCues()
     nativeTheme.off('updated', syncWindowColors)
   })
   if (is.dev) {
@@ -1369,6 +1558,7 @@ app.whenReady().then(async () => {
 
 app.on('before-quit', () => {
   quitting = true
+  attention.dispose()
   activityService?.dispose()
   host?.dispose()
   devWorkspace.dispose()

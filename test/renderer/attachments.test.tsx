@@ -3,6 +3,11 @@ import userEvent from '@testing-library/user-event'
 import { Chat } from '../../src/renderer/src/components/Chat'
 import { Composer } from '../../src/renderer/src/components/Composer'
 import { Welcome } from '../../src/renderer/src/components/Welcome'
+import {
+  hasDraft,
+  readDraftAttachments,
+  writeDraftAttachments
+} from '../../src/renderer/src/drafts'
 import { applyHostEvent, emptyView } from '../../src/shared/transcript'
 import type { QueuedPrompt } from '../../src/shared/types'
 import { fakeApi, turn1View } from './helpers'
@@ -11,7 +16,7 @@ const png = (name = 'shot.png'): File =>
   new File([new Uint8Array([137, 80, 78, 71])], name, { type: 'image/png' })
 const txt = (name = 'notes.txt'): File => new File(['hello'], name, { type: 'text/plain' })
 
-function composer(api = fakeApi(), imagesAllowed = true) {
+function composer(api = fakeApi(), imagesAllowed = true, audioAllowed = false) {
   render(
     <Composer
       view={turn1View()}
@@ -19,6 +24,7 @@ function composer(api = fakeApi(), imagesAllowed = true) {
       api={api}
       queue={[]}
       imagesAllowed={imagesAllowed}
+      audioAllowed={audioAllowed}
     />
   )
   return api
@@ -119,4 +125,83 @@ test('the welcome screen sends attachments with the first message', async () => 
       { kind: 'file', path: 'C:\\drop\\spec.md', name: 'spec.md' }
     ])
   )
+})
+
+test('when audio is allowed, picked, dropped, and pasted audio files become audio attachments and send with empty text', async () => {
+  const api = fakeApi()
+  api.pickFiles.mockResolvedValue(['C:\\p\\voice.mp3', 'C:\\p\\song.flac'])
+  api.saveAttachment.mockResolvedValue({
+    kind: 'audio',
+    path: 'C:\\att\\pasted.ogg',
+    name: 'pasted.ogg',
+    mimeType: 'audio/ogg'
+  })
+  composer(api, true, true)
+
+  await userEvent.click(screen.getByRole('button', { name: 'Attach files' }))
+  await within(tray()).findByText('song.flac')
+
+  const wav = new File([new Uint8Array([82, 73, 70, 70])], 'note.wav', { type: 'audio/wav' })
+  fireEvent.drop(screen.getByTestId('composer'), { dataTransfer: { files: [wav] } })
+  await within(tray()).findByText('note.wav')
+
+  const ogg = new File([new Uint8Array([79, 103, 103, 83])], 'pasted.ogg', { type: 'audio/ogg' })
+  fireEvent.paste(screen.getByRole('textbox', { name: 'Message' }), {
+    clipboardData: { files: [ogg] }
+  })
+  await within(tray()).findByText('pasted.ogg')
+
+  await userEvent.click(screen.getByRole('button', { name: 'Send' }))
+  expect(api.send).toHaveBeenCalledWith('s1', '', [
+    { kind: 'audio', path: 'C:\\p\\voice.mp3', name: 'voice.mp3', mimeType: 'audio/mpeg' },
+    { kind: 'audio', path: 'C:\\p\\song.flac', name: 'song.flac', mimeType: 'audio/flac' },
+    { kind: 'audio', path: 'C:\\drop\\note.wav', name: 'note.wav', mimeType: 'audio/wav' },
+    { kind: 'audio', path: 'C:\\att\\pasted.ogg', name: 'pasted.ogg', mimeType: 'audio/ogg' }
+  ])
+})
+
+test('when audio is unsupported, dropped and picked audio files degrade to file attachments', async () => {
+  const api = fakeApi()
+  api.pickFiles.mockResolvedValue(['C:\\p\\voice.m4a'])
+  composer(api, true, false)
+
+  await userEvent.click(screen.getByRole('button', { name: 'Attach files' }))
+  await within(tray()).findByText('voice.m4a')
+  const opus = new File([new Uint8Array([1, 2])], 'clip.opus', { type: 'audio/opus' })
+  fireEvent.drop(screen.getByTestId('composer'), { dataTransfer: { files: [opus] } })
+  await within(tray()).findByText('clip.opus')
+
+  await userEvent.click(screen.getByRole('button', { name: 'Send' }))
+  expect(api.send).toHaveBeenCalledWith('s1', '', [
+    { kind: 'file', path: 'C:\\p\\voice.m4a', name: 'voice.m4a' },
+    { kind: 'file', path: 'C:\\drop\\clip.opus', name: 'clip.opus' }
+  ])
+})
+
+test('welcome screen sends an empty-text audio-only message', async () => {
+  const api = fakeApi()
+  api.newSession.mockResolvedValue({ sessionId: 'n2', configOptions: [] })
+  localStorage.setItem('welcome.lastFolder', 'C:\\proj')
+  render(<Welcome api={api} onCreated={vi.fn()} audioAllowed={true} />)
+  const aac = new File([new Uint8Array([1, 2, 3])], 'memo.aac', { type: 'audio/aac' })
+  fireEvent.drop(screen.getByTestId('composer'), { dataTransfer: { files: [aac] } })
+  await screen.findByText('memo.aac')
+  await userEvent.click(screen.getByRole('button', { name: 'Send' }))
+  await waitFor(() =>
+    expect(api.send).toHaveBeenCalledWith('n2', '', [
+      { kind: 'audio', path: 'C:\\drop\\memo.aac', name: 'memo.aac', mimeType: 'audio/aac' }
+    ])
+  )
+})
+
+test('draft attachments persist audio clips across switches and count as a draft', () => {
+  const clip = {
+    kind: 'audio' as const,
+    path: 'C:\\drop\\voice.ogg',
+    name: 'voice.ogg',
+    mimeType: 'audio/ogg'
+  }
+  writeDraftAttachments('s-audio', [clip])
+  expect(readDraftAttachments('s-audio')).toEqual([clip])
+  expect(hasDraft('s-audio')).toBe(true)
 })

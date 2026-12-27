@@ -1,4 +1,4 @@
-import { act, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react'
+import { act, render, renderHook, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import App from '../../src/renderer/src/App'
 import { DiffPane } from '../../src/renderer/src/components/diff/DiffPane'
@@ -307,59 +307,6 @@ describe('DiffPane', () => {
     expect(s.onClose).toHaveBeenCalled()
   })
 
-  test('dragging the edge writes the width once, clamped to 420', () => {
-    const s = setup()
-    render(s.ui(s.summary))
-    const sep = screen.getByRole('separator', { name: 'Resize diff pane' })
-    fireEvent.pointerDown(sep, { clientX: 1000, pointerId: 1 })
-    fireEvent.pointerMove(sep, { clientX: 900, pointerId: 1 })
-    fireEvent.pointerMove(sep, { clientX: 880, pointerId: 1 })
-    expect(s.onSettings).not.toHaveBeenCalled()
-    fireEvent.pointerUp(sep, { clientX: 880, pointerId: 1 })
-    expect(s.onSettings).toHaveBeenCalledTimes(1)
-    // jsdom has no layout, so the available room is 0 and the 420 floor wins.
-    expect(s.onSettings).toHaveBeenCalledWith({ ...DEFAULT_SETTINGS.diff, paneWidth: 420 })
-  })
-
-  test('the shown width leaves the chat 480 px and follows window resizes', () => {
-    const s = setup()
-    const { container } = render(s.ui(s.summary))
-    const parent = container as HTMLElement
-    const pane = () => screen.getByRole('region', { name: 'Diff' })
-    Object.defineProperty(parent, 'clientWidth', { configurable: true, value: 1200 })
-    act(() => window.dispatchEvent(new Event('resize')))
-    expect(pane().style.width).toBe('560px') // 1200 - 480 = 720 of room
-    Object.defineProperty(parent, 'clientWidth', { configurable: true, value: 1000 })
-    act(() => window.dispatchEvent(new Event('resize')))
-    expect(pane().style.width).toBe('520px')
-    Object.defineProperty(parent, 'clientWidth', { configurable: true, value: 800 })
-    act(() => window.dispatchEvent(new Event('resize')))
-    expect(pane().style.width).toBe('420px')
-  })
-
-  test('the resizing class is removed when the pane unmounts mid-drag', () => {
-    const s = setup()
-    const { unmount } = render(s.ui(s.summary))
-    fireEvent.pointerDown(screen.getByRole('separator', { name: 'Resize diff pane' }), {
-      clientX: 500,
-      pointerId: 1
-    })
-    expect(document.body).toHaveClass('resizing')
-    unmount()
-    expect(document.body).not.toHaveClass('resizing')
-  })
-
-  test('losing pointer capture ends the drag and saves the last width', () => {
-    const s = setup()
-    render(s.ui(s.summary))
-    const sep = screen.getByRole('separator', { name: 'Resize diff pane' })
-    fireEvent.pointerDown(sep, { clientX: 500, pointerId: 1 })
-    fireEvent.pointerMove(sep, { clientX: 400, pointerId: 1 })
-    fireEvent.lostPointerCapture(sep, { pointerId: 1 })
-    expect(document.body).not.toHaveClass('resizing')
-    expect(s.onSettings).toHaveBeenCalledTimes(1)
-  })
-
   test('a failed refresh keeps the last result and says so', async () => {
     const s = setup()
     const { rerender } = render(s.ui(s.summary))
@@ -395,6 +342,7 @@ describe('Diff pane in the app', () => {
     api.gitDiff.mockResolvedValue(r)
     render(<App api={api} />)
     await userEvent.click(await screen.findByRole('button', { name: 'Mine' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Show session rail' }))
     await screen.findByRole('region', { name: 'Changes' })
     return api
   }

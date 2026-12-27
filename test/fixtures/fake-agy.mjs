@@ -271,7 +271,16 @@ async function handleRequest(id, method, params) {
       // The real agy 1.5.9 answer (test/fixtures/agy-cli/initialize.json).
       const { protocolVersion, agentCapabilities, agentInfo, authMethods } =
         fixture('agy-cli/initialize.json')
-      return { protocolVersion, agentCapabilities, agentInfo, authMethods }
+      const sessionCapabilities = {
+        ...agentCapabilities.sessionCapabilities,
+        ...(process.env.FAKE_AGY_CAP_FORK === '1' ? { fork: {} } : {})
+      }
+      return {
+        protocolVersion,
+        agentCapabilities: { ...agentCapabilities, sessionCapabilities },
+        agentInfo,
+        authMethods
+      }
     }
     // Never call the real agy's logout to test anything: it logs out for real (2026-11-27).
     case 'logout':
@@ -280,7 +289,8 @@ async function handleRequest(id, method, params) {
       return {}
     case 'session/new':
     case 'session/load':
-    case 'session/resume': {
+    case 'session/resume':
+    case 'session/fork': {
       if (method === 'session/load' && params.cwd === 'C:\\fail')
         throw Object.assign(new Error('load failed'), { code: -32000 })
       if (method === 'session/resume' && params.sessionId === 'missing-session')
@@ -289,9 +299,11 @@ async function handleRequest(id, method, params) {
       const sessionId =
         method === 'session/load' || method === 'session/resume'
           ? params.sessionId
-          : sessionCount === 1
-            ? SESSION_NEW.sessionId
-            : `${SESSION_NEW.sessionId}-${sessionCount}`
+          : method === 'session/fork'
+            ? `${params.sessionId}-fork-${sessionCount}`
+            : sessionCount === 1
+              ? SESSION_NEW.sessionId
+              : `${SESSION_NEW.sessionId}-${sessionCount}`
       sessions.set(sessionId, { mcpServers: params.mcpServers ?? [] })
       return { ...SESSION_NEW, sessionId }
     }

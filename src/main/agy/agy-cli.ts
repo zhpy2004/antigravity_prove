@@ -1,6 +1,8 @@
 import { lstat, open } from 'node:fs/promises'
 import { join } from 'node:path'
 import { spawn as nodeSpawn } from 'node:child_process'
+import { stripVTControlCharacters } from 'node:util'
+import { maskText } from '../mcp-mask'
 import type { AgyCliCommand, AgyCliResult, McpInfo, AgyPluginInfo } from '../../shared/agy-cli-data'
 
 /**
@@ -23,6 +25,7 @@ type SpawnFn = (cmd: string, args: string[], opts: { cwd: string; windowsHide: b
 
 const MAX_PARALLEL = 4
 const TIMEOUT_MS = 30_000
+const MAX_OUTPUT_BYTES = 8 * 1024 * 1024
 const TTL: Record<AgyCliCommand, number> = {
   usage: 60_000,
   credits: 60_000,
@@ -35,7 +38,8 @@ const TTL: Record<AgyCliCommand, number> = {
 }
 const CHANGELOG_TTL = 600_000
 /** agy prints this (then a login URL, then waits 60 s) when it has no credential. */
-const LOGIN_PROMPT = /Authentication required/i
+const LOGIN_PROMPT =
+  /^[ \t]*(?:(?:Error:|\[auth\])[ \t]+)?Authentication required(?:\.|[ \t]+Please visit|:|$)/im
 
 interface RawRun {
   out: string
@@ -52,6 +56,7 @@ export class AgyCli {
   private readonly inflight = new Map<AgyCliCommand, Promise<AgyCliResult>>()
   private readonly pendingForce = new Map<AgyCliCommand, Promise<AgyCliResult>>()
   private changelogCache: { text: string; at: number } | null = null
+  private changelogInflight: Promise<string> | null = null
   private generation = 0
   private active = 0
   private readonly waiting: (() => void)[] = []
@@ -128,17 +133,28 @@ export class AgyCli {
     this.inflight.clear()
     this.pendingForce.clear()
     this.changelogCache = null
+    this.changelogInflight = null
   }
 
-  async changelog(): Promise<string> {
+  changelog(): Promise<string> {
     const c = this.changelogCache
-    if (c && this.now() - c.at < CHANGELOG_TTL) return c.text
+    if (c && this.now() - c.at < CHANGELOG_TTL) return Promise.resolve(c.text)
+    if (this.changelogInflight) return this.changelogInflight
     const gen = this.generation
-    const raw = await this.slot(() => this.exec(['changelog']))
-    if (gen === this.generation && raw.code === 0) {
-      this.changelogCache = { text: raw.out, at: this.now() }
-    }
-    return raw.out
+    const p = this.slot(() => this.exec(['changelog'], this.o.cwd, { detectLogin: false }))
+      .then((raw) => {
+        if (raw.code !== 0 || raw.timedOut) return ''
+        const text = maskText(stripVTControlCharacters(raw.out))
+        if (gen === this.generation) {
+          this.changelogCache = { text, at: this.now() }
+        }
+        return text
+      })
+      .finally(() => {
+        if (this.changelogInflight === p) this.changelogInflight = null
+      })
+    this.changelogInflight = p
+    return p
   }
 
   /** Starts fn now when a slot is free (synchronously), else when one frees up. */
@@ -164,7 +180,11 @@ export class AgyCli {
     return [...list.data.map((s) => s.name), ...(await workspaceConfigNames(cwd))]
   }
 
-  private exec(args: string[], cwd = this.o.cwd): Promise<RawRun> {
+  private exec(
+    args: string[],
+    cwd = this.o.cwd,
+    { detectLogin = true }: { detectLogin?: boolean } = {}
+  ): Promise<RawRun> {
     return new Promise((resolve) => {
       let out = ''
       let done = false
@@ -179,9 +199,15 @@ export class AgyCli {
         finish({ out, code: null, timedOut: true })
         child.kill()
       }, TIMEOUT_MS)
+      let outBytes = 0
       child.stdout?.on('data', (d) => {
-        out += d.toString()
-        if (LOGIN_PROMPT.test(out)) {
+        if (outBytes < MAX_OUTPUT_BYTES) {
+          const chunk = typeof d === 'string' ? Buffer.from(d) : d
+          const take = Math.min(chunk.byteLength, MAX_OUTPUT_BYTES - outBytes)
+          out += chunk.subarray(0, take).toString('utf8')
+          outBytes += take
+        }
+        if (detectLogin && LOGIN_PROMPT.test(stripVTControlCharacters(out))) {
           // Not logged in: agy would wait for a login. Never hand its URL on as data.
           finish({ out: '', code: null, loggedOut: true })
           child.kill()
@@ -189,9 +215,15 @@ export class AgyCli {
       })
       // The login prompt may come on either stream; reading stderr also drains it.
       let err = ''
+      let errBytes = 0
       child.stderr?.on('data', (d) => {
-        err += d.toString()
-        if (LOGIN_PROMPT.test(err)) {
+        if (errBytes < MAX_OUTPUT_BYTES) {
+          const chunk = typeof d === 'string' ? Buffer.from(d) : d
+          const take = Math.min(chunk.byteLength, MAX_OUTPUT_BYTES - errBytes)
+          err += chunk.subarray(0, take).toString('utf8')
+          errBytes += take
+        }
+        if (detectLogin && LOGIN_PROMPT.test(stripVTControlCharacters(err))) {
           finish({ out: '', code: null, loggedOut: true })
           child.kill()
         }
@@ -309,6 +341,17 @@ export function parsePluginList(text: string): AgyPluginInfo[] | null {
       typeof item.enabled !== 'boolean'
     )
       return null
+    const rawStatus =
+      typeof item.status === 'string'
+        ? maskText(stripVTControlCharacters(item.status)).slice(0, 64)
+        : ''
+    const needsReview =
+      item.needsReview === true ||
+      item.needs_review === true ||
+      item.reviewRequired === true ||
+      item.review_required === true ||
+      item.hooksReviewRequired === true ||
+      /^needs[\s_-]*review$/i.test(rawStatus.trim())
     result.push({
       name: item.name,
       enabled: item.enabled,
@@ -331,7 +374,8 @@ export function parsePluginList(text: string): AgyPluginInfo[] | null {
         })
       ),
       ...(typeof item.version === 'string' && { version: item.version }),
-      ...(typeof item.description === 'string' && { description: item.description })
+      ...(typeof item.description === 'string' && { description: item.description }),
+      ...(needsReview && { needsReview: true })
     })
   }
   return result

@@ -1,19 +1,29 @@
 import { createContext, useContext, useLayoutEffect } from 'react'
-import type { ForkOrigin, SessionSummary } from '../../../shared/types'
+import type { Attachment, ForkOrigin, SessionSummary } from '../../../shared/types'
 export type Point = { turn: number; prompt: string }
 export type Picker = { kind: 'create' | 'list'; point: Point }
+export type PendingResend = { sessionId: string; turn: number; baseTurn: number }
 export type Page = {
   rows: Map<string, SessionSummary>
   origin?: ForkOrigin
   worktree: boolean
+  inRepo: boolean
+  canForkNative: boolean
+  running: boolean
+  latestCompletedTurn: number
   shortened: boolean
   childrenOf(parent: string, turn?: number): string[]
   id: string
   returning: boolean
   points: Map<string, Point>
+  userTurns: Map<string, number>
+  pendingResend: PendingResend | null
   open(value: Picker): void
   title(id: string): string
   jump(id: string, turn?: number): void
+  startEditForkResend(turn: number, text: string): void
+  cancelEditForkResend(): void
+  executeEditForkResend(text: string, files: Attachment[]): Promise<void>
 }
 export const ForkContext = createContext<Page | null>(null)
 

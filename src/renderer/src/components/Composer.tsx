@@ -1,11 +1,13 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { ForkContext } from './fork-context'
 import type { AccountQuotaRefreshState, AgyApi } from '../../../shared/ipc-contract'
-import { folderName } from '../../../shared/paths'
 import type { QueuedPrompt, SessionView } from '../../../shared/types'
 import { Icon } from './Icon'
 import { PillMenu } from './PillMenu'
 import { MoreOptionsMenu } from './MoreOptionsMenu'
 import { useFullAccessGuard, withDanger } from './use-full-access-guard'
+import { hasOpenOverlay } from '../keyboard-guard'
+import { nextSafeMode } from '../safe-mode'
 import { Pet } from './Pet'
 import type { PetCoat } from '../pet'
 import { usePetMood } from '../use-pet-mood'
@@ -14,11 +16,12 @@ import { QuotaRing, QuotaBanner } from './QuotaHint'
 import { SlashMenu } from './SlashMenu'
 import { useSlash, useDesktopCommands, expandSkillCommand } from '../slash'
 import { useAttachments } from '../attachments'
+import { audioMimeForName } from '../../../shared/attachments'
 import { AttachmentChips } from './AttachmentTray'
 import { DropVeil } from './FileDrop'
 import { useFileDrop } from '../file-drop'
 import { MentionMenu } from './MentionMenu'
-import { mentionPath, useMention } from '../mention'
+import { hasMentionToken, mentionPath, removeMentionToken, useMention } from '../mention'
 import type { AgyCliResult } from '../../../shared/agy-cli-data'
 import { useI18n } from '../i18n'
 import { getComments, removeComments, requestOpenDiff, useComments } from '../comments-store'
@@ -46,6 +49,10 @@ import {
 } from '../replies-store'
 import { withReplies } from '../../../shared/reply-blocks'
 import { ReplyBox, type Anchor } from './ReplyBox'
+import { WorkspaceScopeMenu } from './WorkspaceScopeMenu'
+import { appendUniqueDir } from './workspace-scope'
+
+const ESC_CANCEL_WINDOW_MS = 1500
 
 type OpenMenu =
   null | { which: 'mode' } | { which: 'model'; focus: 'model' | 'thought' } | { which: 'more' }
@@ -71,6 +78,7 @@ export function Composer({
   quotaRefreshState,
   onRefreshQuota,
   imagesAllowed = true,
+  audioAllowed = false,
   canLoadSession = true,
   onOpenUsage,
   pet
@@ -89,6 +97,8 @@ export function Composer({
   onRefreshQuota?: (force?: boolean) => void
   /** agy's promptCapabilities.image: false refuses pasted / dropped images. */
   imagesAllowed?: boolean
+  /** agy's promptCapabilities.audio: false degrades audio files to file links. */
+  audioAllowed?: boolean
   canLoadSession?: boolean
   /** The quota popover's "View all": open the usage page in settings. */
   onOpenUsage?: () => void
@@ -97,16 +107,47 @@ export function Composer({
 }): React.JSX.Element {
   // Unsent text is kept per session, so switching sessions (or restarting) doesn't lose it.
   const [text, setText] = useState(() => readDraft(sessionId))
+  const [cursor, setCursor] = useState(() => readDraft(sessionId).length)
+  const pendingCaretRef = useRef<number | null>(null)
+  const mentionLinksRef = useRef<{ token: string; path: string }[]>([])
   const { t, optionName, lang } = useI18n()
+  const fork = useContext(ForkContext)
+  const pendingResend = fork?.pendingResend?.sessionId === sessionId ? fork.pendingResend : null
   const commands = useDesktopCommands(api, sessionId, text, view.commands, lang === 'zh')
   const slash = useSlash(text, commands)
-  const att = useAttachments(api, imagesAllowed)
-  const mention = useMention(api, view.cwd, text)
+  const att = useAttachments(api, imagesAllowed, sessionId, audioAllowed)
+  const mention = useMention(api, view.cwd, text, cursor, view.additionalDirectories)
   const pickMention = (i: number): void => {
     const r = mention.pick(i)
     if (!r) return
+    pendingCaretRef.current = r.cursor
     setText(r.text)
+    setCursor(r.cursor)
+    mentionLinksRef.current.push({ token: r.token, path: r.attachment.path })
     att.add(r.attachment)
+  }
+  const handleTextChange = (next: string, nextCursor: number): void => {
+    setText(next)
+    setCursor(nextCursor)
+    const kept: { token: string; path: string }[] = []
+    for (const link of mentionLinksRef.current) {
+      if (hasMentionToken(next, link.token)) kept.push(link)
+      else att.removeFirst((a) => a.kind === 'file' && a.path === link.path)
+    }
+    mentionLinksRef.current = kept
+  }
+  const handleRemoveAttachment = (index: number): void => {
+    const item = att.items[index]
+    att.remove(index)
+    if (!item || item.kind !== 'file') return
+    const linkIdx = mentionLinksRef.current.findIndex((l) => l.path === item.path)
+    if (linkIdx < 0) return
+    const [link] = mentionLinksRef.current.splice(linkIdx, 1)
+    setText((cur) => {
+      const next = removeMentionToken(cur, link.token)
+      setCursor((c) => Math.min(c, next.length))
+      return next
+    })
   }
   useEffect(() => writeDraft(sessionId, text), [sessionId, text])
   // "Attach to chat" in the diff pane: the same "@path " text and file attachment as picking an @ match.
@@ -122,7 +163,11 @@ export function Composer({
       ).detail
       if (!d || d.sessionId !== sessionId) return
       if (d.attachment) addAttachment(d.attachment)
-      setText((cur) => (cur ? cur + '\n' : '') + d.text + '\n')
+      setText((cur) => {
+        const next = (cur ? cur + '\n' : '') + d.text + '\n'
+        setCursor(next.length)
+        return next
+      })
     }
     window.addEventListener('agy:dev-reference', onReference)
     return () => window.removeEventListener('agy:dev-reference', onReference)
@@ -134,12 +179,28 @@ export function Composer({
       if (!d || d.sessionId !== sessionId) return
       const rel = mentionPath(cwd, d.path)
       const name = d.path.slice(Math.max(d.path.lastIndexOf('/'), d.path.lastIndexOf('\\')) + 1)
-      setText((cur) => `${cur}${cur === '' || /\s$/.test(cur) ? '' : ' '}@${rel} `)
+      mentionLinksRef.current.push({ token: `@${rel}`, path: d.path })
+      setText((cur) => {
+        const next = `${cur}${cur === '' || /\s$/.test(cur) ? '' : ' '}@${rel} `
+        setCursor(next.length)
+        return next
+      })
       addAttachment({ kind: 'file', path: d.path, name })
     }
     window.addEventListener('agy:attach-path', onAttach)
     return () => window.removeEventListener('agy:attach-path', onAttach)
   }, [sessionId, cwd, addAttachment])
+  useEffect(() => {
+    const onPrefill = (e: Event): void => {
+      const d = (e as CustomEvent<{ sessionId: string; text: string }>).detail
+      if (!d || d.sessionId !== sessionId) return
+      setText(d.text)
+      setCursor(d.text.length)
+      inputRef.current?.focus()
+    }
+    window.addEventListener('agy:prefill-composer', onPrefill)
+    return () => window.removeEventListener('agy:prefill-composer', onPrefill)
+  }, [sessionId])
   const [error, setError] = useState<string | null>(null)
   const [menu, setMenu] = useState<OpenMenu>(null)
   const inputRef = useRef<HTMLTextAreaElement>(null)
@@ -150,12 +211,60 @@ export function Composer({
     (files) => void att.addDropped(files)
   )
   useAutosize(inputRef, text)
+  useLayoutEffect(() => {
+    if (pendingCaretRef.current === null || !inputRef.current) return
+    const pos = pendingCaretRef.current
+    pendingCaretRef.current = null
+    inputRef.current.setSelectionRange(pos, pos)
+  }, [text])
 
   const opt = (id: string): SessionView['configOptions'][number] | undefined =>
     view.configOptions.find((o) => o.id === id)
   const mode = opt('mode')
   const model = opt('model')
   const thought = opt('thought_level')
+  const [optimisticMode, setOptimisticMode] = useState<{ seq: number; value: string } | null>(null)
+  const [modeFlash, setModeFlash] = useState(false)
+  const modeSeqRef = useRef(0)
+  const modeFlashTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const prevServerModeRef = useRef(mode?.currentValue)
+  useEffect(() => {
+    if (prevServerModeRef.current !== mode?.currentValue) {
+      prevServerModeRef.current = mode?.currentValue
+      setOptimisticMode(null)
+    }
+  }, [mode?.currentValue])
+  useEffect(
+    () => () => {
+      if (modeFlashTimerRef.current) clearTimeout(modeFlashTimerRef.current)
+    },
+    []
+  )
+  const effectiveModeValue = optimisticMode?.value ?? mode?.currentValue
+  const modeLabel =
+    mode &&
+    optionName(
+      mode.id,
+      effectiveModeValue ?? mode.currentValue,
+      mode.options.find((x) => x.value === (effectiveModeValue ?? mode.currentValue))?.name
+    )
+  const cycleSafeMode = (): boolean => {
+    if (!mode) return false
+    const next = nextSafeMode(mode.options, effectiveModeValue ?? '')
+    if (!next) return false
+    const seq = ++modeSeqRef.current
+    setOptimisticMode({ seq, value: next })
+    setModeFlash(true)
+    if (modeFlashTimerRef.current) clearTimeout(modeFlashTimerRef.current)
+    modeFlashTimerRef.current = setTimeout(() => {
+      modeFlashTimerRef.current = null
+      setModeFlash(false)
+    }, 260)
+    void Promise.resolve(api.setConfig(sessionId, 'mode', next)).catch(() => {
+      setOptimisticMode((cur) => (cur?.seq === seq ? null : cur))
+    })
+    return true
+  }
   const nameOf = (o: typeof mode): string | undefined =>
     o && optionName(o.id, o.currentValue, o.options.find((x) => x.value === o.currentValue)?.name)
   const localized = (o: NonNullable<typeof mode>): NonNullable<typeof mode>['options'] =>
@@ -187,17 +296,49 @@ export function Composer({
     return () => window.removeEventListener('keydown', onKey)
   }, [])
 
-  // Esc interrupts from anywhere in the window (e.g. focus is on an ask card's radio button).
+  // Replies to selected agent text, as cards; one may be open in the reply box for editing.
+  const replies = useReplies(sessionId)
+  const [editing, setEditing] = useState<{ id: string; anchor: Anchor } | null>(null)
+  // Double-Esc cancels when no overlay, menu, or dialog is open.
   const running = view.running
+  const [escArmed, setEscArmed] = useState(false)
+  const escArmedRef = useRef(false)
+  const escTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const menuOpenRef = useRef(false)
   useEffect(() => {
-    if (!running) return
+    menuOpenRef.current = !!(menu || mention.open || slash.open || editing)
+  })
+  useEffect(() => {
+    const disarm = (): void => {
+      if (escTimerRef.current) {
+        clearTimeout(escTimerRef.current)
+        escTimerRef.current = null
+      }
+      escArmedRef.current = false
+      setEscArmed(false)
+    }
+    if (!running) {
+      disarm()
+      return
+    }
     const onKey = (e: KeyboardEvent): void => {
-      if (e.key !== 'Escape' || e.defaultPrevented) return
+      if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing || e.repeat) return
+      if (menuOpenRef.current || hasOpenOverlay()) return
       e.preventDefault()
-      void api.cancel(sessionId)
+      if (escArmedRef.current) {
+        disarm()
+        void api.cancel(sessionId)
+      } else {
+        escArmedRef.current = true
+        setEscArmed(true)
+        escTimerRef.current = setTimeout(disarm, ESC_CANCEL_WINDOW_MS)
+      }
     }
     window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
+    return () => {
+      window.removeEventListener('keydown', onKey)
+      disarm()
+    }
   }, [running, api, sessionId])
 
   // Plugins: banners above the input, text references sent in front of the message, and the
@@ -205,9 +346,6 @@ export function Composer({
   const { enabled: plugins, hostFor } = usePlugins()
   const toast = useToast()
   const refs = useReferences(sessionId)
-  // Replies to selected agent text, as cards; one may be open in the reply box for editing.
-  const replies = useReplies(sessionId)
-  const [editing, setEditing] = useState<{ id: string; anchor: Anchor } | null>(null)
   useEffect(() => {
     const onAdded = (e: Event): void => {
       if ((e as CustomEvent<{ sessionId: string }>).detail?.sessionId === sessionId)
@@ -281,9 +419,11 @@ export function Composer({
     for (const id of ids) on ? sending.current.add(id) : sending.current.delete(id)
     setInflight(new Set(sending.current))
   }
-  const submit = (): void => {
+  const connecting = view.connecting === true
+  const submit = (interrupt = false): void => {
     const sent = text
     const files = att.items
+    const savedLinks = mentionLinksRef.current
     // Read the store now: a comment saved a moment ago (Ctrl+Enter in its box) is not in this render yet.
     const cs = getComments(sessionId).filter((c) => !sending.current.has(c.id))
     const blocks = getReferences(sessionId)
@@ -295,7 +435,8 @@ export function Composer({
         blocks.length === 0 &&
         rs.length === 0) ||
       blockedReason ||
-      worktreeCleaned
+      worktreeCleaned ||
+      connecting
     )
       return
     const out = withComments(
@@ -305,9 +446,20 @@ export function Composer({
     const ids = cs.map((c) => c.id)
     track(ids, true)
     setText('')
+    setCursor(0)
+    mentionLinksRef.current = []
     att.clear()
     setError(null)
-    ;(files.length ? api.send(sessionId, out, files) : api.send(sessionId, out)).then(
+    const shouldInterrupt = interrupt && running && !pendingResend
+    const action =
+      pendingResend && fork
+        ? fork.executeEditForkResend(out, files)
+        : shouldInterrupt
+          ? api.send(sessionId, out, files.length ? files : undefined, true)
+          : files.length
+            ? api.send(sessionId, out, files)
+            : api.send(sessionId, out)
+    action.then(
       () => {
         track(ids, false)
         removeComments(sessionId, ids)
@@ -318,6 +470,7 @@ export function Composer({
         track(ids, false)
         // Never lose what the user typed: put it back unless they've started typing again.
         setText((cur) => (cur === '' ? sent : cur))
+        if (mentionLinksRef.current.length === 0) mentionLinksRef.current = savedLinks
         for (const file of files) att.add(file)
         setError(
           /\bMCP_[A-Z_]+\b/.test(String(e))
@@ -352,6 +505,7 @@ export function Composer({
   }
 
   const sendable = pending.comments.filter((c) => !inflight.has(c.id)).length
+  const editingReply = editing ? replies.find((x) => x.id === editing.id) : undefined
   const empty =
     !text.trim() &&
     att.items.length === 0 &&
@@ -364,7 +518,12 @@ export function Composer({
   const petMoodNow = usePetMood(view, usage, modelName)
 
   return (
-    <div className="composer" data-testid="composer" ref={boxRef}>
+    <div
+      className="composer"
+      data-testid="composer"
+      ref={boxRef}
+      aria-busy={connecting || undefined}
+    >
       <DropVeil zone={dropZone} />
       <QuotaBanner
         usage={usage}
@@ -386,6 +545,7 @@ export function Composer({
         running={running}
         onEdit={(t, attachments) => {
           setText(t)
+          setCursor(t.length)
           for (const a of attachments ?? []) att.add(a)
           inputRef.current?.focus()
         }}
@@ -394,7 +554,11 @@ export function Composer({
         <SlashMenu
           items={slash.items}
           index={slash.index}
-          onPick={(i) => setText(slash.items[i].draft ?? '/' + slash.items[i].name + ' ')}
+          onPick={(i) => {
+            const next = slash.items[i].draft ?? '/' + slash.items[i].name + ' '
+            setText(next)
+            setCursor(next.length)
+          }}
         />
       )}
       {pending.comments.length > 0 && (
@@ -414,7 +578,7 @@ export function Composer({
           </button>
         </div>
       )}
-      <AttachmentChips items={att.items} onRemove={att.remove} />
+      <AttachmentChips items={att.items} onRemove={handleRemoveAttachment} />
       {replies.length > 0 && (
         <ul className="reply-cards" aria-label={t('replies')}>
           {replies.map((r) => (
@@ -448,24 +612,19 @@ export function Composer({
           ))}
         </ul>
       )}
-      {editing &&
-        (() => {
-          const r = replies.find((x) => x.id === editing.id)
-          if (!r) return null
-          return (
-            <ReplyBox
-              quote={r.quote}
-              initial={r.text}
-              anchor={editing.anchor}
-              onClose={() => setEditing(null)}
-              onSubmit={(next) => {
-                updateReply(sessionId, r.id, next)
-                setEditing(null)
-                inputRef.current?.focus()
-              }}
-            />
-          )
-        })()}
+      {editing && editingReply && (
+        <ReplyBox
+          quote={editingReply.quote}
+          initial={editingReply.text}
+          anchor={editing.anchor}
+          onClose={() => setEditing(null)}
+          onSubmit={(next) => {
+            updateReply(sessionId, editingReply.id, next)
+            setEditing(null)
+            inputRef.current?.focus()
+          }}
+        />
+      )}
       {refs.length > 0 && (
         <ul className="attachments references" aria-label={t('references')}>
           {refs.map((r, i) => (
@@ -494,11 +653,37 @@ export function Composer({
       {mention.open && (
         <MentionMenu items={mention.items} index={mention.index} onPick={pickMention} />
       )}
+      {pendingResend && fork && (
+        <div className="fork-resend-banner" role="status">
+          <Icon name="branch" size={13} />
+          <span>
+            {pendingResend.baseTurn >= 1
+              ? t('editForkResendBanner', { turn: pendingResend.baseTurn })
+              : t('editForkResendFirstBanner')}
+          </span>
+          <button
+            type="button"
+            className="icon-button"
+            aria-label={t('cancel')}
+            onClick={() => fork.cancelEditForkResend()}
+          >
+            <Icon name="x" size={12} />
+          </button>
+        </div>
+      )}
       <textarea
         ref={inputRef}
         onPaste={(e) => {
           const files = [...(e.clipboardData?.files ?? [])]
-          if (!files.some((f) => f.type.startsWith('image/'))) return
+          if (
+            !files.some(
+              (f) =>
+                f.type.startsWith('image/') ||
+                f.type.startsWith('audio/') ||
+                audioMimeForName(f.name) !== undefined
+            )
+          )
+            return
           e.preventDefault()
           void att.addPasted(files)
         }}
@@ -513,7 +698,12 @@ export function Composer({
         }
         value={text}
         rows={1}
-        onChange={(e) => setText(e.target.value)}
+        onChange={(e) =>
+          handleTextChange(e.target.value, e.target.selectionStart ?? e.target.value.length)
+        }
+        onClick={(e) => setCursor(e.currentTarget.selectionStart ?? text.length)}
+        onSelect={(e) => setCursor(e.currentTarget.selectionStart ?? text.length)}
+        onKeyUp={(e) => setCursor(e.currentTarget.selectionStart ?? text.length)}
         onKeyDown={(e) => {
           if (mention.open && !e.nativeEvent.isComposing) {
             if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
@@ -552,15 +742,39 @@ export function Composer({
               return
             }
           }
-          if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+          if (
+            e.key === 'Tab' &&
+            !e.shiftKey &&
+            !e.ctrlKey &&
+            !e.metaKey &&
+            !e.altKey &&
+            !e.nativeEvent.isComposing &&
+            !menu &&
+            !editing &&
+            !worktreeCleaned &&
+            !connecting &&
+            text === ''
+          ) {
+            const el = e.currentTarget
+            const start = el.selectionStart ?? 0
+            const end = el.selectionEnd ?? start
+            if (start === end || !el.value.slice(start, end).includes('\n')) {
+              if (cycleSafeMode()) {
+                e.preventDefault()
+                return
+              }
+            }
+          }
+          if (e.key === 'Enter' && !e.shiftKey && !e.altKey && !e.nativeEvent.isComposing) {
             e.preventDefault()
-            submit()
+            submit(e.ctrlKey || e.metaKey)
           } else if (e.key === 'ArrowUp' && text === '' && !e.nativeEvent.isComposing) {
             // Like a shell: Up in an empty box brings back the last message to edit and resend.
             const prev = lastSent()
             if (prev) {
               e.preventDefault()
               setText(prev)
+              setCursor(prev.length)
             }
           }
         }}
@@ -571,24 +785,56 @@ export function Composer({
         </div>
       )}
       <div className="composer-bar" data-testid="composer-controls">
-        <span className="pill static" data-control="folder" title={view.cwd}>
-          <Icon name="folder" size={14} />
-          <span className="label">{view.cwd ? folderName(view.cwd) : ''}</span>
-        </span>
+        {view.cwd ? (
+          <WorkspaceScopeMenu
+            primary={view.cwd}
+            extraDirs={view.additionalDirectories ?? []}
+            disabled={worktreeCleaned || connecting || view.applying}
+            onAdd={async () => {
+              const picked = await api.pickFolder()
+              if (!picked || !view.cwd) return
+              const next = appendUniqueDir(view.cwd, view.additionalDirectories ?? [], picked)
+              if (!next) return
+              try {
+                const res = await api.setAdditionalDirectories(sessionId, next)
+                if (res === 'deferred') toast({ text: t('workspaceScopeDeferred') })
+              } catch {
+                setError(t('workspaceScopeUpdateFailed'))
+              }
+            }}
+            onRemove={async (dir) => {
+              const next = (view.additionalDirectories ?? []).filter((d) => d !== dir)
+              try {
+                const res = await api.setAdditionalDirectories(sessionId, next)
+                if (res === 'deferred') toast({ text: t('workspaceScopeDeferred') })
+              } catch {
+                setError(t('workspaceScopeUpdateFailed'))
+              }
+            }}
+          />
+        ) : (
+          <span className="pill static" data-control="folder">
+            <Icon name="folder" size={14} />
+          </span>
+        )}
         <PillMenu
           control="mode"
           label={t('permissionMode')}
           icon="shield"
-          tone={mode && mode.currentValue !== 'default' ? mode.currentValue : undefined}
+          tone={
+            effectiveModeValue && effectiveModeValue !== 'default' ? effectiveModeValue : undefined
+          }
+          flash={modeFlash}
           open={menu?.which === 'mode'}
           onOpenChange={(o) => setMenu(o ? { which: 'mode' } : null)}
+          onAfterPick={() => inputRef.current?.focus()}
           groups={[
             ...(mode
               ? [
                   {
                     id: 'mode',
                     options: withDanger(localized(mode)),
-                    current: mode.currentValue,
+                    current: effectiveModeValue,
                     onPick: guard(setConfig('mode'))
                   }
                 ]
@@ -653,7 +899,7 @@ export function Composer({
               : [])
           ]}
         >
-          <span className="label">{nameOf(mode) ?? t('mode')}</span>
+          <span className="label">{modeLabel ?? t('mode')}</span>
         </PillMenu>
         <PillMenu
           control="model"
@@ -662,6 +908,7 @@ export function Composer({
           open={menu?.which === 'model'}
           focusGroup={menu?.which === 'model' ? menu.focus : undefined}
           onOpenChange={(o) => setMenu(o ? { which: 'model', focus: 'model' } : null)}
+          onAfterPick={() => inputRef.current?.focus()}
           groups={[
             ...(model
               ? [
@@ -695,6 +942,7 @@ export function Composer({
           valueOf={(o) => o.currentValue}
           open={menu?.which === 'more'}
           onOpenChange={(o) => setMenu(o ? { which: 'more' } : null)}
+          onAfterPick={() => inputRef.current?.focus()}
           onPick={(id, value) => void api.setConfig(sessionId, id, value)}
         />
         <button
@@ -730,14 +978,23 @@ export function Composer({
             type="button"
             className="send-button"
             aria-label={t('send')}
-            title={blockedReason ?? (running ? t('queueTip') : t('sendTip'))}
-            disabled={empty || !!blockedReason || worktreeCleaned}
-            onClick={submit}
+            title={
+              connecting
+                ? t('connectingSession')
+                : (blockedReason ?? (running ? t('queueTip') : t('sendTip')))
+            }
+            disabled={empty || !!blockedReason || worktreeCleaned || connecting}
+            onClick={() => submit()}
           >
             <Icon name="arrowUp" size={16} />
           </button>
         )}
       </div>
+      {running && escArmed && (
+        <div className="esc-hint" role="status">
+          {t('escCancelHint')}
+        </div>
+      )}
       {pet?.enabled && <Pet mood={petMoodNow} coat={pet.coat} />}
       {fullAccessDialog}
     </div>

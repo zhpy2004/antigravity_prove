@@ -1,6 +1,7 @@
 import { EventEmitter } from 'node:events'
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
 import { JsonRpcPeer } from './jsonrpc'
+import { normalizeAdditionalDirectories } from '../workspace-scope-store'
 import type {
   AcpSessionUpdate,
   AgentInfo,
@@ -17,6 +18,15 @@ import type {
 type PermissionHandler = (p: RequestPermissionParams) => Promise<PermissionOutcome>
 
 /**
+ * True only when agy reports the session's worker is gone (`Session not found: <sessionId>`).
+ * Excludes mismatched IDs and `belongs to another app` errors.
+ */
+export function isWorkerSessionNotFound(err: unknown, sessionId: string): boolean {
+  if (!sessionId || !(err instanceof Error)) return false
+  return err.message.trim() === `Session not found: ${sessionId}`
+}
+
+/**
  * Thin typed wrapper over the ACP methods agy 1.5.9 implements.
  * Events: 'update'(sessionId, AcpSessionUpdate), 'exit'(code | null).
  */
@@ -25,6 +35,9 @@ export class AcpClient extends EventEmitter {
   private loadSupported = false
   private closeSupported = false
   private resumeSupported = false
+  private additionalDirectoriesSupported = false
+  private forkSupported = false
+  private audioPromptSupported = false
   get canCloseSession(): boolean {
     return this.closeSupported
   }
@@ -33,6 +46,15 @@ export class AcpClient extends EventEmitter {
   }
   get canResumeSession(): boolean {
     return this.resumeSupported
+  }
+  get canAdditionalDirectories(): boolean {
+    return this.additionalDirectoriesSupported
+  }
+  get canForkSession(): boolean {
+    return this.forkSupported
+  }
+  get canPromptAudio(): boolean {
+    return this.audioPromptSupported
   }
 
   private permissionHandler: PermissionHandler | null = null
@@ -96,10 +118,11 @@ export class AcpClient extends EventEmitter {
     })
     const info = toAgentInfo(r)
     this.loadSupported = info.canLoadSession === true
-    const close = r?.agentCapabilities?.sessionCapabilities?.close
-    this.closeSupported = !!close && typeof close === 'object' && !Array.isArray(close)
-    const resume = r?.agentCapabilities?.sessionCapabilities?.resume
-    this.resumeSupported = !!resume && typeof resume === 'object' && !Array.isArray(resume)
+    this.audioPromptSupported = info.promptCapabilities.audio === true
+    this.closeSupported = isCapObject(r?.agentCapabilities?.sessionCapabilities?.close)
+    this.resumeSupported = info.canResumeSession === true
+    this.additionalDirectoriesSupported = info.canAdditionalDirectories === true
+    this.forkSupported = info.canForkSession === true
     return info
   }
 
@@ -116,14 +139,25 @@ export class AcpClient extends EventEmitter {
     await this.peer.request('authenticate', { methodId })
   }
 
+  private additionalDirsParam(
+    cwd: string,
+    additionalDirectories?: readonly string[]
+  ): { additionalDirectories?: string[] } {
+    if (!this.canAdditionalDirectories) return {}
+    const dirs = normalizeAdditionalDirectories(cwd, additionalDirectories)
+    return dirs.length > 0 ? { additionalDirectories: dirs } : {}
+  }
+
   async newSession(
     cwd: string,
     mcpServers: McpServerSpec[],
-    systemPromptAppend: string
+    systemPromptAppend: string,
+    additionalDirectories?: readonly string[]
   ): Promise<SessionInit> {
     const r = await this.peer.request<WireInit>('session/new', {
       cwd,
       mcpServers,
+      ...this.additionalDirsParam(cwd, additionalDirectories),
       _meta: metaFor(systemPromptAppend)
     })
     return toInit(r)
@@ -133,13 +167,15 @@ export class AcpClient extends EventEmitter {
     sessionId: string,
     cwd: string,
     mcpServers: McpServerSpec[],
-    systemPromptAppend: string
+    systemPromptAppend: string,
+    additionalDirectories?: readonly string[]
   ): Promise<SessionInit> {
     if (!this.canLoadSession) throw new Error('MCP_NO_LOAD')
     const r = await this.peer.request<WireInit>('session/load', {
       sessionId,
       cwd,
       mcpServers,
+      ...this.additionalDirsParam(cwd, additionalDirectories),
       _meta: metaFor(systemPromptAppend)
     })
     return toInit({ ...r, sessionId: r?.sessionId ?? sessionId })
@@ -149,16 +185,36 @@ export class AcpClient extends EventEmitter {
     sessionId: string,
     cwd: string,
     mcpServers: McpServerSpec[],
-    systemPromptAppend: string
+    systemPromptAppend: string,
+    additionalDirectories?: readonly string[]
   ): Promise<SessionInit> {
     if (!this.canResumeSession) throw new Error('SESSION_NO_RESUME')
     const r = await this.peer.request<WireInit>('session/resume', {
       sessionId,
       cwd,
       mcpServers,
+      ...this.additionalDirsParam(cwd, additionalDirectories),
       _meta: metaFor(systemPromptAppend)
     })
     return toInit({ ...r, sessionId: r?.sessionId ?? sessionId })
+  }
+
+  async forkSession(
+    sessionId: string,
+    cwd: string,
+    mcpServers: McpServerSpec[],
+    systemPromptAppend: string,
+    additionalDirectories?: readonly string[]
+  ): Promise<SessionInit> {
+    if (!this.canForkSession) throw new Error('SESSION_NO_FORK')
+    const r = await this.peer.request<WireInit>('session/fork', {
+      sessionId,
+      cwd,
+      mcpServers,
+      ...this.additionalDirsParam(cwd, additionalDirectories),
+      _meta: metaFor(systemPromptAppend)
+    })
+    return toInit(r)
   }
 
   async listSessions(): Promise<SessionSummary[]> {
@@ -246,11 +302,20 @@ function toInit(r: WireInit): SessionInit {
   }
 }
 
+function isCapObject(v: unknown): boolean {
+  return !!v && typeof v === 'object' && !Array.isArray(v)
+}
+
 interface WireInitialize {
   agentCapabilities?: {
     loadSession?: unknown
-    sessionCapabilities?: { close?: unknown; resume?: unknown }
-    promptCapabilities?: { image?: unknown; embeddedContext?: unknown }
+    sessionCapabilities?: {
+      close?: unknown
+      resume?: unknown
+      additionalDirectories?: unknown
+      fork?: unknown
+    }
+    promptCapabilities?: { image?: unknown; audio?: unknown; embeddedContext?: unknown }
     auth?: { logout?: unknown }
   }
   agentInfo?: { name?: unknown; version?: unknown }
@@ -260,6 +325,7 @@ interface WireInitialize {
 /** Missing fields get safe defaults: no images, no logout, no login methods. */
 function toAgentInfo(r: WireInitialize | null): AgentInfo {
   const caps = r?.agentCapabilities
+  const sessionCaps = caps?.sessionCapabilities
   const methods = Array.isArray(r?.authMethods) ? r.authMethods : []
   return {
     ...(typeof r?.agentInfo?.name === 'string' ? { name: r.agentInfo.name } : {}),
@@ -276,9 +342,13 @@ function toAgentInfo(r: WireInitialize | null): AgentInfo {
       })),
     promptCapabilities: {
       image: caps?.promptCapabilities?.image === true,
+      audio: caps?.promptCapabilities?.audio === true,
       embeddedContext: caps?.promptCapabilities?.embeddedContext === true
     },
     canLoadSession: caps?.loadSession === true,
+    canResumeSession: isCapObject(sessionCaps?.resume),
+    canAdditionalDirectories: isCapObject(sessionCaps?.additionalDirectories),
+    canForkSession: isCapObject(sessionCaps?.fork),
     canLogout: !!caps?.auth?.logout
   }
 }

@@ -124,28 +124,29 @@
 
 /* Keep conversations and tools visible together on smaller desktop windows. */
 @media (min-width: 761px) and (max-width: 1099px) and (min-height: 740px) {
-  [data-layout='on'] .workspace:has(> .workspace-tools:not(.tools-large)) {
+  [data-layout='on'] .workspace:has(> .workspace-tools:not(.tools-large):not([hidden])) {
     --tool-height: clamp(232px, 34dvh, 460px);
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: minmax(0, 1fr) var(--tool-height);
     grid-template-areas: 'chat' 'tools';
   }
-  [data-layout='on'] .workspace:has(> .sidebar):has(> .workspace-tools:not(.tools-large)) {
+  [data-layout='on']
+    .workspace:has(> .sidebar:not([hidden])):has(> .workspace-tools:not(.tools-large):not([hidden])) {
     grid-template-columns: var(--sidebar-w) minmax(0, 1fr);
     grid-template-areas: 'sidebar chat' 'sidebar tools';
   }
-  [data-layout='on'] .workspace:has(> .workspace-tools:not(.tools-large)) > .sidebar {
+  [data-layout='on'] .workspace:has(> .workspace-tools:not(.tools-large):not([hidden])) > .sidebar {
     grid-area: sidebar;
     display: flex;
     width: 100%;
   }
-  [data-layout='on'] .workspace:has(> .workspace-tools:not(.tools-large)) > .main {
+  [data-layout='on'] .workspace:has(> .workspace-tools:not(.tools-large):not([hidden])) > .main {
     grid-area: chat;
     display: flex;
     min-height: 0;
   }
-  [data-layout='on'] .workspace > .workspace-tools:not(.tools-large) {
+  [data-layout='on'] .workspace > .workspace-tools:not(.tools-large):not([hidden]) {
     grid-area: tools;
     width: 100% !important;
     min-width: 0;
@@ -153,13 +154,13 @@
     border-inline-start: 0;
     border-top: 1px solid var(--border-strong);
   }
-  [data-layout='on'] .workspace-tools:not(.tools-large) .tools-grip {
+  [data-layout='on'] .workspace-tools:not(.tools-large):not([hidden]) .tools-grip {
     display: none;
   }
-  [data-layout='on'] .workspace-tools:not(.tools-large) .tools-menu {
+  [data-layout='on'] .workspace-tools:not(.tools-large):not([hidden]) .tools-menu {
     max-height: calc(var(--tool-height) - 46px);
   }
-  [data-layout='on'] .workspace:has(> .workspace-tools:not(.tools-large)) .queue-list {
+  [data-layout='on'] .workspace:has(> .workspace-tools:not(.tools-large):not([hidden])) .queue-list {
     max-block-size: min(6rem, 10dvh);
   }
 }

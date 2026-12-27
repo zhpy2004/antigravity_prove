@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { FeatureService } from '../../src/main/plugins/feature-service'
 import { PluginHost } from '../../src/main/plugins/plugin-host'
 import { SessionFeatureStore } from '../../src/main/plugins/session-features'
+import { SessionForks } from '../../src/main/session-forks'
 import { PromptQueue } from '../../src/main/queue'
 import { SessionManager, formatAskAnswers, type ManagerEvent } from '../../src/main/session-manager'
 import { applyHostEvent, emptyView } from '../../src/shared/transcript'
@@ -108,6 +109,7 @@ async function setup(askWaitMs?: number): Promise<void> {
       unregisterSession: () => {}
     } as never,
     queue,
+    forks: new SessionForks(join(dir, 'forks')),
     nodeExecPath: 'node',
     mcpScriptPath: 'agyhost-mcp.mjs',
     plugins: service,
@@ -414,5 +416,92 @@ describe('reload edge cases', () => {
     expect(manager.cwdOf('nope')).toBeNull()
     const { sessionId } = await manager.newSession('C:/p')
     expect(manager.cwdOf(sessionId)).toBe('C:/p')
+  })
+})
+
+describe('hot reload via session/resume', () => {
+  test('uses session/resume without clearing transcript, keeps deferred asks, and preserves fork history', async () => {
+    await setup(20)
+    const resumeCalls: { sessionId: string; prompt: string }[] = []
+    const closed: string[] = []
+    acp.canResumeSession = true
+    acp.canCloseSession = true
+    acp.closeSession = async (sessionId: string) => {
+      closed.push(sessionId)
+    }
+    acp.resumeSession = async (
+      sessionId: string,
+      _cwd: string,
+      _servers: McpServerSpec[],
+      prompt: string
+    ) => {
+      calls.push('resume')
+      resumeCalls.push({ sessionId, prompt })
+      return { sessionId, configOptions: CONFIG }
+    }
+
+    const sid = await sessionThenSwitchOn()
+    let view = emptyView(sid, { cwd: 'C:/p' })
+    manager.send(sid, 'hello')
+    view = applyHostEvent(view, { kind: 'turn_start', text: 'hello' })
+    acp.emit('update', sid, {
+      sessionUpdate: 'agent_message_chunk',
+      content: { type: 'text', text: 'world' }
+    })
+    const hostKey = newCalls[0].servers[0].env.find((e) => e.name === 'AGY_HOST_SESSION_KEY')!.value
+    const questions: AskQuestion[] = [{ question: 'Keep?', options: [{ label: 'Yes' }] }]
+    await expect(
+      manager.handleBridgeCall(hostKey, 'ask_choices', { questions })
+    ).resolves.toMatchObject({ deferred: true })
+    endTurn()
+    await flush()
+
+    const beforeCount = hostEvents('ask').length
+    const prevEvents = hostEvents().length
+    await expect(manager.reloadSession(sid)).resolves.toBe('reloaded')
+    const delta = hostEvents().slice(prevEvents)
+
+    expect(loadCalls).toHaveLength(0)
+    expect(resumeCalls).toHaveLength(1)
+    expect(resumeCalls[0].prompt).toContain('FAKE_NOTE_PROMPT')
+    expect(closed).toEqual([sid])
+    expect(delta).toEqual([
+      { kind: 'reload', phase: 'start', mode: 'resume' },
+      { kind: 'reload', phase: 'done', configOptions: CONFIG }
+    ])
+    // Applying the reload events preserves existing transcript items.
+    view = { ...view, items: [...view.items, { type: 'agent', id: 'a1', text: 'world' }] }
+    const afterView = delta.reduce(applyHostEvent, view)
+    expect(afterView.items).toEqual(view.items)
+    expect(afterView.applying).toBe(false)
+    expect(hostEvents('ask')).toHaveLength(beforeCount)
+    // Fork history survived hot reload without replay.
+    acp.newSession = async () => ({ sessionId: 's-fork', configOptions: CONFIG })
+    const forked = await manager.forkSession(sid, 1, 'After Resume')
+    expect(forked.init.sessionId).toBe('s-fork')
+    expect(hostEvents('fork_history')).toContainEqual(
+      expect.objectContaining({
+        turns: [{ user: 'hello', assistant: 'world' }]
+      })
+    )
+  })
+
+  test('falls back cleanly to session/load with load-mode reload/start when session/resume rejects', async () => {
+    await setup()
+    acp.canResumeSession = true
+    acp.canCloseSession = true
+    acp.closeSession = async () => {}
+    acp.resumeSession = async () => {
+      calls.push('resume-fail')
+      throw new Error('resume rejected')
+    }
+    const sid = await sessionThenSwitchOn()
+    await expect(manager.reloadSession(sid)).resolves.toBe('reloaded')
+    expect(calls).toEqual(['resume-fail', 'load'])
+    expect(hostEvents('reload')).toEqual([
+      { kind: 'reload', phase: 'start', mode: 'resume' },
+      { kind: 'reload', phase: 'start' },
+      { kind: 'reload', phase: 'done', configOptions: CONFIG }
+    ])
   })
 })

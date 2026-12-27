@@ -1,7 +1,8 @@
-import { Fragment, memo, useEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, memo, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import type { DiffFile, DiffLine, ReviewComment } from '../../../../shared/git-types'
 import { lineSelection } from '../../../../shared/review-comments'
 import type { WordPart } from '../../../../shared/word-diff'
+import { CodeInkContext, fileLanguage, type Painter } from '../../code-ink-context'
 import { rangeLabel, requestSubmitComments, type CommentActions } from '../../comments-store'
 import { useI18n } from '../../i18n'
 import { CommentBox, CommentCard } from './CommentBox'
@@ -20,14 +21,54 @@ interface Gesture {
   plus(line: DiffLine): void
 }
 
-function Text({ line, parts }: { line: DiffLine; parts?: WordPart[] }): React.JSX.Element {
-  return (
-    <span className="dp-text">
-      {parts
-        ? parts.map((p, i) => (p.changed ? <mark key={i}>{p.text}</mark> : p.text))
-        : line.text}
-    </span>
-  )
+interface SideInk {
+  paint: Painter
+  ranges: Map<DiffLine, [number, number]>
+}
+
+function paintSide(
+  lines: DiffLine[],
+  language: string,
+  tokenize: (text: string, language: string) => Painter
+): SideInk {
+  const ranges = new Map<DiffLine, [number, number]>()
+  const chunks: string[] = []
+  let offset = 0
+  for (const line of lines) {
+    ranges.set(line, [offset, offset + line.text.length])
+    chunks.push(line.text)
+    offset += line.text.length + 1
+  }
+  return { paint: tokenize(chunks.join('\n'), language), ranges }
+}
+
+function Text({
+  line,
+  ink,
+  parts
+}: {
+  line: DiffLine
+  ink: SideInk
+  parts?: WordPart[]
+}): React.JSX.Element {
+  const range = ink.ranges.get(line)
+  let content: React.ReactNode
+  if (!range) {
+    content = parts
+      ? parts.map((p, i) => (p.changed ? <mark key={i}>{p.text}</mark> : p.text))
+      : line.text
+  } else if (!parts) {
+    content = ink.paint(range[0], range[1])
+  } else {
+    let cursor = range[0]
+    content = parts.map((p, i) => {
+      const next = Math.min(range[1], cursor + p.text.length)
+      const slice = ink.paint(cursor, next)
+      cursor = next
+      return p.changed ? <mark key={i}>{slice}</mark> : <Fragment key={i}>{slice}</Fragment>
+    })
+  }
+  return <span className="dp-text">{content}</span>
 }
 
 /** A line-number cell: press here and release on another cell to select a range; + comments one line. */
@@ -66,11 +107,13 @@ function Gutter({
 function Cell({
   side,
   line,
+  ink,
   parts,
   gesture
 }: {
   side: 'left' | 'right'
   line?: DiffLine
+  ink: SideInk
   parts?: WordPart[]
   gesture: Gesture
 }): React.JSX.Element {
@@ -83,7 +126,7 @@ function Cell({
         plus={side === 'right' || line.kind === 'del'}
         gesture={gesture}
       />
-      <Text line={line} parts={parts} />
+      <Text line={line} ink={ink} parts={parts} />
     </div>
   )
 }
@@ -97,26 +140,38 @@ export const DiffLines = memo(function DiffLines({
   file,
   layout = 'unified',
   wordHighlight = false,
+  activeHunkIndex,
   comments,
   actions
 }: {
   file: DiffFile
   layout?: 'unified' | 'split'
   wordHighlight?: boolean
+  activeHunkIndex?: number
   /** This file's comments that still match the diff (keep the array stable between renders). */
   comments: ReviewComment[]
   actions: LineActions
 }): React.JSX.Element {
   const { t } = useI18n()
-  const hunks = useMemo(
-    () =>
-      file.hunks.map((h) => ({
-        h,
-        parts: wordHighlight ? wordParts(h.lines) : new Map<DiffLine, WordPart[]>(),
-        rows: layout === 'split' ? splitRows(h.lines) : []
-      })),
-    [file, layout, wordHighlight]
-  )
+  const tokenize = useContext(CodeInkContext)
+  const hunks = useMemo(() => {
+    const language = fileLanguage(file.path)
+    return file.hunks.map((h) => ({
+      h,
+      oldInk: paintSide(
+        h.lines.filter((l) => l.kind !== 'add'),
+        language,
+        tokenize
+      ),
+      newInk: paintSide(
+        h.lines.filter((l) => l.kind !== 'del'),
+        language,
+        tokenize
+      ),
+      parts: wordHighlight ? wordParts(h.lines) : new Map<DiffLine, WordPart[]>(),
+      rows: layout === 'split' ? splitRows(h.lines) : []
+    }))
+  }, [file, layout, wordHighlight, tokenize])
 
   const [draft, setDraft] = useState<Selection | null>(null)
   const from = useRef<DiffLine | null>(null)
@@ -187,8 +242,12 @@ export const DiffLines = memo(function DiffLines({
 
   return (
     <div className={`dp-body ${layout}`}>
-      {hunks.map(({ h, parts, rows }, hi) => (
-        <div key={hi} className="dp-hunk">
+      {hunks.map(({ h, oldInk, newInk, parts, rows }, hi) => (
+        <div
+          key={hi}
+          data-hunk-key={`${file.path}#${hi}`}
+          className={activeHunkIndex === hi ? 'dp-hunk active-hunk' : 'dp-hunk'}
+        >
           <div className="dp-hunk-bar" role="separator" aria-label={h.header}>
             {h.header}
           </div>
@@ -204,12 +263,14 @@ export const DiffLines = memo(function DiffLines({
                       <Cell
                         side="left"
                         line={r.left}
+                        ink={oldInk}
                         parts={r.left && parts.get(r.left)}
                         gesture={gesture}
                       />
                       <Cell
                         side="right"
                         line={r.right}
+                        ink={newInk}
                         parts={r.right && parts.get(r.right)}
                         gesture={gesture}
                       />
@@ -234,7 +295,7 @@ export const DiffLines = memo(function DiffLines({
                     <span className="dp-mark" aria-hidden="true">
                       {MARK[l.kind]}
                     </span>
-                    <Text line={l} parts={parts.get(l)} />
+                    <Text line={l} ink={l.kind === 'del' ? oldInk : newInk} parts={parts.get(l)} />
                   </div>
                   {under.get(l)?.map(renderItem)}
                 </Fragment>

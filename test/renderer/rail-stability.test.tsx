@@ -129,6 +129,7 @@ describe('right session rail default-collapsed persisted cards', () => {
     render(<App api={api} />)
 
     await user.click(await screen.findByRole('button', { name: 'Rail Check' }))
+    await user.click(screen.getByRole('button', { name: 'Show session rail' }))
     await user.click(cardToggle('Session'))
     expect(cardToggle('Session')).toHaveAttribute('aria-expanded', 'true')
 

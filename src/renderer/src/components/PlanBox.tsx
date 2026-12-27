@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import type { AgyApi } from '../../../shared/ipc-contract'
 import type { SessionView } from '../../../shared/types'
+import { CollapsiblePanel } from './CollapsiblePanel'
 import { Icon } from './Icon'
 import { useI18n, type MessageKey } from '../i18n'
 
@@ -36,7 +37,7 @@ export function PlanBox({
             aria-expanded={!collapsed}
             onClick={() => setCollapsed(!collapsed)}
           >
-            <Icon name={collapsed ? 'chevronRight' : 'chevronDown'} size={14} />
+            <Icon name="chevronRight" size={14} className="disc-chev" />
             <span className="plan-count">
               {t('planProgress', { done, total: view.plan.length })}
             </span>
@@ -45,7 +46,7 @@ export function PlanBox({
               <span style={{ width: `${(done / view.plan.length) * 100}%` }} />
             </span>
           </button>
-          {!collapsed && (
+          <CollapsiblePanel open={!collapsed}>
             <ol className="plan-steps">
               {view.plan.map((s, i) => (
                 <li
@@ -59,7 +60,7 @@ export function PlanBox({
                 </li>
               ))}
             </ol>
-          )}
+          </CollapsiblePanel>
         </>
       )}
       {view.wrapup && (

@@ -5,6 +5,8 @@
  * sanitized in the main process and never include raw text.
  */
 
+export const SAFE_PLUGIN_NAME = /^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$/
+
 export type AgyCliCommand =
   'usage' | 'credits' | 'config' | 'permissions' | 'hooks' | 'skills' | 'mcp' | 'plugins'
 
@@ -105,6 +107,7 @@ export interface AgyPluginInfo {
   enabled: boolean
   version?: string
   description?: string
+  needsReview?: boolean
 }
 
 /** Prefer structured records. Text records can have either one or two newlines between them. */

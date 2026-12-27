@@ -1,7 +1,31 @@
+import { SAFE_PLUGIN_NAME } from '../../../shared/agy-cli-data'
 import type { PluginInfo } from '../../../shared/plugin-api'
 import type { AgyApi } from '../../../shared/ipc-contract'
 import { useI18n } from '../i18n'
 import { SlotBoundary, usePlugins, useRegisteredPlugins, useToast } from '../plugins/PluginProvider'
+
+/** Actionable CLI review guidance for plugins whose hooks are marked `needs review`. */
+export function PluginReviewBox({ name }: { name: string }): React.JSX.Element {
+  const { t } = useI18n()
+  const safe = SAFE_PLUGIN_NAME.test(name) ? name : '<name>'
+  const command = `agy plugins review ${safe}`
+  return (
+    <div className="plugin-review">
+      <span className="status-tag">{t('pluginNeedsReview')}</span>
+      <p className="settings-note">{t('pluginReviewHint')}</p>
+      <div className="cmd-copy-box">
+        <code>{command}</code>
+        <button
+          type="button"
+          className="code-copy"
+          onClick={() => void navigator.clipboard?.writeText(command)}
+        >
+          {t('copy')}
+        </button>
+      </div>
+    </div>
+  )
+}
 
 /** One card per plugin the main process knows: master switch, details, and its own settings. */
 export function PluginsSection({
@@ -61,11 +85,14 @@ export function PluginsSection({
                   </label>
                 </div>
                 <p className="settings-note">{info.description[lang]}</p>
-                {info.failed && (
-                  <p className="plugin-error" role="alert">
-                    {t('pluginFailed', { error: info.failed })}
-                  </p>
-                )}
+                {info.failed &&
+                  (/needs[\s_-]*review/i.test(info.failed) ? (
+                    <PluginReviewBox name={info.id} />
+                  ) : (
+                    <p className="plugin-error" role="alert">
+                      {t('pluginFailed', { error: info.failed })}
+                    </p>
+                  ))}
                 {Section && !info.failed && (
                   <div className={`plugin-body${info.enabled ? '' : ' off'}`} inert={!info.enabled}>
                     <SlotBoundary pluginId={info.id}>
