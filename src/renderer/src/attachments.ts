@@ -50,6 +50,7 @@ export function useAttachments(
   /** Adds one attachment as is (e.g. a file chosen with @). */
   add(a: Attachment): void
   remove(index: number): void
+  removeFirst(pred: (a: Attachment) => boolean): void
   clear(): void
 } {
   const [items, setItems] = useState<Attachment[]>(() =>
@@ -132,6 +133,11 @@ export function useAttachments(
     pick,
     add: push,
     remove: (i) => setItems((prev) => prev.filter((_, j) => j !== i)),
+    removeFirst: (pred) =>
+      setItems((prev) => {
+        const idx = prev.findIndex(pred)
+        return idx < 0 ? prev : prev.filter((_, j) => j !== idx)
+      }),
     clear: () => setItems([])
   }
 }

@@ -309,7 +309,12 @@ export interface AgyApi {
   loadedIds(): Promise<string[]>
   changeConversation(sessionId: string, labels: ConversationLabels): Promise<ConversationLabels>
   listSessions(): Promise<SessionSummary[]>
-  send(id: string, text: string, attachments?: Attachment[]): Promise<'sent' | 'queued'>
+  send(
+    id: string,
+    text: string,
+    attachments?: Attachment[],
+    interrupt?: boolean
+  ): Promise<'sent' | 'queued'>
   cancel(id: string): Promise<void>
   sendNow(id: string, queueId: string): Promise<void>
   resolvePermission(
@@ -359,8 +364,8 @@ export interface AgyApi {
   saveAttachment(name: string, mimeType: string, base64: string): Promise<Attachment>
   /** Native multi-file picker; [] when cancelled. */
   pickFiles(): Promise<string[]>
-  /** Relative paths under `cwd` matching `query` (for `@` references). */
-  searchFiles(cwd: string, query: string): Promise<string[]>
+  /** Relative paths under `cwd` (and normalized absolute paths under Workspace Scope dirs) matching `query`. */
+  searchFiles(cwd: string, query: string, additionalDirectories?: string[]): Promise<string[]>
   /** Opens agy's own login window (`agy acp --login`) and waits for the login. */
   loginWithGoogle(): Promise<void>
   /** Everything changed in `cwd` since the fork point from the session's compare branch. */

@@ -1,7 +1,8 @@
-import { Fragment } from 'react'
+import { Fragment, useEffect } from 'react'
 import type { AgyApi } from '../../../shared/ipc-contract'
 import type { AcpToolCall, PermissionResolution, TranscriptItem } from '../../../shared/types'
 import { folderName, normalizeAgyPath } from '../../../shared/paths'
+import { isEditableOrModal } from '../keyboard-guard'
 import { Diff } from './Diff'
 import { Icon } from './Icon'
 import { useI18n, type MessageKey, type Translate } from '../i18n'
@@ -87,17 +88,21 @@ function McpArguments({ params }: { params: PermissionItem['params'] }): React.J
 export function PermissionCard({
   item,
   sessionId,
-  api
+  api,
+  shortcutsActive = true
 }: {
   item: PermissionItem
   sessionId: string
   api: AgyApi
+  /** Only one open permission card binds Y/A/N keyboard shortcuts at a time. */
+  shortcutsActive?: boolean
 }): React.JSX.Element {
   const { t } = useI18n()
   const tc = item.params.toolCall
   const diffs = (tc.content ?? []).filter((c): c is DiffContent => c.type === 'diff')
   const { options, canRemember, preview, sensitivePath } = item.params
   const canAllow = options.some((o) => o.kind === 'allow_once')
+  const canAllowSession = canAllow && canRemember && !preview
   const canDeny = options.some((o) => o.kind === 'reject_once')
   const reason = !canAllow
     ? 'permNoAllow'
@@ -114,6 +119,37 @@ export function PermissionCard({
   const path = rawPath ? normalizeAgyPath(rawPath) : null
   const resolve = (choice: 'allow' | 'deny' | 'cancelled', remember: boolean): void =>
     void api.resolvePermission(sessionId, item.id, choice, remember)
+
+  useEffect(() => {
+    if (item.resolution || !shortcutsActive) return
+    const onKeyDown = (e: KeyboardEvent): void => {
+      if (e.defaultPrevented || e.isComposing || e.repeat) return
+      if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return
+      if (isEditableOrModal(e.target)) return
+      const key = e.key.toLowerCase()
+      if (key === 'y' && canAllow) {
+        e.preventDefault()
+        void api.resolvePermission(sessionId, item.id, 'allow', false)
+      } else if (key === 'a' && canAllowSession) {
+        e.preventDefault()
+        void api.resolvePermission(sessionId, item.id, 'allow', true)
+      } else if (key === 'n' && canDeny) {
+        e.preventDefault()
+        void api.resolvePermission(sessionId, item.id, 'deny', false)
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [
+    api,
+    canAllow,
+    canAllowSession,
+    canDeny,
+    item.id,
+    item.resolution,
+    sessionId,
+    shortcutsActive
+  ])
 
   return (
     <div
@@ -151,6 +187,11 @@ export function PermissionCard({
           {canDeny ? (
             <button type="button" className="btn danger" onClick={() => resolve('deny', false)}>
               {t('deny')}
+              {shortcutsActive && (
+                <kbd className="perm-kbd" aria-hidden="true">
+                  N
+                </kbd>
+              )}
             </button>
           ) : (
             <button type="button" className="btn" onClick={() => resolve('cancelled', false)}>
@@ -158,14 +199,24 @@ export function PermissionCard({
             </button>
           )}
           {!reason && <span className="spacer" />}
-          {canAllow && canRemember && !preview && (
+          {canAllowSession && (
             <button type="button" className="btn" onClick={() => resolve('allow', true)}>
               {t('allowSession')}
+              {shortcutsActive && (
+                <kbd className="perm-kbd" aria-hidden="true">
+                  A
+                </kbd>
+              )}
             </button>
           )}
           {canAllow && (
             <button type="button" className="btn primary" onClick={() => resolve('allow', false)}>
               {t('allowOnce')}
+              {shortcutsActive && (
+                <kbd className="perm-kbd" aria-hidden="true">
+                  Y
+                </kbd>
+              )}
             </button>
           )}
         </div>

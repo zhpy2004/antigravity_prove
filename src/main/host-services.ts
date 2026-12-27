@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { stripVTControlCharacters } from 'node:util'
 import { saveAttachment } from './attachments'
-import { searchFiles } from './file-search'
+import { FileSearchIndex } from './file-search'
 import { maskText } from './mcp-mask'
 import type { AgyCli } from './agy/agy-cli'
 import { compareVersions, parseAgyVersion } from './agy/locate'
@@ -99,6 +99,7 @@ export class HostServices {
   private catalog: RuntimeCatalog | null
   private upgrade: AgyUpgradeInfo | null = null
   private versionNotice: AgyVersionNotice | null = null
+  private readonly fileSearch = new FileSearchIndex()
 
   constructor(
     private readonly d: {
@@ -329,6 +330,11 @@ export class HostServices {
     this.evictUtilitySession()
   }
 
+  /** Drops cached file-search entries/watchers for the closed or archived session's roots. */
+  forgetSession(_sessionId: string, roots: readonly string[] = []): void {
+    if (roots.length > 0) this.fileSearch.forgetRoots(roots)
+  }
+
   /** Symmetric teardown across agy Core reloads; keeps quotaProbeSessionId and cached quota. */
   resetAgent(): void {
     this.quotaGen++
@@ -337,12 +343,14 @@ export class HostServices {
     this.pendingForceQuota = null
     this.pendingForceCli = false
     this.inFlightCatalogProbe = null
+    this.fileSearch.reset()
     this.evictUtilitySession()
     this.setQuotaRefreshState('idle')
   }
 
-  /** Final teardown on app quit; closes utility session and clears idle timers. */
+  /** Final teardown on app quit; closes utility session, file-search watchers, and idle timers. */
   dispose(): void {
+    this.fileSearch.dispose()
     this.resetAgent()
   }
 
@@ -546,9 +554,9 @@ export class HostServices {
     return saveAttachment(this.d.attachmentsDir, name, mimeType, base64)
   }
 
-  /** Files under a session folder for an `@` reference. */
-  searchFiles(cwd: string, query: string): Promise<string[]> {
-    return searchFiles(cwd, query)
+  /** Files under a session's Workspace Scope (primary cwd + additionalDirectories) for `@` references. */
+  searchFiles(cwd: string, query: string, additionalDirectories?: string[]): Promise<string[]> {
+    return this.fileSearch.search(cwd, query, { additionalDirectories })
   }
 
   /** For the About page. */

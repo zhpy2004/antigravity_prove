@@ -55,3 +55,68 @@ test('the welcome screen offers @ only once a folder is chosen', async () => {
   await new Promise((r) => setTimeout(r, 250))
   expect(api.searchFiles).not.toHaveBeenCalled()
 })
+
+test('cursor-aware @ triggers mid-prompt and replaces only the active token', async () => {
+  const api = setup()
+  render(<Composer view={turn1View()} sessionId="s1" api={api} queue={[]} />)
+  const box = screen.getByRole('textbox', { name: 'Message' }) as HTMLTextAreaElement
+  await userEvent.type(box, 'fix  later')
+  await userEvent.type(box, '@par', { initialSelectionStart: 4, initialSelectionEnd: 4 })
+  await waitFor(() => expect(api.searchFiles).toHaveBeenCalledWith('C:\\work\\proj', 'par'))
+  await screen.findByRole('listbox', { name: 'Files' })
+  await userEvent.keyboard('{Enter}')
+  expect(box).toHaveValue('fix @src/parser.ts later')
+  expect(box.selectionStart).toBe('fix @src/parser.ts '.length)
+})
+
+test('@ queries Workspace Scope additionalDirectories and keeps absolute extra-dir paths intact', async () => {
+  const api = fakeApi()
+  api.searchFiles.mockResolvedValue(['C:/work/shared/util.ts'])
+  const view = { ...turn1View(), additionalDirectories: ['C:\\work\\shared'] }
+  render(<Composer view={view} sessionId="s1" api={api} queue={[]} />)
+  const box = screen.getByRole('textbox', { name: 'Message' })
+  await userEvent.type(box, 'check @util')
+  await waitFor(() =>
+    expect(api.searchFiles).toHaveBeenCalledWith('C:\\work\\proj', 'util', ['C:\\work\\shared'])
+  )
+  await screen.findByRole('listbox', { name: 'Files' })
+  await userEvent.keyboard('{Enter}')
+  expect(box).toHaveValue('check @C:/work/shared/util.ts ')
+  await userEvent.type(box, '{Enter}')
+  expect(api.send).toHaveBeenCalledWith('s1', 'check @C:/work/shared/util.ts ', [
+    { kind: 'file', path: 'C:\\work\\shared\\util.ts', name: 'util.ts' }
+  ])
+})
+
+test('deleting inline @ token removes linked chip, and removing linked chip removes inline @ token without touching manual attachments', async () => {
+  const api = setup()
+  render(<Composer view={turn1View()} sessionId="s1" api={api} queue={[]} />)
+  const box = screen.getByRole('textbox', { name: 'Message' }) as HTMLTextAreaElement
+  // Add a manual file via file picker
+  api.pickFiles.mockResolvedValue(['C:\\work\\proj\\manual.txt'])
+  await userEvent.click(screen.getByRole('button', { name: 'Attach files' }))
+  expect(await screen.findByRole('button', { name: 'Remove attachment: manual.txt' })).toBeTruthy()
+
+  // Pick a mention-linked file
+  await userEvent.type(box, 'fix @par')
+  await screen.findByRole('listbox', { name: 'Files' })
+  await userEvent.keyboard('{Enter}')
+  expect(box).toHaveValue('fix @src/parser.ts ')
+  expect(screen.getByRole('button', { name: 'Remove attachment: parser.ts' })).toBeInTheDocument()
+
+  // Deleting inline @src/parser.ts removes its linked chip while leaving manual.txt intact
+  await userEvent.type(box, '{Backspace}{Backspace}')
+  expect(screen.queryByRole('button', { name: 'Remove attachment: parser.ts' })).toBeNull()
+  expect(screen.getByRole('button', { name: 'Remove attachment: manual.txt' })).toBeInTheDocument()
+
+  // Pick again and remove via chip button -> inline @src/parser.ts is removed cleanly
+  await userEvent.clear(box)
+  await userEvent.type(box, 'fix @par')
+  await screen.findByRole('listbox', { name: 'Files' })
+  await userEvent.keyboard('{Enter}')
+  await userEvent.type(box, 'please')
+  expect(box).toHaveValue('fix @src/parser.ts please')
+  await userEvent.click(screen.getByRole('button', { name: 'Remove attachment: parser.ts' }))
+  expect(box).toHaveValue('fix please')
+  expect(screen.getByRole('button', { name: 'Remove attachment: manual.txt' })).toBeInTheDocument()
+})

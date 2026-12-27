@@ -1,4 +1,15 @@
-import { createContext, memo, useContext, useMemo } from 'react'
+import {
+  Children,
+  createContext,
+  isValidElement,
+  memo,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode
+} from 'react'
 import ReactMarkdown, {
   defaultUrlTransform,
   type Components,
@@ -8,8 +19,11 @@ import remarkGfm from 'remark-gfm'
 import { splitMarkdownBlocks } from '../../../shared/markdown-blocks'
 import type { AgyApi } from '../../../shared/ipc-contract'
 import { FilePreviewContext, fileTarget } from '../file-links'
+import { useI18n } from '../i18n'
+import { copyText } from '../menu-actions'
 import { remarkAgentEmbeds, remarkLocalLinks } from '../remark-local-links'
 import { CodeInk } from './CodeInk'
+import { Icon } from './Icon'
 import { SkillWidget } from './SkillWidget'
 
 const swarm = (href: string): boolean => /^sidecar:\/\/(?:swarm\/)?swarm_board\/?$/i.test(href)
@@ -63,6 +77,58 @@ function DesktopLink({
   )
 }
 
+function extractCodeText(node: ReactNode): string {
+  if (typeof node === 'string' || typeof node === 'number') return String(node)
+  if (!Array.isArray(node)) return ''
+  return node.map(extractCodeText).join('')
+}
+
+function MarkdownPre({ children }: React.ComponentProps<'pre'>): React.JSX.Element {
+  const { t } = useI18n()
+  const [copied, setCopied] = useState(false)
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  useEffect(
+    () => () => {
+      if (timerRef.current) clearTimeout(timerRef.current)
+    },
+    []
+  )
+  const child = Children.toArray(children).find((c) => isValidElement(c))
+  const childProps = isValidElement<{ className?: string; children?: ReactNode }>(child)
+    ? child.props
+    : undefined
+  const lang = childProps?.className?.match(/(?:^|\s)language-([\w-]+)/i)?.[1]?.toLowerCase() ?? ''
+  const raw = childProps ? extractCodeText(childProps.children) : extractCodeText(children)
+  const handleCopy = (): void => {
+    void copyText(raw).then((ok) => {
+      if (!ok) return
+      setCopied(true)
+      if (timerRef.current) clearTimeout(timerRef.current)
+      timerRef.current = setTimeout(() => {
+        timerRef.current = null
+        setCopied(false)
+      }, 1500)
+    })
+  }
+  return (
+    <div className="code-block">
+      <div className="code-head">
+        <span className="code-lang">{lang || 'text'}</span>
+        <button
+          type="button"
+          className={copied ? 'code-copy copied' : 'code-copy'}
+          aria-label={copied ? t('copied') : t('copyCode')}
+          onClick={handleCopy}
+        >
+          <Icon name={copied ? 'check' : 'copy'} size={12} />
+          <span>{copied ? t('copied') : t('copy')}</span>
+        </button>
+      </div>
+      <pre>{children}</pre>
+    </div>
+  )
+}
+
 function MarkdownCode({ className, children }: React.ComponentProps<'code'>): React.JSX.Element {
   const lang = className?.match(/(?:^|\s)language-([\w-]+)/i)?.[1]?.toLowerCase()
   return (
@@ -92,12 +158,14 @@ const urlTransformInteractive: UrlTransform = (url, key) =>
 
 const COMPONENTS_BASE: Components = {
   a: DesktopLink,
+  pre: MarkdownPre,
   code: MarkdownCode
 }
 
 const COMPONENTS_DOC: Components = {
   img: DocImage,
   a: DesktopLink,
+  pre: MarkdownPre,
   code: MarkdownCode
 }
 

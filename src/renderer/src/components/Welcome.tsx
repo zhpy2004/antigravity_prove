@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { RepoState, BranchList, WorktreeStep } from '../../../shared/git-types'
 import type { AccountQuotaRefreshState, AgyApi } from '../../../shared/ipc-contract'
 import { folderName, normalizeCwd } from '../../../shared/paths'
@@ -21,7 +21,7 @@ import { AttachmentChips } from './AttachmentTray'
 import { DropVeil } from './FileDrop'
 import { useFileDrop } from '../file-drop'
 import { MentionMenu } from './MentionMenu'
-import { useMention } from '../mention'
+import { hasMentionToken, removeMentionToken, useMention } from '../mention'
 import type { AgyCliResult } from '../../../shared/agy-cli-data'
 import { useI18n, type MessageKey } from '../i18n'
 import { writeDraft } from '../drafts'
@@ -181,14 +181,43 @@ export function Welcome({
   const [skillChoice, setSkillChoice] = useState<Record<string, boolean>>({})
   const skillOn = (key: string, fallback: boolean): boolean => skillChoice[key] ?? fallback
   const [text, setText] = useState('')
+  const [cursor, setCursor] = useState(0)
+  const pendingCaretRef = useRef<number | null>(null)
+  const mentionLinksRef = useRef<{ token: string; path: string }[]>([])
   const slash = useSlash(text, commands)
   const att = useAttachments(api, imagesAllowed, undefined, audioAllowed)
-  const mention = useMention(api, folder ?? undefined, text)
+  const mention = useMention(api, folder ?? undefined, text, cursor, extraDirs)
   const pickMention = (i: number): void => {
     const r = mention.pick(i)
     if (!r) return
+    pendingCaretRef.current = r.cursor
     setText(r.text)
+    setCursor(r.cursor)
+    mentionLinksRef.current.push({ token: r.token, path: r.attachment.path })
     att.add(r.attachment)
+  }
+  const handleTextChange = (next: string, nextCursor: number): void => {
+    setText(next)
+    setCursor(nextCursor)
+    const kept: { token: string; path: string }[] = []
+    for (const link of mentionLinksRef.current) {
+      if (hasMentionToken(next, link.token)) kept.push(link)
+      else att.removeFirst((a) => a.kind === 'file' && a.path === link.path)
+    }
+    mentionLinksRef.current = kept
+  }
+  const handleRemoveAttachment = (index: number): void => {
+    const item = att.items[index]
+    att.remove(index)
+    if (!item || item.kind !== 'file') return
+    const linkIdx = mentionLinksRef.current.findIndex((l) => l.path === item.path)
+    if (linkIdx < 0) return
+    const [link] = mentionLinksRef.current.splice(linkIdx, 1)
+    setText((cur) => {
+      const next = removeMentionToken(cur, link.token)
+      setCursor((c) => Math.min(c, next.length))
+      return next
+    })
   }
   const [busy, setBusy] = useState(false)
   // The first message while agy makes the session (see start()).
@@ -199,6 +228,12 @@ export function Welcome({
   }, [text])
   const [error, setError] = useState<string | null>(null)
   const inputRef = useRef<HTMLTextAreaElement>(null)
+  useLayoutEffect(() => {
+    if (pendingCaretRef.current === null || !inputRef.current) return
+    const pos = pendingCaretRef.current
+    pendingCaretRef.current = null
+    inputRef.current.setSelectionRange(pos, pos)
+  }, [text])
   const boxRef = useRef<HTMLDivElement>(null)
   // Files dragged over this box show a veil and are attached when dropped.
   const dropZone = useFileDrop(
@@ -511,10 +546,14 @@ export function Welcome({
             <SlashMenu
               items={slash.items}
               index={slash.index}
-              onPick={(i) => setText(`/${slash.items[i].name} `)}
+              onPick={(i) => {
+                const next = `/${slash.items[i].name} `
+                setText(next)
+                setCursor(next.length)
+              }}
             />
           )}
-          <AttachmentChips items={att.items} onRemove={att.remove} />
+          <AttachmentChips items={att.items} onRemove={handleRemoveAttachment} />
           {mention.open && (
             <MentionMenu items={mention.items} index={mention.index} onPick={pickMention} />
           )}
@@ -540,7 +579,12 @@ export function Welcome({
             value={text}
             rows={3}
             disabled={busy && !launch}
-            onChange={(e) => setText(e.target.value)}
+            onChange={(e) =>
+              handleTextChange(e.target.value, e.target.selectionStart ?? e.target.value.length)
+            }
+            onClick={(e) => setCursor(e.currentTarget.selectionStart ?? text.length)}
+            onSelect={(e) => setCursor(e.currentTarget.selectionStart ?? text.length)}
+            onKeyUp={(e) => setCursor(e.currentTarget.selectionStart ?? text.length)}
             onKeyDown={(e) => {
               if (mention.open && !e.nativeEvent.isComposing) {
                 if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
@@ -646,6 +690,7 @@ export function Welcome({
                 tone={mode && valueOf('mode') !== 'default' ? valueOf('mode') : undefined}
                 open={menu === 'mode'}
                 onOpenChange={(o) => setMenu(o ? 'mode' : null)}
+                onAfterPick={() => inputRef.current?.focus()}
                 groups={[
                   ...(mode
                     ? [
@@ -687,6 +732,7 @@ export function Welcome({
                 icon="sparkle"
                 open={menu === 'model'}
                 onOpenChange={(o) => setMenu(o ? 'model' : null)}
+                onAfterPick={() => inputRef.current?.focus()}
                 groups={[
                   {
                     id: 'model',
@@ -717,6 +763,7 @@ export function Welcome({
               valueOf={(o) => valueOf(o.id) ?? o.currentValue}
               open={menu === 'more'}
               onOpenChange={(o) => setMenu(o ? 'more' : null)}
+              onAfterPick={() => inputRef.current?.focus()}
               onPick={(id, value) => pick(id)(value)}
             />
             <button

@@ -1447,6 +1447,35 @@ html[data-motion='off'] .skel {
   border-radius: 5px;
   padding: 1px 5px;
 }
+.markdown .code-block {
+  background: var(--sidebar);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  margin: 0 0 10px;
+  overflow: hidden;
+}
+.markdown .code-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 28px;
+  padding: 4px 10px;
+  background: var(--surface-2);
+  border-bottom: 1px solid var(--border);
+}
+.markdown .code-lang {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--muted);
+  text-transform: lowercase;
+}
+.markdown .code-block pre {
+  background: none;
+  border: 0;
+  border-radius: 0;
+  margin: 0;
+}
 .markdown pre {
   background: var(--sidebar);
   border: 1px solid var(--border);
@@ -2163,6 +2192,17 @@ html[data-motion='off'] .skel {
   border-radius: 8px;
   padding: 8px 10px;
 }
+.perm-kbd {
+  font-family: var(--mono);
+  font-size: 10.5px;
+  line-height: 1;
+  padding: 2px 4px;
+  margin-left: 5px;
+  border-radius: 4px;
+  background: color-mix(in srgb, currentColor 14%, transparent);
+  color: inherit;
+  opacity: 0.78;
+}
 .card.exited {
   flex-direction: row;
   align-items: center;
@@ -2615,6 +2655,13 @@ html[data-motion='off'] .skel {
 .composer-bar .spacer {
   flex: 1;
 }
+.esc-hint {
+  display: flex;
+  justify-content: flex-end;
+  padding: 0 12px 7px;
+  font-size: 11px;
+  color: var(--warn);
+}
 .dock .composer-bar > [data-control='model'] {
   min-width: 0;
 }
@@ -2667,6 +2714,10 @@ html[data-motion='off'] .skel {
 .pill[data-tone='plan'] {
   color: var(--plan);
   background: color-mix(in srgb, var(--plan) 14%, transparent);
+}
+.pill.mode-flash {
+  background: var(--accent-soft);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--starlight, var(--accent)) 42%, transparent);
 }
 .pill[data-tone='has-extra'] {
   color: var(--text);
@@ -5998,6 +6049,9 @@ html[data-motion='off'] .skel {
 }
 .code-copy {
   appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   border: 1px solid var(--border-strong);
   background: var(--surface-2);
   color: var(--text);
@@ -6006,6 +6060,23 @@ html[data-motion='off'] .skel {
   font: inherit;
   font-size: 11px;
   cursor: pointer;
+  transition:
+    opacity 140ms ease,
+    background-color 140ms ease,
+    border-color 140ms ease,
+    color 140ms ease;
+}
+.markdown .code-head .code-copy {
+  opacity: 0;
+}
+.markdown .code-block:hover .code-copy,
+.markdown .code-block:focus-within .code-copy,
+.markdown .code-head .code-copy.copied {
+  opacity: 1;
+}
+.code-copy.copied {
+  color: var(--ok);
+  border-color: color-mix(in srgb, var(--ok) 45%, transparent);
 }
 .code-copy:hover {
   background: var(--hover);

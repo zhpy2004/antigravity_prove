@@ -13,6 +13,7 @@ import type { SessionView } from '../../../../shared/types'
 import { requestSubmitComments, useComments } from '../../comments-store'
 import { useGitDiff, type PrState } from '../../git-store'
 import { useI18n, type MessageKey } from '../../i18n'
+import { isEditableOrModal } from '../../keyboard-guard'
 import { useViewedFiles } from '../../session-continuity'
 import { CommentCard } from './CommentBox'
 import { DiffFileBlock } from './DiffFileBlock'
@@ -34,15 +35,6 @@ interface Entry {
 interface StepTarget {
   path: string
   hunkIndex: number | null
-}
-
-function isEditableOrModal(target: EventTarget | null): boolean {
-  if (document.querySelector('[role="dialog"][aria-modal="true"]')) return true
-  if (!(target instanceof Element)) return false
-  if (target.closest('input, textarea, select, [role="dialog"], [role="menu"], [role="listbox"]'))
-    return true
-  if (target.closest('[contenteditable]:not([contenteditable="false"])')) return true
-  return target instanceof HTMLElement && target.isContentEditable
 }
 
 function resolveFocusPath(

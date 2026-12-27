@@ -38,7 +38,9 @@ export function PillMenu({
   onOpenChange,
   focusGroup,
   control,
-  tone
+  tone,
+  flash,
+  onAfterPick
 }: {
   label: string
   icon?: IconName
@@ -50,6 +52,10 @@ export function PillMenu({
   control: string
   /** Styling hook for a non-default state (e.g. a permissive permission mode). */
   tone?: string
+  /** Momentary highlight pulse for optimistic keyboard cycling. */
+  flash?: boolean
+  /** Optional focus target invoked after picking an item (defaults to the trigger button). */
+  onAfterPick?: () => void
 }): React.JSX.Element {
   const anchorRef = useRef<HTMLSpanElement>(null)
   const buttonRef = useRef<HTMLButtonElement>(null)
@@ -107,7 +113,7 @@ export function PillMenu({
       <button
         ref={buttonRef}
         type="button"
-        className="pill"
+        className={flash ? 'pill mode-flash' : 'pill'}
         data-tone={tone}
         aria-label={label}
         aria-haspopup="menu"
@@ -158,7 +164,8 @@ export function PillMenu({
                           if (o.disabled) return
                           g.onPick(o.value)
                           onOpenChange(false)
-                          buttonRef.current?.focus()
+                          if (onAfterPick) onAfterPick()
+                          else buttonRef.current?.focus()
                         }}
                       >
                         {checked ? <Icon name="check" size={14} /> : <span />}

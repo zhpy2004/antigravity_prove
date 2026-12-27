@@ -85,10 +85,12 @@ test('I2/I3: Chat Restart uses onRestart and is disabled while restarting', asyn
   expect(screen.getByRole('button', { name: /Restart/ })).toBeDisabled()
 })
 
-test('I4: Esc cancels a running turn even when focus is outside the composer', () => {
+test('I4: double-Esc cancels a running turn even when focus is outside the composer', () => {
   const api = fakeApi()
   const running = applyHostEvent(turn1View(), { kind: 'turn_start', text: 'x' })
   render(<Composer view={running} sessionId="s1" api={api} queue={[]} />)
+  fireEvent.keyDown(document.body, { key: 'Escape' })
+  expect(api.cancel).not.toHaveBeenCalled()
   fireEvent.keyDown(document.body, { key: 'Escape' })
   expect(api.cancel).toHaveBeenCalledWith('s1')
 })

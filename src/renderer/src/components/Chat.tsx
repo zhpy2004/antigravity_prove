@@ -220,6 +220,7 @@ const Item = memo(function Item({
   turnDurationMs,
   live = false,
   activeTool = false,
+  activePermission = false,
   onOpenActivity
 }: {
   item: TranscriptItem
@@ -230,6 +231,7 @@ const Item = memo(function Item({
   /** The reply that is still streaming. */
   live?: boolean
   activeTool?: boolean
+  activePermission?: boolean
   onOpenActivity?: (item: ToolItem) => void
 }): React.JSX.Element | null {
   const { t } = useI18n()
@@ -262,7 +264,14 @@ const Item = memo(function Item({
         />
       )
     case 'permission':
-      return <PermissionCard item={item} sessionId={sessionId} api={api} />
+      return (
+        <PermissionCard
+          item={item}
+          sessionId={sessionId}
+          api={api}
+          shortcutsActive={activePermission}
+        />
+      )
     case 'ask':
       return <AskCard item={item} sessionId={sessionId} api={api} />
     case 'notice':
@@ -425,6 +434,10 @@ export const Chat = memo(function Chat({
   const rows = useMemo(
     () => turnRows(view.items, view.running, (item) => !!findToolCard(item, enabled)),
     [view.items, view.running, enabled]
+  )
+  const activePermissionId = useMemo(
+    () => view.items.find((it) => it.type === 'permission' && !it.resolution)?.id ?? null,
+    [view.items]
   )
   const last = view.items.at(-1)
   const lastId = last?.id
@@ -611,10 +624,11 @@ export const Chat = memo(function Chat({
         api={api}
         live={view.running && item.id === lastId && item.type === 'agent'}
         activeTool={item.type === 'tool' && activeToolIds.has(item.id)}
+        activePermission={item.type === 'permission' && item.id === activePermissionId}
         onOpenActivity={openActivity}
       />
     ),
-    [view.sessionId, api, view.running, lastId, activeToolIds]
+    [view.sessionId, api, view.running, lastId, activeToolIds, activePermissionId]
   )
   const jumpToTurn = (anchor: HTMLElement): void => {
     const el = chatRef.current
