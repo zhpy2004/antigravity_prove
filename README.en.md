@@ -12,12 +12,13 @@ A Windows desktop client for the official `agy` command-line tool (Google Antigr
 
 **Chat**
 
-- Streaming replies: live steps and running items appear directly while a turn runs, then collapse into a single summary row when finished—click to inspect the step details.
-- Type `@` to mention project files and `/` to use commands and skills, or drag in images and files.
-- Keep sending messages while a turn is running. They are queued, and you can edit, reorder or send them at once.
+- Streaming replies: frame-batched updates and block-split Markdown keep streaming smooth at 60 fps. Live steps and running items appear directly during a turn, then collapse into a single summary row with scroll-anchor compensation and restrained motion—click to inspect step details. Fenced code blocks show a language badge and one-click Copy button on hover or focus.
+- Type `@` anywhere in a prompt for cached fuzzy file mentions across the full workspace scope (synced bidirectionally with attachment chips), and `/` for commands and skills. Drag or paste images, audio files and regular files; media-only messages send without placeholder text, and supported audio files inline when `agy` advertises audio support (falling back to resource links when oversized).
+- Steer active turns: `Enter` queues follow-ups while `Ctrl+Enter` interrupts and sends immediately. Queued messages can be edited, reordered or sent at once. Post-turn wakeups pushed by background tasks or subagents appear below a subtle divider and accept direct approvals.
 - `agy` can ask you questions on a card, with single choice, multiple choice or your own answer.
 - Select some text to reply to it. In long conversations, jump between turns and add bookmarks.
-- Switch the model, thinking level, [permission mode](#permission-modes) and extra options, and see context usage (including uncategorized estimates). New models or options from `agy` can be refreshed without waiting for a client release, and the app detects `agy` upgrades with one-click reload and changelog notes.
+- Switch the model, thinking level, [permission mode](#permission-modes) and extra options—or press `Tab` in an empty composer to cycle safe modes (never entering Full access). A compact context-usage ring sits in the title bar, and fresh wide-screen installs start with the right rail collapsed (existing saved preferences are kept). New models or options from `agy` can be refreshed without waiting for a client release, and `agy` upgrades offer one-click reload and reliable changelog viewing (showing a gentle notice if a patch release has no standalone heading yet).
+- If an `agy` session worker exits unexpectedly and returns `Session not found`, the app reloads the session automatically and resends a prompt that had not started executing once.
 
 **Approvals**
 
@@ -25,13 +26,16 @@ A Windows desktop client for the official `agy` command-line tool (Google Antigr
 
 **Sessions**
 
-- Sessions are grouped by project. Search, rename, pin, favorite, tag, group and archive them.
+- Toggle between **By project** grouping and a flat **Recent** list, filter across titles, paths, branches and labels, spot unsent drafts, and follow 4 session states (running, needs attention with Windows taskbar cues, unread finished, and exited). Loaded sessions show an indicator and a close action to free memory without deleting history.
+- Cold-opening an unloaded historical session paints immediately from a read-only local transcript snapshot while attaching via `session/resume` in the background (falling back cleanly to `session/load` with a loading skeleton). Scroll positions, disclosures, and text/attachment drafts persist across switches.
+- Manage multi-directory workspace scope (additional directories) from Welcome and active-session menus; once populated, the Session card displays them, and `@` mentions index every attached directory.
 - A new session can have its own Git worktree and branch, so it does not touch the code you are working on.
-- Fork a conversation from any reply to explore an alternative direction from the same context.
+- Whole-session and latest-completed-turn forks use native `agy` `session/fork` (with optional Git worktree creation) to keep full context. Earlier mid-session turns and user-message **Edit and fork resend** use a clearly labeled summary-based fallback without modifying workspace files.
 
 **Code changes**
 
-- View all changes, uncommitted changes or a single commit. Choose the branch to compare with, and a unified or split view.
+- View all changes, uncommitted changes or a single commit. Choose the branch to compare with, and a unified or split view with a crisp divider and multi-language syntax highlighting preserving word-diff marks.
+- Step through files and hunks with `j`/`k`, track progress with per-session **Viewed** checkboxes, and jump straight from turn change summaries into the Diff pane. Scroll positions, expand states and comment drafts stay intact across tab and session switches.
 - Comment on lines in the diff and send the comments to `agy` with your next message.
 - Ask `agy` to commit or create a pull request, and see pull request and CI status.
 
@@ -49,7 +53,7 @@ A Windows desktop client for the official `agy` command-line tool (Google Antigr
 
 - **Skills**: search, create, import, edit and disable them.
 - **MCP servers**: use local programs or remote HTTP servers, sign in to remote servers with OAuth, get clear prompts for missing environment variables, and turn each one on or off per session.
-- **agy plugins**: install, enable, disable and uninstall them.
+- **agy plugins**: install, enable, disable and uninstall them; plugins awaiting hook review (`needs review`) surface sanitized, copyable CLI review commands.
 
 **Usage and appearance**
 
@@ -112,12 +116,16 @@ Some of the app's own tools, such as updating the plan or asking you a question,
 | Shortcut | Action |
 |---|---|
 | `Ctrl+N` | New session |
-| `Ctrl+K` | Command palette |
+| `Ctrl+K` | Omni command palette (sessions, models, modes, tools and settings) |
 | `Ctrl+B` | Show or hide the sidebar |
 | `Ctrl+Shift+D` | Open or close code changes |
 | ``Ctrl+` `` | Open or hide the terminal |
 | `Ctrl+,` | Settings |
-| `Esc` | Stop the current turn |
+| `Tab` | Cycle safe permission modes in an empty composer (excludes Full access) |
+| `Enter` / `Ctrl+Enter` | While running: queue (`Enter`) or interrupt and send now (`Ctrl+Enter`) |
+| `Esc` (double) | Cancel the running turn when no overlay is open |
+| `Y` / `A` / `N` | Respond to an open permission card outside text inputs (once / session / deny) |
+| `j` / `k` | Step through hunks/files in the Diff pane |
 
 ## Privacy
 
