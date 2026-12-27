@@ -20,8 +20,12 @@ test('only complete local HTML embeds in chat offer a user-initiated sandbox', a
   expect(screen.queryByTitle('demo.html')).toBe(frame)
   await userEvent.click(screen.getByRole('button', { name: /Collapse/ }))
   expect(screen.queryByTitle('demo.html')).toBeNull()
+  rerender(<Markdown api={api} sessionId="test" text={'~~~html\n' + tag + '\n~~~'} />)
+  expect(screen.getAllByRole('button').map((b) => b.getAttribute('aria-label'))).toEqual([
+    'Copy code'
+  ])
+  expect(screen.queryByRole('button', { name: /demo\.html/ })).toBeNull()
   for (const text of [
-    '~~~html\n' + tag + '\n~~~',
     tag.replace('file:///', 'https://'),
     tag.replace('demo.html', 'secret.txt'),
     tag.slice(0, -1)
