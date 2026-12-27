@@ -136,6 +136,6 @@ test('links and rail open the same preview, ignore stale reads, and consume Esca
   expect(await preview.findByRole('heading', { name: 'Hello' })).toBeInTheDocument()
   await user.click(preview.getByRole('button', { name: 'View source' }))
   expect(preview.getByText(/# Hello/)).toBeInTheDocument()
-  await user.keyboard('{Escape}{Escape}')
+  await user.keyboard('{Escape}{Escape}{Escape}')
   expect(api.cancel).toHaveBeenCalledTimes(1)
 })

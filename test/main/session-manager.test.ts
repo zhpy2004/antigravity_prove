@@ -339,6 +339,19 @@ test('sendNow while running cancels and then sends that item', async () => {
   expect(manager.queueList(sessionId)).toEqual([])
 })
 
+test('send with interrupt=true while running cancels active turn and sends ahead of queued items', async () => {
+  const { sessionId } = await manager.newSession('C:\\w')
+  manager.send(sessionId, 'hang')
+  await waitFor(() => logged().some((m) => m.method === 'session/prompt'))
+  manager.send(sessionId, 'other')
+  expect(manager.send(sessionId, 'replay', undefined, true)).toBe('queued')
+  await waitFor(() => turnEnds().length === 3)
+  expect(turnEnds().map((t) => t.result.stopReason)).toEqual(['cancelled', 'end_turn', 'end_turn'])
+  const prompts = logged().filter((m) => m.method === 'session/prompt')
+  expect(prompts.map((p) => p.params.prompt[0].text)).toEqual(['hang', 'replay', 'other'])
+  expect(manager.queueList(sessionId)).toEqual([])
+})
+
 test('end_turn auto-sends the next queued message and removes it', async () => {
   const { sessionId } = await manager.newSession('C:\\w')
   manager.send(sessionId, 'replay')

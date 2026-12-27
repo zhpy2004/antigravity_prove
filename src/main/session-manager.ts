@@ -1021,6 +1021,13 @@ export class SessionManager extends EventEmitter {
     return this.sessions.get(sessionId)?.running === true
   }
 
+  /** Primary cwd plus attached Workspace Scope directories for a loaded session. */
+  workspaceRoots(sessionId: string): string[] {
+    const s = this.sessions.get(sessionId)
+    if (!s) return []
+    return [s.cwd, ...s.additionalDirectories]
+  }
+
   /** Whether there are zero open/loading/reloading sessions (hence zero running turns or pending prompts). */
   isIdle(): boolean {
     return this.sessions.size === 0 && this.loads.size === 0 && this.reloading.size === 0
@@ -1228,14 +1235,25 @@ export class SessionManager extends EventEmitter {
 
   // ---- turns & queue ----
 
-  send(sessionId: string, text: string, attachments?: Attachment[]): 'sent' | 'queued' {
+  send(
+    sessionId: string,
+    text: string,
+    attachments?: Attachment[],
+    interrupt = false
+  ): 'sent' | 'queued' {
     const s = this.state(sessionId)
     if (s.running || this.agentGone || this.reloading.has(sessionId)) {
       // Never forward to agy while running: it would queue silently and we'd lose control.
       // With agy gone the prompt would fail at once; keep the text until Restart.
       // While reloading, it goes out after the reload (with the new features).
-      this.deps.queue.enqueue(sessionId, text, attachments)
-      this.emitQueue(sessionId)
+      const item = this.deps.queue.enqueue(sessionId, text, attachments)
+      if (interrupt && !this.agentGone) {
+        s.sendNowId = item.id
+        this.emitQueue(sessionId)
+        if (s.running) this.cancel(sessionId)
+      } else {
+        this.emitQueue(sessionId)
+      }
       return 'queued'
     }
     if (s.closed && !s.revokedMcp.size) {

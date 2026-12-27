@@ -9,13 +9,15 @@ export function MoreOptionsMenu({
   valueOf,
   open,
   onOpenChange,
-  onPick
+  onPick,
+  onAfterPick
 }: {
   options: ConfigOption[]
   valueOf: (o: ConfigOption) => string
   open: boolean
   onOpenChange: (open: boolean) => void
   onPick: (configId: string, value: string) => void
+  onAfterPick?: () => void
 }): React.JSX.Element | null {
   const { t, optionName } = useI18n()
   const extras = extraConfigOptions(options)
@@ -27,6 +29,7 @@ export function MoreOptionsMenu({
       icon="sliders"
       open={open}
       onOpenChange={onOpenChange}
+      onAfterPick={onAfterPick}
       groups={extras.map((o) => ({
         id: o.id,
         label: o.name || o.id,

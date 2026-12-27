@@ -731,6 +731,7 @@ async function boot(settings: AppSettingsStore): Promise<void> {
           archived?.delete(id)
           titles.delete(id)
           activityService?.forgetSession(id)
+          host?.forgetSession(id, manager?.workspaceRoots(id) ?? [])
           if (mainWindow && !mainWindow.isDestroyed())
             mainWindow.webContents.send(IPC.host, { type: 'sessions' })
         },
@@ -1041,6 +1042,17 @@ async function dispatch(method: string, args: unknown[]): Promise<unknown> {
     delete patch.quotaProbeSessionId
     args = [patch]
   }
+  if (method === 'searchFiles') {
+    const [cwd, query, extra] = args
+    if (typeof cwd !== 'string' || typeof query !== 'string') throw Error('WORKSPACE_DIR_INVALID')
+    if (
+      extra !== undefined &&
+      (!Array.isArray(extra) ||
+        extra.length > MAX_ADDITIONAL_DIRS ||
+        !extra.every((d): d is string => typeof d === 'string'))
+    )
+      throw Error('WORKSPACE_DIR_INVALID')
+  }
   if (isHostMethod(method)) {
     if (!host) await agentReady.catch(() => {}) // created early in boot
     if (!host) throw new Error('Not ready')
@@ -1068,8 +1080,10 @@ async function dispatch(method: string, args: unknown[]): Promise<unknown> {
       method === 'archiveSession' &&
       (result as { ok?: boolean })?.ok &&
       typeof args[0] === 'string'
-    )
+    ) {
+      host?.forgetSession(args[0], manager?.workspaceRoots(args[0]) ?? [])
       devWorkspace.dispose(args[0])
+    }
     return result
   }
   if (
@@ -1149,9 +1163,11 @@ async function dispatch(method: string, args: unknown[]): Promise<unknown> {
     )
       throw Error('SESSION_ID')
     if (manager.isRunning(sid)) throw Error('SESSION_RUNNING')
+    const roots = manager.workspaceRoots(sid)
     await manager.closeSession(sid)
     attention.forgetSession(sid)
     activityService?.forgetSession(sid)
+    host?.forgetSession(sid, roots)
     devWorkspace.dispose(sid)
     broadcastLoaded()
     return
@@ -1208,6 +1224,9 @@ async function dispatch(method: string, args: unknown[]): Promise<unknown> {
     args = [args[0], sanitizeFeatures(args[1]), undefined, rawDirs]
   }
   const m = manager as unknown as Record<string, (...a: unknown[]) => unknown>
+  if (method === 'send' && args[3] !== undefined && typeof args[3] !== 'boolean') {
+    throw Error('Invalid arguments')
+  }
   if (method === 'resumeSession') {
     const sid = await authorizeNonArchivedSession(args[0], 'RESUME_SESSION')
     const cwd = args[1]
